@@ -27,6 +27,9 @@ String _newOwnerBatchId() {
   return '${id.substring(0, 8)}-${id.substring(8, 12)}-${id.substring(12, 16)}-${id.substring(16, 20)}-${id.substring(20)}';
 }
 
+bool _validImportArea(String area) =>
+    area != 'Tất cả Hà Nội' && passyAreas.contains(area);
+
 class _ImportListing {
   final int line;
   final Map<String, String> fields;
@@ -58,14 +61,14 @@ class _ImportListing {
     final amount = price;
     final titleLength = fields['title']!.runes.length;
     final descriptionLength = fields['description']!.runes.length;
-    final areaLength = fields['area']!.runes.length;
+
     final category = fields['category']!;
     return [
       if (titleLength < 4 || titleLength > 160) 'tiêu đề 4–160 ký tự',
       if (descriptionLength < 10 || descriptionLength > 4000) 'mô tả 10–4.000 ký tự',
       if (amount == null || amount < 0 || amount > 100000000000) 'giá nguyên bằng đồng',
       if (!categoryIcons.containsKey(category) || category == 'Tất cả') 'danh mục hợp lệ',
-      if (areaLength < 1 || areaLength > 100) 'khu vực 1–100 ký tự',
+      if (!_validImportArea(fields['area']!)) 'chọn khu vực có trong bộ lọc trang chủ',
       if (localImages.isEmpty && (links.isEmpty || links.length > 10 || links.any((uri) =>
           uri == null || uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty)))
         '1–10 link ảnh HTTPS',
@@ -202,6 +205,9 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
             if (field == 'category')
               Padding(padding: const EdgeInsets.only(bottom: 12), child:
                 _categoryPicker(values[field]!, (value) => values[field] = value))
+            else if (field == 'area')
+              Padding(padding: const EdgeInsets.only(bottom: 12), child:
+                _areaPicker(values[field]!, (value) => values[field] = value))
             else Padding(padding: const EdgeInsets.only(bottom: 12), child: TextFormField(
               initialValue: values[field],
               decoration: InputDecoration(labelText: _importLabels[field],
@@ -315,6 +321,28 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
     );
   }
 
+  Widget _areaPicker(String current, ValueChanged<String> onChanged) {
+    return DropdownButtonFormField<String>(
+      initialValue: _validImportArea(current) ? current : null,
+      isExpanded: true,
+      menuMaxHeight: 360,
+      decoration: InputDecoration(
+        labelText: 'Khu vực Passy',
+        helperText: current.isNotEmpty && !_validImportArea(current)
+            ? 'Giá trị từ bảng: $current' : null,
+        helperMaxLines: 2,
+      ),
+      hint: const Text('Chọn phường, xã hoặc khu vực'),
+      items: [
+        for (final area in passyAreas)
+          if (_validImportArea(area)) DropdownMenuItem(value: area, child: Text(area)),
+      ],
+      onChanged: busy || submitted ? null : (value) {
+        if (value != null) onChanged(value);
+      },
+    );
+  }
+
   Widget _preview() {
     final invalid = rows.where((row) => row.issues.isNotEmpty).length;
     return Column(key: stepKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -353,6 +381,10 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
           Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             child: _categoryPicker(row.fields['category']!, (value) =>
               setState(() => row.fields['category'] = value))),
+        if (!_validImportArea(row.fields['area']!))
+          Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: _areaPicker(row.fields['area']!, (value) =>
+              setState(() => row.fields['area'] = value))),
         ])),
       const SizedBox(height: 12),
       FilledButton(onPressed: busy || invalid > 0 ? null : _publish,
