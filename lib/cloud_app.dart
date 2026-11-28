@@ -96,6 +96,9 @@ const categoryIcons = {
   'Gia dụng': 'pot',
   'Sách': 'books',
   'Thời trang': 'tshirt',
+  'Đồ em bé': 'all',
+  'Thể thao': 'all',
+  'Khác': 'all',
 };
 
 bool listingIsGift(Map<String, dynamic> listing) =>
@@ -428,7 +431,7 @@ class Home extends StatefulWidget {
 
 class _Home extends State<Home> {
   int page = 0;
-  String area = 'Cầu Giấy', category = 'Tất cả', search = '';
+  String area = nationwideMarket, category = 'Tất cả', search = '';
   LatLng? browseCenter;
   int browseRadius = 3;
   bool wholeProvince = false;
@@ -445,14 +448,7 @@ class _Home extends State<Home> {
   bool areaPickerOpened = false;
   String? error;
   StreamSubscription<AuthState>? auth;
-  final categories = [
-    'Tất cả',
-    'Nội thất',
-    'Điện tử',
-    'Gia dụng',
-    'Sách',
-    'Thời trang',
-  ];
+  final categories = categoryIcons.keys.toList();
   @override
   void initState() {
     super.initState();
@@ -470,7 +466,12 @@ class _Home extends State<Home> {
         refresh();
       }
     });
+    var centerAccount = db.auth.currentUser?.id;
     auth = db.auth.onAuthStateChange.listen((state) {
+      if (mounted && centerAccount != db.auth.currentUser?.id) {
+        centerAccount = db.auth.currentUser?.id;
+        setState(() => browseCenter = null);
+      }
       refresh();
       if (state.event == AuthChangeEvent.signedIn) {
         WidgetsBinding.instance.addPostFrameCallback((_) => maybeIntroducePassy());
@@ -748,7 +749,7 @@ class _Home extends State<Home> {
     decoration: InputDecoration(
       isDense: compact,
       prefixIcon: const Icon(Icons.search),
-      hintText: tr('Tìm món đồ ở $area'),
+      hintText: tr(browseCenter == null ? 'Tìm món đồ ở $area' : 'Tìm món đồ quanh đây'),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(999),
         borderSide: BorderSide.none,
@@ -760,7 +761,7 @@ class _Home extends State<Home> {
     onPressed: pickArea,
     icon: const Icon(Icons.location_on, color: brand, size: 20),
     label: Text(
-      '$area ▾',
+      browseCenter == null ? '$area ▾' : 'Quanh đây · $browseRadius km ▾',
       style: const TextStyle(
         fontWeight: FontWeight.w700,
         fontSize: 15,
@@ -1401,7 +1402,8 @@ class _Home extends State<Home> {
   Widget sidebar() {
     return Column(
       children: [
-        districtDirectory(),
+        if (marketProvince(area) == hanoiProvince) districtDirectory() else
+          ListTile(leading: const Icon(Icons.location_city),title: const Text('Tìm theo tỉnh, phường hoặc xã'), onTap: pickArea),
         sideCard(
           'Giao dịch an toàn',
           Column(
@@ -1681,7 +1683,7 @@ class _Home extends State<Home> {
                       children: [
                         PassyText(name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                         const SizedBox(height: 4),
-                        PassyText('$area · chưa xác minh khu vực', style: const TextStyle(color: muted)),
+                        PassyText('Khu vực đang xem · $area', style: const TextStyle(color: muted)),
                       ],
                     ),
                   ),
@@ -1754,6 +1756,22 @@ class _Home extends State<Home> {
                       'Email đăng nhập không hiển thị trên hồ sơ. Bạn có thể sửa hoặc ẩn tin đăng trong mục “Tin của tôi”. Để yêu cầu xóa tài khoản và dữ liệu, vui lòng liên hệ quản trị viên theo hướng dẫn tại Chính sách riêng tư trên website.',
                     ),
                     actions: [
+                      TextButton(onPressed: () async {
+                        try {
+                          final prefs = await SharedPreferences.getInstance();
+                          for (final slot in ['Nhà','Nơi làm việc']) {
+                            await prefs.remove('passy.center.${user.id}.$slot');
+                          }
+                          if(mounted)setState(()=>browseCenter=null);
+                          if(dialogContext.mounted)notice(dialogContext,'Đã xóa các tâm tìm kiếm trên thiết bị.');
+                        } catch (_) {if(dialogContext.mounted)notice(dialogContext,'Chưa xóa được. Vui lòng thử lại.');}
+                      }, child: const Text('Xóa điểm Nhà và Nơi làm việc')),
+                      TextButton(onPressed: () async {
+                        try {
+                          await db.from('seller_map_locations').delete().eq('owner_id',user.id);
+                          if(dialogContext.mounted)notice(dialogContext,'Đã gỡ vị trí người bán trên bản đồ cũ.');
+                        } catch (_) {if(dialogContext.mounted)notice(dialogContext,'Chưa gỡ được vị trí. Vui lòng thử lại.');}
+                      }, child: const Text('Gỡ ghim người bán trên bản đồ cũ')),
                       TextButton(
                         onPressed: () => Navigator.pop(dialogContext),
                         child: const PassyText('Đã hiểu'),
@@ -1843,7 +1861,7 @@ class AccountSettingsPage extends StatefulWidget {
 class _AccountSettingsPageState extends State<AccountSettingsPage> {
   final name = TextEditingController();
   final form = GlobalKey<FormState>();
-  String area = passyAreas.first;
+  String area = '';
   bool loading = true, saving = false;
   String? error;
   User get user => db.auth.currentUser!;
@@ -1871,8 +1889,8 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       name.text = '${profile?['name'] ?? user.userMetadata?['name'] ?? ''}';
       final proposed = user.userMetadata?['passy_signup_area'];
       final savedArea = widget.onboarding && proposed is String && isListingMarketArea(proposed)
-          ? proposed : '${profile?['area'] ?? passyAreas.first}';
-      area = isListingMarketArea(savedArea) ? savedArea : passyAreas.first;
+          ? proposed : '${profile?['area'] ?? ''}';
+      area = isListingMarketArea(savedArea) ? savedArea : '';
       setState(() => loading = false);
     } catch (e) {
       if (mounted) setState(() { error = friendly(e); loading = false; });
@@ -2003,7 +2021,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const PassyText('Khu vực của bạn'),
-                      subtitle: PassyText('$area · chỉ hiển thị khu vực, không hiển thị địa chỉ nhà'),
+                      subtitle: PassyText(area.isEmpty ? 'Chưa chọn · không bắt buộc' : '$area · chỉ hiển thị khu vực'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () async {
                         final selected = await showLocationPicker(context, currentArea: area, forListing: true);
@@ -2266,7 +2284,7 @@ class _Login extends State<Login> {
                   label: Text(signupArea ?? 'Chọn khu vực (không bắt buộc)'),
                   onPressed: busy ? null : () async {
                     final selected = await showLocationPicker(context,
-                      currentArea: signupArea ?? await loadPreferredPassyArea() ?? 'Cầu Giấy',
+                      currentArea: signupArea ?? await loadPreferredPassyArea() ?? nationwideMarket,
                       forListing: true);
                     if (mounted && selected != null) setState(() => signupArea = selected);
                   },

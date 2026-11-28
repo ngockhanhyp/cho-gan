@@ -175,6 +175,15 @@ final _marketProvinceByArea = {
   for (final area in passyAreas) area: hanoiProvince,
 };
 
+String _searchKey(String input) {
+  var value=input.trim().toLowerCase();
+  for(final pair in const {'a':'àáạảãâầấậẩẫăằắặẳẵ','e':'èéẹẻẽêềếệểễ','i':'ìíịỉĩ',
+    'o':'òóọỏõôồốộổỗơờớợởỡ','u':'ùúụủũưừứựửữ','y':'ỳýỵỷỹ','d':'đ'}.entries) {
+    value=value.replaceAll(RegExp('[${pair.value}]'),pair.key);
+  }
+  return value;
+}
+
 String? marketProvince(String area) => _marketProvinceByArea[area];
 
 bool isListingMarketArea(String area) => area != hanoiMarket && marketProvince(area) != null;
@@ -255,7 +264,7 @@ List<NearbyAreaSuggestion> nearbyPassyAreas(
 }
 
 /// The only persisted result is an existing coarse market-area label. Device
-/// coordinates remain in this sheet and are not sent to a geocoding provider.
+/// coordinates are used transiently for optional reverse geocoding.
 Future<String?> showLocationPicker(
   BuildContext context, {
   required String currentArea,
@@ -390,9 +399,11 @@ class _LocationPickerState extends State<_LocationPicker> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final suggestedNames = suggestions.map((entry) => entry.area).toSet();
-    final normalizedQuery = query.trim().toLowerCase();
-    final localAreas = marketAreasByProvince[province]!
-        .where((area) => area.toLowerCase().contains(normalizedQuery)).toList();
+    final normalizedQuery = _searchKey(query);
+    final localAreas = normalizedQuery.isEmpty ? marketAreasByProvince[province]! :
+      [for (final group in [province,...marketAreasByProvince.keys.where((p)=>p!=province)])
+        for(final area in marketAreasByProvince[group]!)
+          if(_searchKey('$area $group').contains(normalizedQuery)) area].take(100).toList();
     return SafeArea(
       child: SizedBox(
         height: math.min(MediaQuery.sizeOf(context).height * .82, 720),
@@ -467,7 +478,7 @@ class _LocationPickerState extends State<_LocationPicker> {
                   ),
                   const SizedBox(height: 10),
                   PassyText(
-                    'Chỉ lấy vị trí khi bạn bấm nút. Tọa độ dùng để gợi ý khu vực, không lưu lên Passy và không công khai.',
+                    'Chỉ lấy vị trí khi bạn bấm nút. Khi bật Google Maps, Passy gửi tọa độ đến Google để gợi ý khu vực. Bạn chọn khu vực muốn dùng.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                       height: 1.5,

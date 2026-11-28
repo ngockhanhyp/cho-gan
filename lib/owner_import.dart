@@ -37,10 +37,23 @@ class _ImportListing {
   List<XFile> localImages = [];
   int get photoCount => localImages.isEmpty ? imageLinks.length : localImages.length;
 
-  _ImportListing(this.line, this.fields);
+  final String? sourceCategory;
+  _ImportListing(this.line, this.fields) : sourceCategory = fields['category'] {
+    final raw = fields['category'] ?? '';
+    fields['category'] = categoryIcons.keys.firstWhere(
+      (name) => name != 'Tất cả' && name.toLowerCase() == raw.toLowerCase(),
+      orElse: () => 'Khác');
+  }
 
   int? get price {
     final amount = fields['price']!.replaceFirst(RegExp(r'\s*(đ|₫|vnd|vnđ)$', caseSensitive: false), '').trim();
+    final unit = RegExp(r'^(\d+)(?:[.,](\d+))?\s*(k|nghìn|ngàn|tr|triệu)$', caseSensitive: false).firstMatch(amount);
+    if (unit != null) {
+      final digits = ['tr','triệu'].contains(unit[3]!.toLowerCase()) ? 6 : 3;
+      final fraction = (unit[2] ?? '').replaceFirst(RegExp(r'0+$'),'');
+      if (fraction.length > digits) return null;
+      return int.tryParse('${unit[1]}${fraction.padRight(digits,'0')}');
+    }
     if (RegExp(r'^\d+$').hasMatch(amount)) return int.tryParse(amount);
     for (final separator in ['.', ',', ' ']) {
       final groups = amount.replaceAll('\u00a0', ' ').split(separator);
@@ -371,6 +384,8 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
               if (row.fields['area']!.isNotEmpty) row.fields['area'],
               '${row.photoCount} ảnh',
             ].join(' · ')),
+            if (row.fields['category']=='Khác' && row.sourceCategory!='Khác')
+              Text('Danh mục trong bảng: ${row.sourceCategory?.isNotEmpty == true ? row.sourceCategory : "để trống"} · có thể sửa trước khi đăng'),
             if (row.fields['description']!.isNotEmpty)
               Text(row.fields['description']!, maxLines: 4, overflow: TextOverflow.ellipsis),
             if (row.issues.isNotEmpty)
