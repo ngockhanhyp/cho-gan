@@ -276,6 +276,15 @@ class _MeetingPage extends State<MeetingPage> {
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: [
+                                  if (status == 'accepted')
+                                    OutlinedButton.icon(
+                                      onPressed: () => launchUrl(
+                                        googleMapsUrl(m['place'] as String, directions: true),
+                                        mode: LaunchMode.externalApplication,
+                                      ),
+                                      icon: const Icon(Icons.directions_outlined),
+                                      label: const Text('Mở chỉ đường'),
+                                    ),
                                   if (status == 'proposed' &&
                                       m['proposer_id'] != uid)
                                     FilledButton(

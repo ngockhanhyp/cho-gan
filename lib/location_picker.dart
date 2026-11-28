@@ -1,4 +1,5 @@
 import 'i18n.dart';
+import 'vietnam_areas.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -152,6 +153,40 @@ const passyAreas = [
   'Tất cả Hà Nội',
 ];
 
+const nationwideMarket = 'Toàn quốc';
+const hanoiMarket = 'Tất cả Hà Nội';
+const hanoiProvince = 'Thành phố Hà Nội';
+
+String officialMarketArea(String province, String ward) {
+  final short = ward.replaceFirst(RegExp(r'^(Phường|Xã|Đặc khu) '), '');
+  return province == hanoiProvince && passyAreas.contains(short) ? short : '$ward · $province';
+}
+
+final marketAreasByProvince = {
+  for (final entry in vietnamAreas.entries)
+    entry.key: [for (final ward in entry.value.values) officialMarketArea(entry.key, ward)],
+};
+
+final _marketProvinceByArea = {
+  for (final entry in marketAreasByProvince.entries)
+    for (final area in entry.value) area: entry.key,
+  for (final area in passyAreas) area: hanoiProvince,
+};
+
+String? marketProvince(String area) => _marketProvinceByArea[area];
+
+bool isListingMarketArea(String area) => area != hanoiMarket && marketProvince(area) != null;
+
+bool marketIncludesListing(String selected, String listingArea, {bool wholeProvince = false}) {
+  if (selected == nationwideMarket) return true;
+  if (selected == hanoiMarket) {
+    return marketProvince(listingArea) == hanoiProvince ||
+        (marketProvince(listingArea) == null && listingArea.toLowerCase().contains('hà nội'));
+  }
+  return selected == listingArea ||
+      (wholeProvince && marketProvince(selected) != null && marketProvince(selected) == marketProvince(listingArea));
+}
+
 const _preferredAreaKey = 'passy.preferred_market_area';
 
 /// Stores only the coarse label chosen by the user, never device coordinates.
@@ -159,7 +194,7 @@ Future<String?> loadPreferredPassyArea() async {
   try {
     final prefs = await SharedPreferences.getInstance();
     final area = prefs.getString(_preferredAreaKey);
-    return passyAreas.contains(area) ? area : null;
+    return area != null && (marketProvince(area) != null || area == nationwideMarket) ? area : null;
   } catch (_) {
     return null;
   }
@@ -222,14 +257,16 @@ List<NearbyAreaSuggestion> nearbyPassyAreas(
 Future<String?> showLocationPicker(
   BuildContext context, {
   required String currentArea,
+  bool forListing = false,
+  bool remember = true,
 }) async {
   final area = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     constraints: const BoxConstraints(maxWidth: 560),
-    builder: (_) => _LocationPicker(currentArea: currentArea),
+    builder: (_) => _LocationPicker(currentArea: currentArea, forListing: forListing),
   );
-  if (area != null && passyAreas.contains(area)) {
+  if (remember && area != null) {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_preferredAreaKey, area);
@@ -242,7 +279,8 @@ Future<String?> showLocationPicker(
 
 class _LocationPicker extends StatefulWidget {
   final String currentArea;
-  const _LocationPicker({required this.currentArea});
+  final bool forListing;
+  const _LocationPicker({required this.currentArea, required this.forListing});
 
   @override
   State<_LocationPicker> createState() => _LocationPickerState();
@@ -254,6 +292,7 @@ class _LocationPickerState extends State<_LocationPicker> {
   bool canOpenSettings = false;
   List<NearbyAreaSuggestion> suggestions = [];
   String query = '';
+  late String province = marketProvince(widget.currentArea) ?? hanoiProvince;
 
   Future<void> locate() async {
     setState(() {
@@ -304,7 +343,7 @@ class _LocationPickerState extends State<_LocationPicker> {
         message = position.accuracy > 3000
             ? 'Vị trí nhận được chưa đủ chính xác để gợi ý. Hãy chọn khu vực bằng tay.'
             : nearby.isEmpty
-            ? 'Chưa có gợi ý gần vị trí này. Passy hiện hỗ trợ một số khu vực Hà Nội; bạn có thể chọn bên dưới.'
+            ? 'Chưa có gợi ý tại vị trí này. Chọn tỉnh, thành phố và phường hoặc xã bên dưới.'
             : 'Đã tìm được các khu vực gần bạn. Hãy chọn khu vực muốn xem tin.';
       });
     } on TimeoutException {
@@ -349,12 +388,8 @@ class _LocationPickerState extends State<_LocationPicker> {
     final theme = Theme.of(context);
     final suggestedNames = suggestions.map((entry) => entry.area).toSet();
     final normalizedQuery = query.trim().toLowerCase();
-    final wards = hanoiWards
-        .where((a) => a.toLowerCase().contains(normalizedQuery))
-        .toList();
-    final communes = hanoiCommunes
-        .where((a) => a.toLowerCase().contains(normalizedQuery))
-        .toList();
+    final localAreas = marketAreasByProvince[province]!
+        .where((area) => area.toLowerCase().contains(normalizedQuery)).toList();
     return SafeArea(
       child: SizedBox(
         height: math.min(MediaQuery.sizeOf(context).height * .82, 720),
@@ -394,13 +429,23 @@ class _LocationPickerState extends State<_LocationPicker> {
                 ),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: DropdownButtonFormField<String>(
+                initialValue: province, isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Tỉnh / thành phố'),
+                items: [for (final name in marketAreasByProvince.keys)
+                  DropdownMenuItem(value: name, child: Text(name))],
+                onChanged: (value) { if (value != null) setState(() => province = value); },
+              ),
+            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                 children: [
                   const SizedBox(height: 8),
                   const PassyText(
-                    'Chọn phường hoặc xã ở Hà Nội để tìm tin gần khu vực đó.',
+                    'Chọn phường hoặc xã để xem chợ quanh khu vực đó.',
                     style: TextStyle(fontSize: 15),
                   ),
                   const SizedBox(height: 20),
@@ -470,31 +515,16 @@ class _LocationPickerState extends State<_LocationPicker> {
                       _areaTile(entry.area, suggested: true),
                   ],
                   const SizedBox(height: 24),
-                  const SizedBox(height: 16),
-                  const PassyText(
-                    'Phường',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  if (wards.isEmpty) const PassyText('Không tìm thấy phường.'),
-                  for (final area in wards) _areaTile(area),
-                  const SizedBox(height: 16),
-                  const PassyText(
-                    'Xã',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  if (communes.isEmpty) const PassyText('Không tìm thấy xã.'),
-                  for (final area in communes) _areaTile(area),
-                  const SizedBox(height: 16),
-                  const PassyText(
-                    'Khu vực cũ và phạm vi tìm kiếm',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                  for (final area in [...legacyPassyAreas, 'Tất cả Hà Nội'])
-                    if (!suggestedNames.contains(area) &&
-                        area.toLowerCase().contains(normalizedQuery))
-                      _areaTile(area),
+                  if (!widget.forListing && normalizedQuery.isEmpty) ...[
+                    _areaTile(nationwideMarket),
+                    if (province == hanoiProvince) _areaTile(hanoiMarket),
+                  ],
+                  if (localAreas.isEmpty) const PassyText('Không tìm thấy khu vực.'),
+                  for (final area in localAreas) _areaTile(area),
+                  if (province == hanoiProvince)
+                    for (final area in legacyPassyAreas)
+                      if (!localAreas.contains(area) && !suggestedNames.contains(area) &&
+                          area.toLowerCase().contains(normalizedQuery)) _areaTile(area),
                   const SizedBox(height: 12),
                   PassyText(
                     'Tên khu vực dùng để tìm tin đăng, không xác nhận nơi cư trú.',

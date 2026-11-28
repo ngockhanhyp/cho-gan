@@ -27,8 +27,7 @@ String _newOwnerBatchId() {
   return '${id.substring(0, 8)}-${id.substring(8, 12)}-${id.substring(12, 16)}-${id.substring(16, 20)}-${id.substring(20)}';
 }
 
-bool _validImportArea(String area) =>
-    area != 'Tất cả Hà Nội' && passyAreas.contains(area);
+bool _validImportArea(String area) => isListingMarketArea(area);
 
 class _ImportListing {
   final int line;
@@ -207,7 +206,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
                 _categoryPicker(values[field]!, (value) => values[field] = value))
             else if (field == 'area')
               Padding(padding: const EdgeInsets.only(bottom: 12), child:
-                _areaPicker(values[field]!, (value) => values[field] = value))
+                _areaPicker(values[field]!, (value) { if (context.mounted) redraw(() => values[field] = value); }))
             else Padding(padding: const EdgeInsets.only(bottom: 12), child: TextFormField(
               initialValue: values[field],
               decoration: InputDecoration(labelText: _importLabels[field],
@@ -321,27 +320,18 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
     );
   }
 
-  Widget _areaPicker(String current, ValueChanged<String> onChanged) {
-    return DropdownButtonFormField<String>(
-      initialValue: _validImportArea(current) ? current : null,
-      isExpanded: true,
-      menuMaxHeight: 360,
-      decoration: InputDecoration(
-        labelText: 'Khu vực Passy',
-        helperText: current.isNotEmpty && !_validImportArea(current)
-            ? 'Giá trị từ bảng: $current' : null,
-        helperMaxLines: 2,
-      ),
-      hint: const Text('Chọn phường, xã hoặc khu vực'),
-      items: [
-        for (final area in passyAreas)
-          if (_validImportArea(area)) DropdownMenuItem(value: area, child: Text(area)),
-      ],
-      onChanged: busy || submitted ? null : (value) {
-        if (value != null) onChanged(value);
-      },
-    );
-  }
+  Widget _areaPicker(String current, ValueChanged<String> onChanged) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: const Icon(Icons.location_on_outlined),
+    title: Text(_validImportArea(current) ? current : 'Chọn khu vực Passy'),
+    subtitle: current.isNotEmpty && !_validImportArea(current) ? Text('Giá trị từ bảng: $current') : null,
+    trailing: const Icon(Icons.chevron_right),
+    onTap: busy || submitted ? null : () async {
+      final selection = await showLocationPicker(context, currentArea: current,
+        forListing: true, remember: false);
+      if (mounted && selection != null) onChanged(selection);
+    },
+  );
 
   Widget _preview() {
     final invalid = rows.where((row) => row.issues.isNotEmpty).length;

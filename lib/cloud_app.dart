@@ -20,6 +20,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'location_picker.dart';
+import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
 import 'social_auth.dart';
 import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.dart';
 
@@ -425,6 +426,8 @@ class Home extends StatefulWidget {
 class _Home extends State<Home> {
   int page = 0;
   String area = 'Cầu Giấy', category = 'Tất cả', search = '';
+  bool wholeProvince = false;
+  int refreshVersion = 0;
   String transactionFilter = 'Tất cả';
   bool showAllDistricts = false;
   bool introductionOpen = false;
@@ -459,6 +462,7 @@ class _Home extends State<Home> {
     loadPreferredPassyArea().then((saved) {
       if (mounted && !areaPickerOpened && saved != null) {
         setState(() => area = saved);
+        refresh();
       }
     });
     auth = db.auth.onAuthStateChange.listen((state) {
@@ -487,12 +491,31 @@ class _Home extends State<Home> {
   }
 
   Future<void> refresh() async {
+    final version = ++refreshVersion;
+    final currentArea = area;
+    final expanded = wholeProvince;
     try {
-      final data = await db
+      var data = await db
           .from('listings')
           .select('*,profiles!owner_id(name)')
           .order('created_at', ascending: false)
           .limit(200);
+      final province = marketProvince(currentArea);
+      if (isListingMarketArea(currentArea) || currentArea == hanoiMarket) {
+        final labels = expanded || currentArea == hanoiMarket
+            ? {...?marketAreasByProvince[province], currentArea,
+                if (province == hanoiProvince) ...passyAreas}.toList()
+            : [currentArea];
+        final chunks = await Future.wait([
+          for (var start = 0; start < labels.length; start += 40)
+            db.from('listings').select('*,profiles!owner_id(name)')
+                .inFilter('area', labels.skip(start).take(40).toList())
+                .order('created_at', ascending: false).limit(200),
+        ]);
+        final merged = {for (final item in [...data, ...chunks.expand((rows) => rows)]) item['id']: item};
+        data = merged.values.toList()
+          ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
+      }
       List<Map<String, dynamic>> t = [];
       Set<String> f = {};
       if (db.auth.currentUser != null) {
@@ -503,7 +526,7 @@ class _Home extends State<Home> {
             .select('*,listings(title,price,image_path,description)')
             .order('created_at', ascending: false);
       }
-      if (mounted) {
+      if (mounted && version == refreshVersion) {
         setState(() {
           listings = data;
           threads = t
@@ -526,7 +549,7 @@ class _Home extends State<Home> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && version == refreshVersion) {
         setState(() {
           error = friendly(e);
           loading = false;
@@ -559,7 +582,10 @@ class _Home extends State<Home> {
   Future<void> pickArea() async {
     areaPickerOpened = true;
     final selected = await showLocationPicker(context, currentArea: area);
-    if (selected != null && mounted) setState(() => area = selected);
+    if (selected != null && mounted) {
+      setState(() { area = selected; wholeProvince = false; });
+      refresh();
+    }
   }
 
   Future<void> compose({bool donation = false}) async {
@@ -568,7 +594,7 @@ class _Home extends State<Home> {
       context,
       MaterialPageRoute(
         builder: (_) =>
-            Compose(area: area == 'Tất cả Hà Nội' ? 'Cầu Giấy' : area, donation: donation),
+            Compose(area: area, donation: donation),
       ),
     );
     refresh();
@@ -827,7 +853,7 @@ class _Home extends State<Home> {
     final shown = listings
         .where(
           (x) =>
-              (area == 'Tất cả Hà Nội' || x['area'] == area) &&
+              marketIncludesListing(area, x['area'] as String, wholeProvince: wholeProvince) &&
               (category == 'Tất cả' || x['category'] == category) &&
               (transactionFilter == 'Tất cả' ||
                   (transactionFilter == 'Quyên góp'
@@ -1066,7 +1092,11 @@ class _Home extends State<Home> {
                   ? 'Kết quả cho “$search”'
                   : transactionFilter == 'Quyên góp'
                   ? 'Đồ quyên góp quanh bạn'
-                  : area == 'Tất cả Hà Nội'
+                  : area == nationwideMarket
+                  ? 'Đồ cũ mới đăng toàn quốc'
+                  : wholeProvince
+                  ? 'Đồ cũ ở ${marketProvince(area)}'
+                  : area == hanoiMarket
                   ? 'Đồ cũ mới đăng ở Hà Nội'
                   : 'Đồ cũ mới đăng ở $area',
               style: TextStyle(fontSize: wide ? 22 : 19, fontWeight: FontWeight.w800),
@@ -1078,6 +1108,15 @@ class _Home extends State<Home> {
           ),
         ],
       ),
+      if (isListingMarketArea(area))
+        TextButton.icon(
+          icon: const Icon(Icons.explore_outlined),
+          onPressed: () {
+            setState(() => wholeProvince = !wholeProvince);
+            refresh();
+          },
+          label: Text(wholeProvince ? 'Chỉ khu vực đã chọn' : 'Mở rộng ra tỉnh / thành phố'),
+        ),
       const SizedBox(height: 12),
       Wrap(
         spacing: 8,
@@ -1824,8 +1863,10 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
           .maybeSingle();
       if (!mounted) return;
       name.text = '${profile?['name'] ?? user.userMetadata?['name'] ?? ''}';
-      final savedArea = '${profile?['area'] ?? passyAreas.first}';
-      area = passyAreas.contains(savedArea) ? savedArea : passyAreas.first;
+      final proposed = user.userMetadata?['passy_signup_area'];
+      final savedArea = widget.onboarding && proposed is String && isListingMarketArea(proposed)
+          ? proposed : '${profile?['area'] ?? passyAreas.first}';
+      area = isListingMarketArea(savedArea) ? savedArea : passyAreas.first;
       setState(() => loading = false);
     } catch (e) {
       if (mounted) setState(() { error = friendly(e); loading = false; });
@@ -1959,7 +2000,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                       subtitle: PassyText('$area · chỉ hiển thị khu vực, không hiển thị địa chỉ nhà'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () async {
-                        final selected = await showLocationPicker(context, currentArea: area);
+                        final selected = await showLocationPicker(context, currentArea: area, forListing: true);
                         if (selected != null && mounted) setState(() => area = selected);
                       },
                     ),
@@ -2011,6 +2052,7 @@ class _Login extends State<Login> {
   bool oauthPending = false;
   StreamSubscription<AuthState>? socialAuthSubscription;
   String? message;
+  String? signupArea;
   @override
   void initState() {
     super.initState();
@@ -2065,6 +2107,10 @@ class _Login extends State<Login> {
   Future<void> submit() async {
     if (busy || oauthPending) return;
     if (!form.currentState!.validate()) return;
+    if (signup && signupArea == null) {
+      setState(() => message = 'Chọn khu vực của bạn để tiếp tục.');
+      return;
+    }
     setState(() => busy = true);
     try {
       if (signup) {
@@ -2072,7 +2118,7 @@ class _Login extends State<Login> {
           email: email.text.trim(),
           password: password.text,
           emailRedirectTo: authRedirectUrl(),
-          data: {'name': name.text.trim()},
+          data: {'name': name.text.trim(), 'passy_signup_area': signupArea},
         );
         if (r.session == null) {
           setState(
@@ -2213,6 +2259,17 @@ class _Login extends State<Login> {
               ), Expanded(child: Divider())]),
               const SizedBox(height: 24),
               if (signup) ...[
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.location_on_outlined),
+                  label: Text(signupArea ?? 'Chọn khu vực của tôi'),
+                  onPressed: busy ? null : () async {
+                    final selected = await showLocationPicker(context,
+                      currentArea: signupArea ?? await loadPreferredPassyArea() ?? 'Cầu Giấy',
+                      forListing: true);
+                    if (mounted && selected != null) setState(() => signupArea = selected);
+                  },
+                ),
+                const SizedBox(height: 12),
                 TextFormField(
                   controller: name,
                   decoration:  InputDecoration(labelText: tr('Tên hiển thị')),
@@ -2420,6 +2477,7 @@ class _Compose extends State<Compose> {
       description = TextEditingController(),
       pickup = TextEditingController();
   final form = GlobalKey<FormState>();
+  late String listingArea = isListingMarketArea(widget.area) ? widget.area : '';
   String category = 'Gia dụng';
   String condition = 'Đã qua sử dụng - tốt';
   String transactionMode = 'Bán';
@@ -2499,6 +2557,10 @@ class _Compose extends State<Compose> {
 
   Future<void> submit() async {
     if (busy || picking || !form.currentState!.validate()) return;
+    if (!isListingMarketArea(listingArea)) {
+      notice(context, 'Chọn khu vực giao dịch để tin hiện đúng trên chợ.');
+      return;
+    }
     if (photos.isEmpty) {
       notice(context, 'Hãy thêm ảnh thật của món đồ.');
       return;
@@ -2533,7 +2595,7 @@ class _Compose extends State<Compose> {
         ].join('\n\n'),
         'price': transactionMode == 'Quyên góp' ? 0 : int.parse(price.text),
         'category': category,
-        'area': widget.area,
+        'area': listingArea,
         'image_path': paths.first,
         if (paths.length > 1) 'additional_image_paths': paths.skip(1).toList(),
         if (acceptsOffers && transactionMode == 'Bán') 'accepts_offers': true,
@@ -2773,9 +2835,14 @@ class _Compose extends State<Compose> {
                   helperText: tr('Không bắt buộc · ưu tiên nơi công cộng'),
                 ),
               ),
-              PassyText(
-                'Khu vực đăng tin: ${widget.area}',
-                style: const TextStyle(color: muted),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.location_on_outlined),
+                label: Text(listingArea.isEmpty ? 'Chọn khu vực giao dịch' : listingArea),
+                onPressed: busy ? null : () async {
+                  final selected = await showLocationPicker(context,
+                    currentArea: listingArea, forListing: true, remember: false);
+                  if (mounted && selected != null) setState(() => listingArea = selected);
+                },
               ),
         ],
       ),

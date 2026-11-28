@@ -38,8 +38,41 @@ TileLayer marketTiles() => TileLayer(
   userAgentPackageName: 'vn.id.passy',
 );
 
+Uri googleMapsUrl(String query, {bool directions = false}) => Uri.https(
+  'www.google.com', directions ? '/maps/dir/' : '/maps/search/',
+  {'api': '1', (directions ? 'destination' : 'query'): query},
+);
+
+Future<void> openGoogleMarketMap(BuildContext context, String area) async {
+  final query = area == nationwideMarket ? 'Việt Nam'
+      : area == hanoiMarket ? 'Hà Nội, Việt Nam'
+      : '$area, ${marketProvince(area) == hanoiProvince ? 'Hà Nội, ' : ''}Việt Nam';
+  if (googleEmbedEnabled) {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(
+      appBar: AppBar(title: Text(area), actions: [
+        IconButton(tooltip: 'Mở Google Maps', icon: const Icon(Icons.open_in_new),
+          onPressed: () => launchUrl(googleMapsUrl(query), mode: LaunchMode.externalApplication)),
+      ]),
+      body: googleMarketEmbed(query),
+    )));
+  } else {
+    final opened = await launchUrl(googleMapsUrl(query), mode: LaunchMode.externalApplication);
+    if (!opened && context.mounted) notice(context, 'Chưa mở được Google Maps.');
+  }
+}
+
 extension MarketHome on _Home {
   Widget nearbyMap() {
+    final province = marketProvince(area);
+    if (province != hanoiProvince) {
+      return Card(child: ListTile(
+        leading: const Icon(Icons.map_outlined, color: brand),
+        title: const Text('Xem khu vực trên Google Maps'),
+        subtitle: Text(area),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openGoogleMarketMap(context, area),
+      ));
+    }
     final district = marketDistrict(area);
     final center = nearbyCenters[district] ?? const LatLng(21.0285, 105.8542);
     final nearby = listings.where((item) => item['status'] == 'available' &&

@@ -236,6 +236,11 @@ class _MarketMapPageState extends State<MarketMapPage> {
                 Wrap(
                   spacing: 8,
                   children: [
+                    OutlinedButton.icon(
+                      onPressed: () => openGoogleMarketMap(context, widget.areaLabel),
+                      icon: const Icon(Icons.map_outlined),
+                      label: const Text('Google Maps'),
+                    ),
                     FilledButton.tonalIcon(
                       onPressed: showNearby,
                       icon: const Icon(Icons.storefront_outlined),

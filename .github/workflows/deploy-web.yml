@@ -37,7 +37,9 @@ jobs:
         run: flutter pub get
 
       - name: Build web app
-        run: flutter build web --release --base-href "${{ vars.WEB_BASE_HREF || '/cho-gan/' }}"
+        env:
+          PASSY_GOOGLE_MAPS_KEY: ${{ vars.PASSY_GOOGLE_MAPS_KEY }}
+        run: flutter build web --release --base-href "${{ vars.WEB_BASE_HREF || '/cho-gan/' }}" --dart-define "PASSY_GOOGLE_MAPS_KEY=$PASSY_GOOGLE_MAPS_KEY"
 
       - name: Version JS files so browsers load each new deploy
         run: |
