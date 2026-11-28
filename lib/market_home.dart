@@ -62,63 +62,46 @@ Future<void> openGoogleMarketMap(BuildContext context, String area) async {
 }
 
 extension MarketHome on _Home {
-  Widget nearbyMap() {
-    final province = marketProvince(area);
-    if (province != hanoiProvince) {
-      return Card(child: ListTile(
-        leading: const Icon(Icons.map_outlined, color: brand),
-        title: const Text('Xem khu vực trên Google Maps'),
-        subtitle: Text(area),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => openGoogleMarketMap(context, area),
-      ));
-    }
-    final district = marketDistrict(area);
-    final center = nearbyCenters[district] ?? const LatLng(21.0285, 105.8542);
-    final nearby = listings.where((item) => item['status'] == 'available' &&
-        !listingIsGift(item) &&
-        (area == 'Tất cả Hà Nội' || marketDistrict('${item['area']}') == district)).toList();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        margin: EdgeInsets.zero,
-        child: InkWell(
-          onTap: () => Navigator.push(context, MaterialPageRoute(
-            builder: (_) => MarketMapPage(center: center, areaLabel: area, nearby: nearby),
-          )),
-          child: Column(
-            children: [
-              SizedBox(
-                height: 140,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    IgnorePointer(child: FlutterMap(
-                      key: ValueKey(center),
-                      options: MapOptions(initialCenter: center, initialZoom: area == 'Tất cả Hà Nội' ? 10.5 : 13,
-                        interactionOptions: const InteractionOptions(flags: InteractiveFlag.none)),
-                      children: [marketTiles()],
-                    )),
-                    const Center(child: Icon(Icons.location_pin, color: brand, size: 36)),
-                    const Positioned(right: 4, bottom: 2, child: ColoredBox(
-                      color: Colors.white, child: PassyText('© OpenStreetMap', style: TextStyle(fontSize: 10)),
-                    )),
-                  ],
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.map_outlined, color: brand),
-                title: const PassyText('Bản đồ quanh bạn'),
-                subtitle: PassyText('${nearby.length} tin đang bán · $area'),
-                trailing: const Icon(Icons.chevron_right),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  Widget marketResults(List<Map<String,dynamic>> rows, bool wide) {
+    final center = browseCenter;
+    if (center == null) return listingSection(rows, wide);
+    return _NearbyResults(center: center, radius: browseRadius, category: category,
+      search: search, mode: transactionFilter, refreshVersion: refreshVersion,
+      list: (items) => listingSection(items, wide), onMove: (p) => setState(() => browseCenter = p));
   }
+
+  Future<void> chooseCenter([String? slot, bool replace = false]) async {
+    final account = db.auth.currentUser?.id;
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'passy.center.$account.$slot';
+    if (!mounted || account != db.auth.currentUser?.id) return;
+    final stored = slot == null || account == null ? null : prefs.getStringList(key);
+    final saved = stored != null && stored.length == 2 ? LatLng(double.parse(stored.first),double.parse(stored.last)) : null;
+    final point = saved != null && !replace ? saved : await chooseMarketPoint(context,
+      initial: saved ?? browseCenter, title: slot == null ? 'Chọn tâm tìm kiếm' : 'Chọn vị trí · $slot');
+    if (!mounted || point == null || account != db.auth.currentUser?.id) return;
+    final rounded = listingPin(publicPin(point))!;
+    if (slot != null && account != null) {
+      await prefs.setStringList(key, [rounded.latitude.toString(), rounded.longitude.toString()]);
+    }
+    if (mounted) setState(() => browseCenter = rounded);
+  }
+
+  Widget nearbyMap() => Card(child: Padding(padding: const EdgeInsets.all(12),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      FilledButton.icon(onPressed: () => chooseCenter(), icon: const Icon(Icons.near_me),
+        label: Text(browseCenter == null ? 'Tìm món quanh một địa điểm' : 'Đổi tâm tìm kiếm')),
+      if (db.auth.currentUser != null)
+        for (final slot in ['Nhà','Nơi làm việc'])
+          Row(children: [Expanded(child: TextButton(onPressed: () => chooseCenter(slot), child: Text(slot))),
+            IconButton(tooltip: 'Đặt lại vị trí $slot', icon: const Icon(Icons.edit_location_alt_outlined),
+              onPressed: () => chooseCenter(slot,true))]),
+      if (browseCenter != null) ...[
+        Wrap(spacing: 4, children: [for (final km in [3,10,30]) ChoiceChip(label: Text('$km km'),
+          selected: browseRadius == km, onSelected: (_) => setState(() => browseRadius = km))]),
+        TextButton(onPressed: () => setState(() => browseCenter = null), child: Text('Xem theo khu vực · $area')),
+      ],
+    ])));
 
   Widget districtDirectory() => sideCard('Khu vực Hà Nội', Column(
     children: [
@@ -133,7 +116,7 @@ extension MarketHome on _Home {
                 dense: true,
                 title: PassyText('Phường $ward'),
                 selected: area == ward,
-                onTap: () => setState(() => area = ward),
+                onTap: () { setState(() { area = ward; browseCenter = null; wholeProvince = false; }); refresh(); },
               ),
           ],
         ),

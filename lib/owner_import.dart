@@ -30,6 +30,7 @@ String _newOwnerBatchId() {
 bool _validImportArea(String area) => isListingMarketArea(area);
 
 class _ImportListing {
+  LatLng? pickupPoint;
   final int line;
   final Map<String, String> fields;
   final paths = <String>[];
@@ -78,6 +79,7 @@ class _ImportListing {
     for (final field in _importColumns)
       if (field != 'image_url') field: field == 'price' ? price : fields[field],
     'photos': paths,
+    if (pickupPoint != null) ...publicPin(pickupPoint),
   };
 }
 
@@ -193,6 +195,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
 
   Future<void> _editDraft(_ImportListing row) async {
     final values = Map<String, String>.of(row.fields);
+    var pin = row.pickupPoint;
     var localImages = row.localImages;
     var picking = false;
     final edited = await showDialog<bool>(context: context, builder: (dialog) =>
@@ -231,6 +234,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
             icon: const Icon(Icons.add_photo_alternate_outlined),
             label: const Text('Chọn ảnh từ thiết bị'),
           ),
+          pinButton(context, pin, (p) => redraw(() => pin = p)),
           if (localImages.isNotEmpty)
             TextButton(onPressed: picking ? null : () => redraw(() => localImages = []),
               child: Text('Đã chọn ${localImages.length} ảnh. Dùng lại link ảnh')),
@@ -247,7 +251,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
       _discardUploads([row]);
       row.paths.clear();
     }
-    setState(() { row.fields.addAll(values); row.localImages = localImages; });
+    setState(() { row.pickupPoint = pin; row.fields.addAll(values); row.localImages = localImages; });
   }
 
   Widget _columnMapping(int width) => Column(
@@ -337,6 +341,16 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
     final invalid = rows.where((row) => row.issues.isNotEmpty).length;
     return Column(key: stepKey, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Bản xem trước · ${rows.length} tin', style: Theme.of(context).textTheme.titleLarge),
+      if (!submitted && rows.isNotEmpty) TextButton.icon(icon: const Icon(Icons.warehouse_outlined),
+        label: const Text('Đặt khu vực và ghim kho cho toàn bộ lô'),
+        onPressed: busy ? null : () async {
+          final area = await showLocationPicker(context, currentArea: rows.first.fields['area'] ?? '',
+            forListing: true, remember: false);
+          if (!mounted || area == null) return;
+          final pin = await chooseMarketPoint(context, title: 'Ghim kho cho toàn bộ lô');
+          if (!mounted || pin == null) return;
+          setState(() { for (final row in rows) { row.fields['area'] = area; row.pickupPoint = pin; } });
+        }),
       if (invalid > 0) Text('$invalid tin cần bổ sung hoặc chỉnh sửa trước khi đăng.'),
       if (!submitted)
         Align(alignment: Alignment.centerLeft, child: TextButton.icon(

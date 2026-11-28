@@ -11,6 +11,7 @@ class EditListing extends StatefulWidget {
 class _EditListing extends State<EditListing> {
   late final TextEditingController title, description, price;
   late String category, area, status;
+  late LatLng? pin = listingPin(widget.item);
   late bool acceptsOffers;
   String reason = '';
   final form = GlobalKey<FormState>();
@@ -39,7 +40,9 @@ class _EditListing extends State<EditListing> {
     if (!form.currentState!.validate()) return;
     setState(() => busy = true);
     try {
-      final values = {
+      final values = <String,dynamic>{
+        if (pin != listingPin(widget.item)) ...publicPin(pin),
+        if (area != widget.item['area']) 'area': area,
         'title': title.text.trim(),
         'description': description.text.trim(),
         'price': int.parse(price.text),
@@ -111,15 +114,16 @@ class _EditListing extends State<EditListing> {
                     ? tr('Mô tả ít nhất 10 ký tự')
                     : null,
               ),
+              pinButton(context, pin, busy ? null : (p) => setState(() => pin = p)),
+              TextButton(onPressed: busy ? null : () async {
+                final selected = await showLocationPicker(context, currentArea: area, forListing: true, remember: false);
+                if (mounted && selected != null) setState(() => area = selected);
+              }, child: Text('Khu vực · $area')),
               if (widget.asOwner) ...[
                 TextFormField(initialValue: category, maxLength: 80,
                   decoration: const InputDecoration(labelText: 'Danh mục'),
                   onChanged: (value) => category = value,
                   validator: (value) => value!.trim().isEmpty ? 'Nhập danh mục' : null),
-                TextFormField(initialValue: area, maxLength: 100,
-                  decoration: const InputDecoration(labelText: 'Khu vực'),
-                  onChanged: (value) => area = value,
-                  validator: (value) => value!.trim().isEmpty ? 'Nhập khu vực' : null),
                 DropdownButtonFormField<String>(initialValue: status,
                   decoration: const InputDecoration(labelText: 'Trạng thái'),
                   items: const [

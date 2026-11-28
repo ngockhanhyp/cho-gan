@@ -85,33 +85,29 @@ class _MeetingPage extends State<MeetingPage> {
     final location = TextEditingController(
       text: _suggestedPickup(listingDescription),
     );
-    final place = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const PassyText('Địa điểm gặp'),
-        content: TextField(
-          controller: location,
-          maxLength: 200,
-          decoration:  InputDecoration(
-            hintText: tr('Ví dụ: sảnh tòa nhà, quán cà phê…'),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const PassyText('Hủy'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (location.text.trim().length >= 3) {
-                Navigator.pop(c, location.text.trim());
-              }
-            },
-            child: const PassyText('Gửi lời hẹn'),
-          ),
-        ],
-      ),
-    );
+    LatLng? meetingPin;
+    final place = await showDialog<String>(context: context, builder: (c) =>
+      StatefulBuilder(builder: (dialog, redraw) {
+        final pin = meetingPin;
+        final coords = pin == null ? '' : '${pin.latitude.toStringAsFixed(6)},${pin.longitude.toStringAsFixed(6)}';
+        return AlertDialog(title: const PassyText('Địa điểm gặp'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: location, maxLength: 200, decoration: const InputDecoration(hintText: 'Tên điểm hẹn')),
+            TextButton.icon(icon: const Icon(Icons.place), label: Text(pin == null ? 'Gửi ghim trong cuộc hẹn' : 'Sửa ghim điểm hẹn'),
+              onPressed: () async {
+                final next = await chooseMarketPoint(dialog, initial: pin, title: 'Chọn điểm hẹn chính xác');
+                if (dialog.mounted && next != null) redraw(() => meetingPin = next);
+              }),
+            if (pin != null) TextButton(onPressed: () => redraw(() => meetingPin = null), child: Text('Bỏ ghim · $coords')),
+          ]), actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
+            FilledButton(onPressed: () {
+              final text = [location.text.trim(), if(pin != null) '📍 $coords'].where((s)=>s.isNotEmpty).join('\n');
+              if(text.length < 3 || text.length > 200){notice(c,'Điểm hẹn cần từ 3 đến 200 ký tự, bao gồm ghim.');return;}
+              Navigator.pop(c,text);
+            }, child: const Text('Gửi lời hẹn')),
+          ]);
+      }));
     location.dispose();
     if (place == null || !mounted) return;
     setState(() => busy = true);
@@ -279,7 +275,7 @@ class _MeetingPage extends State<MeetingPage> {
                                   if (status == 'accepted')
                                     OutlinedButton.icon(
                                       onPressed: () => launchUrl(
-                                        googleMapsUrl(m['place'] as String, directions: true),
+                                        googleMapsUrl((m['place'] as String).split('📍 ').last.trim(), directions: true),
                                         mode: LaunchMode.externalApplication,
                                       ),
                                       icon: const Icon(Icons.directions_outlined),

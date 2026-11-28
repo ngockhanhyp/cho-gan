@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
 import 'i18n.dart';
 import 'vietnam_areas.dart';
 import 'dart:async';
@@ -332,7 +334,8 @@ class _LocationPickerState extends State<_LocationPicker> {
           timeLimit: Duration(seconds: 20),
         ),
       );
-      final nearby = nearbyPassyAreas(
+      final match = position.accuracy <= 1000 ? await suggestedMarketArea(position.latitude, position.longitude) : null;
+      final nearby = match != null ? [NearbyAreaSuggestion(match,0)] : nearbyPassyAreas(
         position.latitude,
         position.longitude,
         accuracyMeters: position.accuracy,
@@ -505,7 +508,7 @@ class _LocationPickerState extends State<_LocationPicker> {
                     ),
                     const SizedBox(height: 4),
                     PassyText(
-                      'Theo mốc khu vực tham khảo, không phải xác minh địa chỉ.',
+                      'Hãy xác nhận tên phường, xã trước khi chọn.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -562,4 +565,27 @@ class _LocationFailure implements Exception {
   final String message;
   final bool settings;
   const _LocationFailure(this.message, {this.settings = false});
+}
+
+Future<String?> suggestedMarketArea(double lat,double lng) async {
+  final raw = await googleAreaComponents(lat,lng);
+  if (raw == null) return null;
+  String normalized(String value) => value.trim().toLowerCase()
+    .replaceFirst(RegExp(r'^(tỉnh|thành phố|phường|xã|đặc khu)\s+'),'');
+  final candidates=<String>{};
+  for(final parts in jsonDecode(raw) as List) {
+    final components=List<Map>.from(parts);
+    if (!components.any((p)=>p['types'].contains('country') && p['short_name']=='VN')) continue;
+    final provinces=components.where((p)=>p['types'].contains('administrative_area_level_1'))
+      .map((p)=>normalized(p['long_name']));
+    for(final province in vietnamAreas.keys.where((p)=>provinces.contains(normalized(p)))) {
+      for(final p in components.where((p)=> (p['types'] as List).any((t)=>['administrative_area_level_2',
+        'administrative_area_level_3','sublocality_level_1','locality'].contains(t)))) {
+        for(final ward in vietnamAreas[province]!.values.where((w)=>normalized(w)==normalized(p['long_name']))) {
+          candidates.add(officialMarketArea(province,ward));
+        }
+      }
+    }
+  }
+  return candidates.length == 1 ? candidates.single : null;
 }

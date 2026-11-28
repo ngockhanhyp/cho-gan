@@ -1,0 +1,374 @@
+part of 'cloud_app.dart';
+
+LatLng? listingPin(Map row) {
+  final lat = row['pickup_lat'], lng = row['pickup_lng'];
+  return lat is num && lng is num
+      ? LatLng(lat.toDouble(), lng.toDouble())
+      : null;
+}
+
+Map<String, dynamic> publicPin(LatLng? point) => {
+  'pickup_lat': point == null ? null : (point.latitude * 100).round() / 100,
+  'pickup_lng': point == null ? null : (point.longitude * 100).round() / 100,
+};
+
+Future<LatLng?> chooseMarketPoint(
+  BuildContext context, {
+  LatLng? initial,
+  required String title,
+}) => Navigator.push<LatLng>(
+  context,
+  MaterialPageRoute(
+    builder: (_) => _PointPicker(initial: initial, title: title),
+  ),
+);
+
+class _PointPicker extends StatefulWidget {
+  final LatLng? initial;
+  final String title;
+  const _PointPicker({required this.initial, required this.title});
+  @override
+  State<_PointPicker> createState() => _PointPickerState();
+}
+
+class _PointPickerState extends State<_PointPicker> {
+  final controller = MapController();
+  late LatLng? point = widget.initial;
+  bool locating = false;
+
+  Future<void> gps() async {
+    setState(() => locating = true);
+    try {
+      if (!kIsWeb &&
+          await Geolocator.checkPermission() == LocationPermission.denied) {
+        await Geolocator.requestPermission();
+      }
+      final fix = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 20),
+        ),
+      );
+      if (!mounted) return;
+      final selected = LatLng(fix.latitude, fix.longitude);
+      if (!googleEmbedEnabled) controller.move(selected, 16);
+      setState(() => point = selected);
+    } catch (_) {
+      if (mounted)
+        notice(
+          context,
+          'Chưa lấy được vị trí. Bạn có thể chạm trực tiếp lên bản đồ.',
+        );
+    } finally {
+      if (mounted) setState(() => locating = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title)),
+    body: Column(
+      children: [
+        if (placeSearchEnabled && googleEmbedEnabled)
+          PlaceSearchBox(
+            onSelected: (lat, lng) {
+              final selected = LatLng(lat, lng);
+
+              setState(() => point = selected);
+            },
+          ),
+        Expanded(
+          child: googleEmbedEnabled
+              ? InteractiveGooglePicker(
+                  lat: point?.latitude ?? 16.05,
+                  lng: point?.longitude ?? 108.2,
+                  hasPoint: point != null,
+                  onPoint: (lat, lng) =>
+                      setState(() => point = LatLng(lat, lng)),
+                )
+              : FlutterMap(
+                  mapController: controller,
+                  options: MapOptions(
+                    initialCenter: widget.initial ?? const LatLng(16.05, 108.2),
+                    initialZoom: widget.initial == null ? 5 : 15,
+                    onTap: (_, position) => setState(() => point = position),
+                  ),
+                  children: [
+                    marketTiles(),
+                    if (point != null)
+                      MarkerLayer(
+                        markers: [
+                          Marker(
+                            point: point!,
+                            alignment: Alignment.topCenter,
+                            child: const Icon(
+                              Icons.location_on,
+                              size: 38,
+                              color: brand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SimpleAttributionWidget(
+                      source: Text('OpenStreetMap contributors'),
+                    ),
+                  ],
+                ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                const Text('Chạm lên bản đồ để đặt hoặc chỉnh ghim.'),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton.icon(
+                      onPressed: locating ? null : gps,
+                      icon: const Icon(Icons.my_location),
+                      label: Text(
+                        locating ? 'Đang tìm vị trí…' : 'Vị trí hiện tại',
+                      ),
+                    ),
+                    FilledButton(
+                      onPressed: point == null
+                          ? null
+                          : () => Navigator.pop(context, point),
+                      child: const Text('Dùng điểm này'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _NearbyResults extends StatefulWidget {
+  final LatLng center;
+  final int radius;
+  final String category, search, mode;
+  final int refreshVersion;
+  final Widget Function(List<Map<String, dynamic>>) list;
+  final ValueChanged<LatLng> onMove;
+  const _NearbyResults({
+    required this.center,
+    required this.radius,
+    required this.category,
+    required this.search,
+    required this.mode,
+    required this.refreshVersion,
+    required this.list,
+    required this.onMove,
+  });
+  @override
+  State<_NearbyResults> createState() => _NearbyResultsState();
+}
+
+class _NearbyResultsState extends State<_NearbyResults> {
+  late Future<List<Map<String, dynamic>>> result = fetch();
+  bool map = false;
+  LatLng? moved;
+  Future<List<Map<String, dynamic>>> fetch() async {
+    final data = await db.rpc(
+      'nearby_market_listings',
+      params: {
+        'lat': widget.center.latitude,
+        'lng': widget.center.longitude,
+        'km': widget.radius,
+        'term': widget.search.trim(),
+        'kind': widget.category == 'Tất cả' ? '' : widget.category,
+        'sale_mode': widget.mode == 'Tất cả'
+            ? ''
+            : widget.mode == 'Quyên góp'
+            ? 'gift'
+            : 'sale',
+      },
+    );
+    return List<Map<String, dynamic>>.from(data);
+  }
+
+  @override
+  void didUpdateWidget(covariant _NearbyResults old) {
+    super.didUpdateWidget(old);
+    if (widget.center != old.center ||
+        widget.radius != old.radius ||
+        widget.category != old.category ||
+        widget.search != old.search ||
+        widget.mode != old.mode ||
+        widget.refreshVersion != old.refreshVersion) {
+      result = fetch();
+      moved = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: result,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done)
+            return const LinearProgressIndicator();
+          if (snapshot.hasError)
+            return TextButton(
+              onPressed: () => setState(() => result = fetch()),
+              child: const Text('Chưa tải được tin quanh đây · Thử lại'),
+            );
+          final rows = snapshot.requireData;
+          final groups = <LatLng, List<Map<String, dynamic>>>{};
+          for (final row in rows) {
+            final pin = listingPin(row);
+            if (pin != null) groups.putIfAbsent(pin, () => []).add(row);
+          }
+          void openGroup(List<Map<String, dynamic>> items) =>
+              showModalBottomSheet<void>(
+                context: context,
+                builder: (sheet) => SafeArea(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final row in items)
+                        ListTile(
+                          title: Text(row['title']),
+                          subtitle: Text(money(row['price'])),
+                          onTap: () {
+                            Navigator.pop(sheet);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => Detail(item: row),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              );
+          final points = jsonEncode([
+            for (final entry in groups.entries)
+              [entry.key.latitude, entry.key.longitude, entry.value.length],
+          ]);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => setState(() => map = !map),
+                icon: Icon(map ? Icons.list : Icons.map_outlined),
+                label: Text(map ? 'Ẩn bản đồ' : 'Xem bản đồ món đồ'),
+              ),
+              if (map) ...[
+                SizedBox(
+                  height: 340,
+                  child: googleEmbedEnabled
+                      ? GoogleListingsMap(
+                          key: ValueKey((widget.center, widget.radius, points)),
+                          lat: widget.center.latitude,
+                          lng: widget.center.longitude,
+                          zoom: widget.radius == 3
+                              ? 13
+                              : widget.radius == 10
+                              ? 11.5
+                              : 10,
+                          points: points,
+                          onGroup: (index) =>
+                              openGroup(groups.values.elementAt(index)),
+                          onMove: (lat, lng) => moved = LatLng(lat, lng),
+                        )
+                      : FlutterMap(
+                          key: ValueKey((widget.center, widget.radius)),
+                          options: MapOptions(
+                            initialCenter: widget.center,
+                            initialZoom: widget.radius == 3
+                                ? 13
+                                : widget.radius == 10
+                                ? 11.5
+                                : 10,
+                            onPositionChanged: (camera, gesture) {
+                              if (gesture) moved = camera.center;
+                            },
+                          ),
+                          children: [
+                            marketTiles(),
+                            MarkerLayer(
+                              markers: [
+                                for (final entry in groups.entries)
+                                  Marker(
+                                    point: entry.key,
+                                    width: 50,
+                                    height: 46,
+                                    child: IconButton.filled(
+                                      tooltip: '${entry.value.length} món',
+                                      icon: entry.value.length == 1
+                                          ? const Icon(Icons.sell)
+                                          : Text('${entry.value.length}'),
+                                      onPressed: () => openGroup(entry.value),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SimpleAttributionWidget(
+                              source: Text('OpenStreetMap contributors'),
+                            ),
+                          ],
+                        ),
+                ),
+                TextButton(
+                  onPressed: () => widget.onMove(moved ?? widget.center),
+                  child: const Text('Tìm trong vùng này'),
+                ),
+              ],
+              if (rows.isEmpty)
+                const Text(
+                  'Chưa có món được ghim trong bán kính này. Bạn có thể tăng bán kính hoặc xem tin theo khu vực.',
+                ),
+              widget.list(rows),
+            ],
+          );
+        },
+      );
+}
+
+Widget pinButton(
+  BuildContext context,
+  LatLng? pin,
+  ValueChanged<LatLng?>? change,
+) => Wrap(
+  children: [
+    TextButton.icon(
+      onPressed: change == null
+          ? null
+          : () async {
+              final next = await chooseMarketPoint(
+                context,
+                initial: pin,
+                title: 'Ghim vị trí gần đúng của món đồ',
+              );
+              if (context.mounted && next != null) change(next);
+            },
+      icon: const Icon(Icons.add_location_alt_outlined),
+      label: Text(
+        pin == null
+            ? 'Thêm ghim để xuất hiện khi tìm quanh đây'
+            : 'Sửa ghim gần đúng',
+      ),
+    ),
+    if (pin != null)
+      IconButton(
+        tooltip: 'Bỏ ghim',
+        onPressed: change == null ? null : () => change(null),
+        icon: const Icon(Icons.close),
+      ),
+  ],
+);

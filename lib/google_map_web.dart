@@ -1,3 +1,5 @@
+import 'dart:js_interop';
+
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
@@ -23,4 +25,172 @@ Widget googleMarketEmbed(String query) {
         ..border = '0';
     },
   );
+}
+
+class InteractiveGooglePicker extends StatefulWidget {
+  final double lat, lng;
+  final bool hasPoint;
+  final void Function(double, double) onPoint;
+  const InteractiveGooglePicker({
+    super.key,
+    required this.lat,
+    required this.lng,
+    required this.hasPoint,
+    required this.onPoint,
+  });
+  @override
+  State<InteractiveGooglePicker> createState() => _GooglePickerState();
+}
+
+@JS('passyPointMap')
+external JSPromise<JSFunction> _pointMap(
+  web.HTMLElement node,
+  JSString key,
+  JSNumber lat,
+  JSNumber lng,
+  JSBoolean hasPoint,
+  JSFunction onPoint,
+);
+
+class _GooglePickerState extends State<InteractiveGooglePicker> {
+  JSFunction? update;
+  bool failed = false;
+  Future<void> mount(Object node) async {
+    try {
+      final callback = ((JSNumber lat, JSNumber lng) {
+        if (mounted) widget.onPoint(lat.toDartDouble, lng.toDartDouble);
+      }).toJS;
+      final handler = await _pointMap(
+        node as web.HTMLElement,
+        _googleMapsKey.toJS,
+        widget.lat.toJS,
+        widget.lng.toJS,
+        widget.hasPoint.toJS,
+        callback,
+      ).toDart;
+      if (!mounted) {
+        handler.callAsFunction(null);
+        return;
+      }
+      update = handler;
+      if (widget.hasPoint)
+        update?.callAsFunction(null, widget.lat.toJS, widget.lng.toJS);
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant InteractiveGooglePicker old) {
+    super.didUpdateWidget(old);
+    if (widget.hasPoint &&
+        (old.lat != widget.lat || old.lng != widget.lng || !old.hasPoint)) {
+      update?.callAsFunction(null, widget.lat.toJS, widget.lng.toJS);
+    }
+  }
+
+  @override
+  void dispose() {
+    update?.callAsFunction(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => failed
+      ? const Center(
+          child: Text(
+            'Chưa tải được Google Maps. Kiểm tra kết nối hoặc dùng vị trí hiện tại.',
+          ),
+        )
+      : HtmlElementView.fromTagName(tagName: 'div', onElementCreated: mount);
+}
+
+@JS('passyMarketArea')
+external JSPromise<JSString> _reverse(JSString key, JSNumber lat, JSNumber lng);
+Future<String?> googleAreaComponents(double lat, double lng) async {
+  if (!googleEmbedEnabled) return null;
+  try {
+    return (await _reverse(
+      _googleMapsKey.toJS,
+      lat.toJS,
+      lng.toJS,
+    ).toDart.timeout(const Duration(seconds: 6))).toDart;
+  } catch (_) {
+    return null;
+  }
+}
+
+@JS('passyListingsMap')
+external JSPromise<JSFunction> _groups(
+  web.HTMLElement node,
+  JSString key,
+  JSNumber lat,
+  JSNumber lng,
+  JSNumber zoom,
+  JSString points,
+  JSFunction onGroup,
+  JSFunction onMove,
+);
+
+class GoogleListingsMap extends StatefulWidget {
+  final double lat, lng, zoom;
+  final String points;
+  final void Function(int) onGroup;
+  final void Function(double, double) onMove;
+  const GoogleListingsMap({
+    super.key,
+    required this.lat,
+    required this.lng,
+    required this.zoom,
+    required this.points,
+    required this.onGroup,
+    required this.onMove,
+  });
+  @override
+  State<GoogleListingsMap> createState() => _GoogleGroups();
+}
+
+class _GoogleGroups extends State<GoogleListingsMap> {
+  JSFunction? cleanup;
+  bool failed = false;
+  Future<void> mount(Object node) async {
+    try {
+      final cb = ((JSNumber index) {
+        if (mounted) widget.onGroup(index.toDartInt);
+      }).toJS;
+      final move = ((JSNumber lat, JSNumber lng) {
+        if (mounted) widget.onMove(lat.toDartDouble, lng.toDartDouble);
+      }).toJS;
+      final result = await _groups(
+        node as web.HTMLElement,
+        _googleMapsKey.toJS,
+        widget.lat.toJS,
+        widget.lng.toJS,
+        widget.zoom.toJS,
+        widget.points.toJS,
+        cb,
+        move,
+      ).toDart;
+      if (mounted) {
+        cleanup = result;
+      } else {
+        result.callAsFunction(null);
+      }
+    } catch (_) {
+      if (mounted) setState(() => failed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    cleanup?.callAsFunction(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => failed
+      ? const Center(
+          child: Text('Chưa tải được Google Maps. Danh sách món ở bên dưới.'),
+        )
+      : HtmlElementView.fromTagName(tagName: 'div', onElementCreated: mount);
 }
