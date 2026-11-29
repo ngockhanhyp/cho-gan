@@ -57,6 +57,34 @@ jobs:
           cp build/web/index.html build/web/404.html
           touch build/web/.nojekyll
 
+      - name: Build isolated Passy test site
+        if: ${{ vars.PASSY_TEST_SUPABASE_URL != '' && vars.PASSY_TEST_SUPABASE_KEY != '' }}
+        env:
+          PASSY_TEST_SUPABASE_URL: ${{ vars.PASSY_TEST_SUPABASE_URL }}
+          PASSY_TEST_SUPABASE_KEY: ${{ vars.PASSY_TEST_SUPABASE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$PASSY_TEST_SUPABASE_URL" =~ ^https://[a-z0-9]+[.]supabase[.]co$ ]]
+          [[ "$PASSY_TEST_SUPABASE_URL" != 'https://yfqvfkmbvaaujheiivuz.supabase.co' ]]
+          [[ "$PASSY_TEST_SUPABASE_KEY" == sb_publishable_* ]]
+          git fetch origin staging
+          git worktree add --detach "$RUNNER_TEMP/passy-test" FETCH_HEAD
+          cd "$RUNNER_TEMP/passy-test"
+          flutter pub get
+          flutter build web --release --base-href /test/ \
+            --dart-define PASSY_TEST=true \
+            --dart-define "PASSY_TEST_SUPABASE_URL=$PASSY_TEST_SUPABASE_URL" \
+            --dart-define "PASSY_TEST_SUPABASE_KEY=$PASSY_TEST_SUPABASE_KEY"
+          rm -f build/web/CNAME build/web/sitemap.xml
+          sed -i 's|https://passy.id.vn/|https://passy.id.vn/test/|g' build/web/story.html
+          test_sha="$(git rev-parse --short=8 HEAD)"
+          mv build/web/main.dart.js "build/web/main.$test_sha.dart.js"
+          sed -i "s/main\.dart\.js/main.$test_sha.dart.js/g" build/web/flutter_bootstrap.js
+          sed -i "s/flutter_bootstrap\.js/flutter_bootstrap.js?v=$test_sha/" build/web/index.html
+          grep -q "main.$test_sha.dart.js" build/web/flutter_bootstrap.js
+          sed -i '/<head>/a\  <meta name="robots" content="noindex, nofollow">' build/web/index.html
+          cp -R build/web "$GITHUB_WORKSPACE/build/web/test"
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5.0.0
         with:
