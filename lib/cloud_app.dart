@@ -525,6 +525,11 @@ class _Home extends State<Home> {
       List<Map<String, dynamic>> t = [];
       Set<String> f = {};
       if (db.auth.currentUser != null) {
+        final mine = await db.from('listings').select('*,profiles!owner_id(name)')
+            .eq('owner_id', db.auth.currentUser!.id).order('created_at', ascending: false);
+        final merged = {for (final item in [...data, ...mine]) item['id']: item};
+        data = merged.values.toList()
+          ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
         final rows = await db.from('favorites').select('listing_id');
         f = rows.map((e) => e['listing_id'] as String).toSet();
         t = await db
@@ -3160,7 +3165,7 @@ class _Detail extends State<Detail> {
           .from('listings')
           .update({'status': v})
           .eq('id', widget.item['id']);
-      setState(() => widget.item['status'] = v);
+      if (mounted) setState(() => widget.item['status'] = v);
     } catch (e) {
       if (mounted) notice(context, friendly(e));
     } finally {

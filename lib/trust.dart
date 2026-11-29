@@ -12,13 +12,23 @@ class _MeetingPage extends State<MeetingPage> {
   Set<String> reviewed = {};
   bool loading = true, busy = false;
   String? error;
+  Timer? refreshTimer;
+  int loadVersion = 0;
   @override
   void initState() {
     super.initState();
     load();
+    refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) { if (!busy) load(); });
+  }
+
+  @override
+  void dispose() {
+    refreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> load() async {
+    final version = ++loadVersion;
     try {
       final rows = await db
           .from('appointments')
@@ -29,7 +39,7 @@ class _MeetingPage extends State<MeetingPage> {
           .from('reviews')
           .select('appointment_id')
           .eq('reviewer_id', db.auth.currentUser!.id);
-      if (mounted) {
+      if (mounted && version == loadVersion) {
         setState(() {
           meetings = rows;
           reviewed = reviews.map((r) => r['appointment_id'] as String).toSet();
@@ -38,7 +48,7 @@ class _MeetingPage extends State<MeetingPage> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && version == loadVersion) {
         setState(() {
           error = friendly(e);
           loading = false;
@@ -197,7 +207,7 @@ class _MeetingPage extends State<MeetingPage> {
   Widget build(BuildContext c) {
     final uid = db.auth.currentUser!.id;
     final active = meetings.any(
-      (m) => ['proposed', 'accepted'].contains(m['status']),
+      (m) => m['status'] == 'accepted' || (m['status'] == 'proposed' && DateTime.parse(m['meet_at']).isAfter(DateTime.now())),
     );
     return Scaffold(
       appBar: AppBar(title: const PassyText('Lịch hẹn giao dịch')),
@@ -231,7 +241,8 @@ class _MeetingPage extends State<MeetingPage> {
                       ),
                     ...meetings.map((m) {
                       final at = DateTime.parse(m['meet_at']).toLocal();
-                      final status = m['status'];
+                      final expired = m['status'] == 'proposed' && !at.isAfter(DateTime.now());
+                      final status = expired ? 'expired' : m['status'];
                       final done = uid == widget.thread['buyer_id']
                           ? m['buyer_done']
                           : m['seller_done'];
@@ -262,6 +273,7 @@ class _MeetingPage extends State<MeetingPage> {
                                       'proposed': 'Đang chờ xác nhận',
                                       'accepted': 'Hai bên đã đồng ý',
                                       'cancelled': 'Đã hủy',
+                                      'expired': 'Đề xuất đã hết hạn',
                                       'completed': 'Hai bên đã hoàn tất',
                                     }[status] ??
                                     status,
