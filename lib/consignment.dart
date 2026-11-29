@@ -21,9 +21,39 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   bool staff = false;
   List<Map<String, dynamic>> requests = [];
   bool busy = false;
+  bool mediaEnabled = false, pickingMedia = false;
+  final attachments = <PassyMediaFile>[];
 
   @override
-  void initState() { super.initState(); _loadStaff(); }
+  void initState() { super.initState(); _loadStaff(); _checkMedia(); }
+
+  Future<void> _checkMedia() async {
+    try {
+      await db.from('consignment_requests').select('media_paths').limit(0);
+      if (mounted) setState(() => mediaEnabled = true);
+    } catch (_) {}
+  }
+
+  Future<void> _selectMedia({bool camera = false, bool video = false}) async {
+    if (busy || pickingMedia || attachments.length >= 6) return;
+    setState(() => pickingMedia = true);
+    try {
+      final file = await pickPassyMedia(camera: camera, video: video);
+      if (mounted && file != null) setState(() => attachments.add(file));
+    } on FormatException catch (e) {
+      if (mounted) notice(context, e.message);
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    } finally {
+      if (mounted) setState(() => pickingMedia = false);
+    }
+  }
+
+  Widget mediaLinks(Map<String, dynamic> row) => Wrap(children: [
+    for (final (index, path) in ((row['media_paths'] as List?) ?? const []).whereType<String>().indexed)
+      TextButton(onPressed: () => openPassyMedia(context, 'consignment-media', path, private: true),
+        child: Text(path.endsWith('.mp4') || path.endsWith('.webm') ? 'Video ${index + 1}' : 'Ảnh ${index + 1}')),
+  ]);
 
   Future<void> _loadStaff() async {
     if (db.auth.currentUser == null) return;
@@ -44,6 +74,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       title: PassyText('Cập nhật: ${row['title']}'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text('${row['description']}'),
+        mediaLinks(row),
         SelectableText(tr('Liên hệ: ${row['contact'] ?? tr('Chưa cung cấp')}')),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(value: status, decoration:  InputDecoration(labelText: tr('Trạng thái')), items: statuses.entries.map((entry) => DropdownMenuItem(value: entry.key, child: PassyText(entry.value))).toList(), onChanged: (v) { if (v != null) refresh(() => status = v); }),
@@ -80,23 +111,36 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       notice(context, 'Nhập số điện thoại hoặc email để Passy liên hệ.');
       return;
     }
+    if (busy || pickingMedia) return;
     final suggestedPrice = int.tryParse(price.text.replaceAll(RegExp(r'[^0-9]'), ''));
     setState(() => busy = true);
+    final uploaded = <String>[];
     try {
+      for (final file in attachments) {
+        uploaded.add(await uploadPassyMedia('consignment-media', file));
+      }
       await db.from('consignment_requests').insert({
         'owner_id': db.auth.currentUser!.id,
         'title': title.text.trim(), 'description': description.text.trim(),
         'asking_price': suggestedPrice, 'warehouse': warehouse,
         'contact': contact.text.trim(),
+        if (uploaded.isNotEmpty) 'media_paths': uploaded,
       });
+      uploaded.clear();
       if (mounted) {
+        attachments.clear();
         notice(context, 'Đã gửi yêu cầu. Passy sẽ trao đổi giá và hoa hồng trước khi nhận đồ.');
         title.clear(); description.clear(); price.clear(); contact.clear();
         await _loadStaff();
         if (mounted) await offerPassyNotifications(context,
           'Bật thông báo để biết khi Passy duyệt hoặc cập nhật yêu cầu ký gửi của bạn.');
       }
-    } catch (e) { if (mounted) notice(context, friendly(e)); }
+    } catch (e) {
+      if (uploaded.isNotEmpty) {
+        try { await db.storage.from('consignment-media').remove(uploaded); } catch (_) {}
+      }
+      if (mounted) notice(context, friendly(e));
+    }
     finally { if (mounted) setState(() => busy = false); }
   }
 
@@ -127,6 +171,18 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       const SizedBox(height: 12),
       const PassyText('Chưa phát sinh bàn giao khi gửi biểu mẫu. Phí hoa hồng, giá bán và cách nhận lại đồ sẽ được xác nhận trước khi Passy nhận món đồ.', style: TextStyle(color: muted, height: 1.5)),
       const SizedBox(height: 20),
+      if (mediaEnabled) ...[
+        Wrap(spacing: 8, children: [
+          TextButton(onPressed: busy || pickingMedia ? null : () => _selectMedia(), child: const Text('Tải ảnh')),
+          TextButton(onPressed: busy || pickingMedia ? null : () => _selectMedia(camera: true), child: const Text('Chụp ảnh trong Passy')),
+          TextButton(onPressed: busy || pickingMedia ? null : () => _selectMedia(video: true), child: const Text('Tải video')),
+        ]),
+        Wrap(spacing: 8, children: [
+          for (final (index, file) in attachments.indexed)
+            InputChip(label: Text(file.mime.startsWith('video/') ? 'Video ${index + 1}' : 'Ảnh ${index + 1}'),
+              onDeleted: busy || pickingMedia ? null : () => setState(() => attachments.removeAt(index))),
+        ]),
+      ],
       FilledButton.icon(onPressed: busy ? null : submit, icon: const Icon(Icons.send_outlined), label: PassyText(busy ? 'Đang gửi…' : 'Gửi yêu cầu ký gửi')),
       if (staff || requests.isNotEmpty) ...[
         const SizedBox(height: 30),
@@ -140,12 +196,12 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
             context: context,
             builder: (dialog) => AlertDialog(
               title: Text(r['title'] ?? ''),
-              content: Text([
+              content: Column(mainAxisSize: MainAxisSize.min, children: [Text([
                 statuses[r['status']] ?? '',
                 if (r['agreed_sale_price'] != null) 'Giá bán: ${r['agreed_sale_price']} đ',
                 if (r['commission_amount'] != null) 'Hoa hồng: ${r['commission_amount']} đ',
                 if (r['staff_note'] != null) r['staff_note'],
-              ].join('\n')),
+              ].join('\n')), mediaLinks(r)]),
               actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const PassyText('Đóng'))],
             ),
           ),

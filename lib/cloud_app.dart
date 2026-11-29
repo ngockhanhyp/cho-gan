@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'passy_camera_stub.dart' if (dart.library.js_interop) 'passy_camera_web.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -39,6 +40,7 @@ part 'market_map.dart';
 part 'consignment.dart';
 part 'market_home.dart';
 part 'account_places.dart';
+part 'passy_media.dart';
 part 'market_price.dart';
 part 'inbox_updates.dart';
 part 'passy_story.dart';
@@ -346,9 +348,11 @@ class EmptyState extends StatelessWidget {
 class Avatar extends StatelessWidget {
   final String name;
   final double size;
-  const Avatar({super.key, required this.name, this.size = 44});
+  final String? path;
+  const Avatar({super.key, required this.name, this.size = 44, this.path});
   @override
   Widget build(BuildContext c) {
+    if (path != null) return ClipOval(child: ListingImage(path: path!, size: size));
     final palette = [
       brand,
       const Color(0xFF2E9E6B),
@@ -459,6 +463,7 @@ class _Home extends State<Home> {
   StreamSubscription<AuthState>? auth;
   final categories = categoryIcons.keys.toList();
   LatLng? firstVisitPosition;
+  LatLng? marketAreaPoint;
   @override
   void initState() {
     super.initState();
@@ -600,7 +605,7 @@ class _Home extends State<Home> {
   Future<void> pickArea() async {
     final selected = await showLocationPicker(context, currentArea: area, remember: false);
     if (selected != null && mounted) {
-      setState(() { area = selected; wholeProvince = false; browseCenter = null; });
+      setState(() { area = selected; wholeProvince = false; browseCenter = null; marketAreaPoint = null; });
       await refresh();
     }
   }
@@ -767,19 +772,6 @@ class _Home extends State<Home> {
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(999),
         borderSide: BorderSide.none,
-      ),
-    ),
-  );
-
-  Widget areaButton() => TextButton.icon(
-    onPressed: pickArea,
-    icon: const Icon(Icons.location_on_outlined, size: 17),
-    label: Text(
-      browseCenter == null ? '$area ▾' : 'Quanh đây · $browseRadius km ▾',
-      style: const TextStyle(
-        fontWeight: FontWeight.w700,
-        fontSize: 13,
-        color: Colors.black87,
       ),
     ),
   );
@@ -1148,26 +1140,6 @@ class _Home extends State<Home> {
             '${shown.length} món',
             style: const TextStyle(color: Colors.black54),
           ),
-        ],
-      ),
-      Wrap(
-        spacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          areaButton(),
-          TextButton.icon(
-            onPressed: () => chooseCenter(),
-            icon: const Icon(Icons.my_location, size: 16),
-            label: const Text('Vị trí trên bản đồ'),
-          ),
-          if (browseCenter == null && isListingMarketArea(area))
-            TextButton(
-              onPressed: () {
-                setState(() => wholeProvince = !wholeProvince);
-                refresh();
-              },
-              child: Text(wholeProvince ? 'Chỉ phường / xã' : 'Cả tỉnh / thành phố'),
-            ),
         ],
       ),
       KeyedSubtree(key: marketToolbarAnchor, child: marketToolbar()),
@@ -1684,7 +1656,7 @@ class _Home extends State<Home> {
             children: [
               Row(
                 children: [
-                  Avatar(name: name, size: 64),
+                  Avatar(name: name, size: 64, path: avatarPath(user)),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(
@@ -1870,7 +1842,9 @@ class AccountSettingsPage extends StatefulWidget {
 class _AccountSettingsPageState extends State<AccountSettingsPage> {
   final name = TextEditingController();
   final contactPhone = TextEditingController();
-  AccountPlace? homePlace, workPlace;
+  List<SavedPlace> addresses = [];
+  String? defaultAddress;
+  bool uploadingAvatar = false;
   final form = GlobalKey<FormState>();
   String area = '';
   bool loading = true, saving = false;
@@ -1902,10 +1876,10 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       final proposed = user.userMetadata?['passy_signup_area'];
       final savedArea = widget.onboarding && proposed is String && isListingMarketArea(proposed)
           ? proposed : '${profile?['area'] ?? ''}';
-      homePlace = readAccountPlace(user, 'home');
-      workPlace = readAccountPlace(user, 'work');
+      addresses = savedAccountPlaces(user);
+      defaultAddress = defaultAccountPlace(user)?.id;
       contactPhone.text = '${user.userMetadata?['passy_contact_phone'] ?? ''}';
-      area = homePlace?.area ?? (isListingMarketArea(savedArea) ? savedArea : '');
+      area = defaultAccountPlace(user)?.location.area ?? (isListingMarketArea(savedArea) ? savedArea : '');
       setState(() => loading = false);
     } catch (e) {
       if (mounted) setState(() { error = friendly(e); loading = false; });
@@ -1914,8 +1888,8 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
 
   Future<void> saveProfile() async {
     if (!form.currentState!.validate()) return;
-    if (widget.onboarding && homePlace == null) {
-      setState(() => error = 'Chọn địa chỉ Nhà để dùng mặc định khi đăng tin.');
+    if (widget.onboarding && defaultAddress == null) {
+      setState(() => error = 'Thêm và chọn một địa chỉ mặc định để đăng tin nhanh hơn.');
       return;
     }
     setState(() { saving = true; error = null; });
@@ -1925,9 +1899,10 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       await db.auth.updateUser(UserAttributes(data: {
         'name': displayName,
         'passy_contact_phone': contactPhone.text.replaceAll(RegExp(r'[ .()-]'), ''),
-        'passy_place_home': encodeAccountPlace(homePlace),
-        'passy_place_work': encodeAccountPlace(workPlace),
-        if (homePlace != null && contactPhone.text.trim().isNotEmpty) 'passy_profile_v2_ready': true,
+        'passy_places': [for (final address in addresses)
+          {'id': address.id, 'label': address.label, 'place': encodeAccountPlace(address.location)}],
+        'passy_default_place': defaultAddress,
+        if (defaultAddress != null && contactPhone.text.trim().isNotEmpty) 'passy_profile_v2_ready': true,
       }));
       if (!mounted) return;
       if (widget.onboarding) {
@@ -1938,6 +1913,57 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       setState(() => saving = false);
     } catch (e) {
       if (mounted) setState(() { error = friendly(e); saving = false; });
+    }
+  }
+
+  Future<void> editAddress([SavedPlace? existing]) async {
+    final label = await showDialog<String>(context: context, builder: (_) => AddressLabelDialog(initial: existing?.label ?? ''));
+    if (!mounted || label == null) return;
+    final place = await selectAccountPlace(context, title: 'Chọn vị trí $label',
+      currentArea: existing?.location.area ?? area, initial: existing?.location.point);
+    if (!mounted || place == null) return;
+    setState(() {
+      final id = existing?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
+      final replacement = (id: id, label: label, location: place);
+      final index = addresses.indexWhere((address) => address.id == id);
+      if (index == -1) { addresses.add(replacement); } else { addresses[index] = replacement; }
+      defaultAddress ??= id;
+      if (defaultAddress == id) area = place.area;
+    });
+  }
+
+  Future<void> changeAvatar() async {
+    final account = user.id;
+    setState(() => uploadingAvatar = true);
+    String? uploaded;
+    try {
+      final image = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 640, imageQuality: 82);
+      if (image == null || !mounted || db.auth.currentUser?.id != account) return;
+      final bytes = await image.readAsBytes();
+      final mime = _listingImageMime(bytes);
+      if (mime == null || bytes.length > 5 * 1024 * 1024) {
+        if (mounted) notice(context, 'Chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.');
+        return;
+      }
+      final ext = mime.split('/').last;
+      final path = '$account/avatar-${DateTime.now().microsecondsSinceEpoch}.$ext';
+      final previous = avatarPath(user);
+      final bucket = db.storage.from('listing-images');
+      await bucket.uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime));
+      uploaded = path;
+      await db.auth.updateUser(UserAttributes(data: {'passy_avatar_path': path}));
+      uploaded = null;
+      if (previous != null) {
+        try { await bucket.remove([previous]); } catch (_) {}
+      }
+      if (mounted) notice(context, 'Đã đổi ảnh đại diện.');
+    } catch (e) {
+      if (uploaded != null) {
+        try { await db.storage.from('listing-images').remove([uploaded]); } catch (_) {}
+      }
+      if (mounted) notice(context, friendly(e));
+    } finally {
+      if (mounted) setState(() => uploadingAvatar = false);
     }
   }
 
@@ -2018,7 +2044,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(color: brandSoft, borderRadius: BorderRadius.circular(18)),
                   child: Row(children: [
-                    Avatar(name: name.text.isEmpty ? 'Hàng xóm' : name.text, size: 58),
+                    Avatar(name: name.text.isEmpty ? 'Hàng xóm' : name.text, size: 58, path: avatarPath(user)),
                     const SizedBox(width: 14),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       PassyText(name.text.isEmpty ? 'Hàng xóm' : name.text, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
@@ -2029,6 +2055,9 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                   ]),
                 ),
                 const SizedBox(height: 24),
+                Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                  onPressed: uploadingAvatar || saving ? null : changeAvatar,
+                  icon: const Icon(Icons.photo_camera_outlined), label: const Text('Đổi ảnh đại diện'))),
                 const SectionTitle('Hồ sơ công khai'),
                 Form(
                   key: form,
@@ -2054,25 +2083,34 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                     ),
                     const SizedBox(height: 16),
                     const SectionTitle('Địa chỉ của tôi'),
-                    const Text('Địa chỉ Nhà được dùng mặc định khi đăng. Tin chỉ công khai khu vực và ghim gần đúng.'),
-                    for (final slot in ['Nhà', 'Cơ quan'])
+                    for (final place in addresses)
                       ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(slot == 'Nhà' ? Icons.home_outlined : Icons.work_outline),
-                        title: Text(slot),
-                        subtitle: Text((slot == 'Nhà' ? homePlace : workPlace)?.area ?? 'Chưa đặt vị trí'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: saving ? null : () async {
-                          final old = slot == 'Nhà' ? homePlace : workPlace;
-                          final selection = await selectAccountPlace(context,
-                            title: 'Chọn vị trí $slot', currentArea: old?.area ?? area, initial: old?.point);
-                          if (!mounted || selection == null) return;
-                          setState(() {
-                            if (slot == 'Nhà') { homePlace = selection; area = selection.area; }
-                            else { workPlace = selection; }
-                          });
-                        },
+                        leading: Icon(place.id == defaultAddress ? Icons.star : Icons.place_outlined),
+                        title: Text(place.label),
+                        subtitle: Text(place.id == defaultAddress ? '${place.location.area} · Mặc định' : place.location.area),
+                        onTap: saving ? null : () => editAddress(place),
+                        trailing: PopupMenuButton<String>(
+                          enabled: !saving,
+                          onSelected: (choice) => setState(() {
+                            if (choice == 'default') {
+                              defaultAddress = place.id;
+                              area = place.location.area;
+                            } else {
+                              addresses.removeWhere((address) => address.id == place.id);
+                              if (defaultAddress == place.id) {
+                                defaultAddress = addresses.firstOrNull?.id;
+                                area = addresses.firstOrNull?.location.area ?? '';
+                              }
+                            }
+                          }),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'default', child: Text('Đặt địa chỉ mặc định')),
+                            PopupMenuItem(value: 'remove', child: Text('Xóa địa chỉ')),
+                          ],
+                        ),
                       ),
+                    TextButton.icon(onPressed: saving ? null : () => editAddress(),
+                      icon: const Icon(Icons.add_location_alt_outlined), label: const Text('Thêm địa chỉ')),
                     Align(alignment: Alignment.centerRight, child: FilledButton.icon(onPressed: saving ? null : saveProfile, icon: const Icon(Icons.save_outlined), label: PassyText(saving ? 'Đang lưu…' : 'Lưu hồ sơ'))),
                   ]),
                 ),
@@ -2551,6 +2589,8 @@ class _Compose extends State<Compose> {
   bool picking = false;
   static const galleryLimit = 10;
   bool enhancedListings = false;
+  bool videoEnabled = false;
+  PassyMediaFile? video;
   bool acceptsOffers = false;
   int get photoLimit => enhancedListings ? galleryLimit : 1;
   bool busy = false;
@@ -2558,38 +2598,33 @@ class _Compose extends State<Compose> {
   void initState() {
     super.initState();
     if (widget.donation) transactionMode = 'Quyên góp';
-    final home = readAccountPlace(db.auth.currentUser, 'home');
-    if (home != null) {
-      listingArea = home.area;
-      pickupPoint = home.point;
-      pickupSource = 'Nhà';
+    final place = defaultAccountPlace(db.auth.currentUser);
+    if (place != null) {
+      listingArea = place.location.area;
+      pickupPoint = place.location.point;
+      pickupSource = place.label;
     }
     _checkListingFields();
+    checkVideoSupport();
   }
 
   Future<void> changePickup() async {
-    final user = db.auth.currentUser;
-    final home = readAccountPlace(user, 'home');
-    final work = readAccountPlace(user, 'work');
-    final source = await showModalBottomSheet<String>(context: context, builder: (sheet) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (home != null) ListTile(leading: const Icon(Icons.home_outlined),
-          title: const Text('Nhà'), subtitle: Text(home.area), onTap: () => Navigator.pop(sheet, 'Nhà')),
-        if (work != null) ListTile(leading: const Icon(Icons.work_outline),
-          title: const Text('Cơ quan'), subtitle: Text(work.area), onTap: () => Navigator.pop(sheet, 'Cơ quan')),
+    final places = savedAccountPlaces(db.auth.currentUser);
+    final choice = await showModalBottomSheet<String>(context: context, builder: (sheet) => SafeArea(
+      child: ListView(shrinkWrap: true, children: [
+        for (final item in places)
+          ListTile(leading: const Icon(Icons.place_outlined),
+            title: Text(item.label), subtitle: Text(item.location.area), onTap: () => Navigator.pop(sheet, item.id)),
         ListTile(leading: const Icon(Icons.add_location_alt_outlined),
-          title: const Text('Chọn địa điểm khác trên bản đồ'), onTap: () => Navigator.pop(sheet, 'Địa điểm khác')),
+          title: const Text('Chọn địa điểm khác trên bản đồ'), onTap: () => Navigator.pop(sheet, 'new')),
       ]),
     ));
-    if (!mounted || source == null) return;
-    final place = switch (source) {
-      'Nhà' => home,
-      'Cơ quan' => work,
-      _ => await selectAccountPlace(context, title: 'Chọn địa điểm giao dịch',
-        currentArea: listingArea.isEmpty ? widget.area : listingArea, initial: pickupPoint),
-    };
+    if (!mounted || choice == null) return;
+    final saved = places.where((item) => item.id == choice).firstOrNull;
+    final place = saved?.location ?? await selectAccountPlace(context, title: 'Chọn địa điểm giao dịch',
+      currentArea: listingArea.isEmpty ? widget.area : listingArea, initial: pickupPoint);
     if (!mounted || place == null) return;
-    setState(() { pickupPoint = place.point; listingArea = place.area; pickupSource = source; });
+    setState(() { pickupPoint = place.point; listingArea = place.area; pickupSource = saved?.label ?? 'Địa điểm khác'; });
   }
 
   Future<void> _checkListingFields() async {
@@ -2601,6 +2636,28 @@ class _Compose extends State<Compose> {
     }
   }
 
+  Future<void> checkVideoSupport() async {
+    try {
+      await db.from('listings').select('video_path').limit(0);
+      if (mounted) setState(() => videoEnabled = true);
+    } catch (_) {}
+  }
+
+  Future<void> selectVideo() async {
+    if (picking || busy) return;
+    setState(() => picking = true);
+    try {
+      final selected = await pickPassyMedia(video: true);
+      if (mounted && selected != null) setState(() => video = selected);
+    } on FormatException catch (e) {
+      if (mounted) notice(context, e.message);
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
   @override
   void dispose() {
     title.dispose();
@@ -2609,10 +2666,21 @@ class _Compose extends State<Compose> {
     super.dispose();
   }
 
-  Future<void> pick() async {
+  Future<void> pick({bool camera = false}) async {
     if (picking || busy || photos.length >= photoLimit) return;
     setState(() => picking = true);
     try {
+      if (camera) {
+        final bytes = await capturePassyPhoto();
+        if (bytes == null || !mounted) return;
+        final mime = _listingImageMime(bytes);
+        if (mime == null || bytes.length > 5 * 1024 * 1024) {
+          notice(context, 'Ảnh chụp vượt giới hạn 5 MB hoặc sai định dạng.');
+          return;
+        }
+        setState(() => photos.add((bytes: bytes, mime: mime)));
+        return;
+      }
       final picker = ImagePicker();
       final remaining = photoLimit - photos.length;
       final List<XFile> files;
@@ -2663,6 +2731,7 @@ class _Compose extends State<Compose> {
     }
     setState(() => busy = true);
     final paths = <String>[];
+    String? videoPath;
     try {
       final uid = db.auth.currentUser!.id;
       final stamp = DateTime.now().microsecondsSinceEpoch;
@@ -2680,6 +2749,7 @@ class _Compose extends State<Compose> {
         );
         paths.add(path);
       }
+      if (video != null) videoPath = await uploadPassyMedia('listing-videos', video!);
       await db.from('listings').insert({
         'owner_id': uid,
         'title': title.text.trim(),
@@ -2692,11 +2762,15 @@ class _Compose extends State<Compose> {
         'area': listingArea,
         ...publicPin(pickupPoint),
         'image_path': paths.first,
+        if (videoPath != null) 'video_path': videoPath,
         if (paths.length > 1) 'additional_image_paths': paths.skip(1).toList(),
         if (acceptsOffers && transactionMode == 'Bán') 'accepts_offers': true,
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
+      if (videoPath != null) {
+        try { await db.storage.from('listing-videos').remove([videoPath]); } catch (_) {}
+      }
       if (paths.isNotEmpty) {
         try {
           await db.storage.from('listing-images').remove(paths);
@@ -2740,6 +2814,16 @@ class _Compose extends State<Compose> {
         maxWidth: 680,
         children: [
               label('Ảnh món đồ'),
+              if (videoEnabled)
+                TextButton.icon(onPressed: busy || picking ? null : selectVideo,
+                  icon: const Icon(Icons.video_library_outlined),
+                  label: Text(video == null ? 'Thêm video' : 'Đổi video')),
+              if (video != null)
+                TextButton(onPressed: busy || picking ? null : () => setState(() => video = null),
+                  child: const Text('Xóa video đã chọn')),
+              if (photos.length < photoLimit)
+                TextButton.icon(onPressed: busy || picking ? null : () => pick(camera: true),
+                  icon: const Icon(Icons.photo_camera_outlined), label: const Text('Chụp ảnh trong Passy')),
               SizedBox(
                 height: 100,
                 child: ListView(
@@ -3318,6 +3402,10 @@ class _Detail extends State<Detail> {
                 bottom: 12,
                 child: Chip(label: Text('${photoIndex + 1}/${imagePaths.length}')),
               ),
+            if (x['video_path'] is String)
+              Positioned(left: 12, bottom: 12, child: FilledButton.tonalIcon(
+                onPressed: () => openPassyMedia(context, 'listing-videos', x['video_path'] as String),
+                icon: const Icon(Icons.play_circle_outline), label: const Text('Xem video'))),
           ],
         ),
       ),
