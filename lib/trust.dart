@@ -73,6 +73,7 @@ class _MeetingPage extends State<MeetingPage> {
   }
 
   Future<void> propose() async {
+    if (db.auth.currentUser?.id != widget.thread['seller_id']) return;
     final now = DateTime.now();
     final day = await showDatePicker(
       context: context,
@@ -206,8 +207,10 @@ class _MeetingPage extends State<MeetingPage> {
   @override
   Widget build(BuildContext c) {
     final uid = db.auth.currentUser!.id;
+    final sellerId = widget.thread['seller_id'];
+    final isSeller = uid == sellerId;
     final active = meetings.any(
-      (m) => m['status'] == 'accepted' || (m['status'] == 'proposed' && DateTime.parse(m['meet_at']).isAfter(DateTime.now())),
+      (m) => m['status'] == 'accepted' || (m['status'] == 'proposed' && m['proposer_id'] == sellerId && DateTime.parse(m['meet_at']).isAfter(DateTime.now())),
     );
     return Scaffold(
       appBar: AppBar(title: const PassyText('Lịch hẹn giao dịch')),
@@ -228,21 +231,24 @@ class _MeetingPage extends State<MeetingPage> {
                     ),
                     const SizedBox(height: 16),
                     const PassyText(
-                      'Hẹn gặp tại nơi công cộng. Chỉ xác nhận hoàn tất khi bạn đã nhận hàng hoặc bàn giao xong.',
+                      'Người bán chọn điểm hẹn. Người mua đến điểm đã xác nhận. Hãy chọn nơi công cộng và chỉ xác nhận hoàn tất sau khi giao nhận xong.',
                     ),
                     if (error != null)
                       PassyText(error!, style: const TextStyle(color: Colors.red)),
                     const SizedBox(height: 20),
-                    if (!active)
+                    if (!active && !isSeller)
+                      const PassyText('Đang chờ người bán gửi địa điểm và giờ hẹn.'),
+                    if (!active && isSeller)
                       FilledButton.icon(
                         onPressed: busy ? null : propose,
                         icon: const Icon(Icons.event_available),
-                        label: const PassyText('Đề xuất lịch hẹn'),
+                        label: const PassyText('Chọn điểm và giờ hẹn'),
                       ),
                     ...meetings.map((m) {
                       final at = DateTime.parse(m['meet_at']).toLocal();
                       final expired = m['status'] == 'proposed' && !at.isAfter(DateTime.now());
-                      final status = expired ? 'expired' : m['status'];
+                      final needsSeller = m['status'] == 'proposed' && m['proposer_id'] != sellerId;
+                      final status = expired ? 'expired' : needsSeller ? 'needs_seller' : m['status'];
                       final done = uid == widget.thread['buyer_id']
                           ? m['buyer_done']
                           : m['seller_done'];
@@ -274,6 +280,7 @@ class _MeetingPage extends State<MeetingPage> {
                                       'accepted': 'Hai bên đã đồng ý',
                                       'cancelled': 'Đã hủy',
                                       'expired': 'Đề xuất đã hết hạn',
+                                      'needs_seller': 'Đang chờ người bán chọn lại điểm hẹn',
                                       'completed': 'Hai bên đã hoàn tất',
                                     }[status] ??
                                     status,
@@ -293,8 +300,7 @@ class _MeetingPage extends State<MeetingPage> {
                                       icon: const Icon(Icons.directions_outlined),
                                       label: const Text('Mở chỉ đường'),
                                     ),
-                                  if (status == 'proposed' &&
-                                      m['proposer_id'] != uid)
+                                  if (status == 'proposed' && !isSeller)
                                     FilledButton(
                                       onPressed: busy
                                           ? null
