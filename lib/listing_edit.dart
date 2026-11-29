@@ -114,11 +114,21 @@ class _EditListing extends State<EditListing> {
                     ? tr('Mô tả ít nhất 10 ký tự')
                     : null,
               ),
-              pinButton(context, pin, busy ? null : (p) => setState(() => pin = p)),
-              TextButton(onPressed: busy ? null : () async {
-                final selected = await showLocationPicker(context, currentArea: area, forListing: true, remember: false);
-                if (mounted && selected != null) setState(() => area = selected);
-              }, child: Text('Khu vực · $area')),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.place_outlined),
+                title: const Text('Địa điểm giao dịch'),
+                subtitle: Text(pin == null ? '$area · Chưa có ghim bản đồ' : '$area · Có ghim gần đúng'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: busy ? null : () async {
+                  final selected = await selectAccountPlace(context,
+                    title: 'Đổi địa điểm giao dịch', currentArea: area, initial: pin);
+                  if (mounted && selected != null) setState(() {
+                    area = selected.area;
+                    pin = selected.point;
+                  });
+                },
+              ),
               if (widget.asOwner) ...[
                 TextFormField(initialValue: category, maxLength: 80,
                   decoration: const InputDecoration(labelText: 'Danh mục'),

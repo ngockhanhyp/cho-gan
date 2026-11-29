@@ -193,37 +193,23 @@ class PassyStoryCarousel extends StatefulWidget {
 }
 
 class _PassyStoryCarouselState extends State<PassyStoryCarousel> {
-  final controller = PageController();
-  int current = 0;
-  bool paused = false, hovering = false, focusing = false;
+  static const initialPage = 1000;
+  final controller = PageController(initialPage: initialPage);
   Timer? timer;
 
   @override
   void initState() {
     super.initState();
     timer = Timer.periodic(const Duration(seconds: 9), (_) {
-      if (paused ||
-          hovering ||
-          focusing ||
-          !mounted ||
+      if (!mounted || !controller.hasClients ||
+          controller.position.isScrollingNotifier.value ||
           MediaQuery.disableAnimationsOf(context) ||
-          !(ModalRoute.of(context)?.isCurrent ?? false))
-        return;
-      move((current + 1) % passyChapters.length);
+          !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+      final page = controller.page;
+      if (page == null) return;
+      controller.animateToPage(page.round() + 1,
+        duration: const Duration(milliseconds: 440), curve: Curves.easeInOut);
     });
-  }
-
-  void move(int index) {
-    if (!controller.hasClients) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      controller.jumpToPage(index);
-    } else {
-      controller.animateToPage(
-        index,
-        duration: const Duration(milliseconds: 440),
-        curve: Curves.easeInOut,
-      );
-    }
   }
 
   @override
@@ -234,92 +220,32 @@ class _PassyStoryCarouselState extends State<PassyStoryCarousel> {
   }
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    onEnter: (_) => hovering = true,
-    onExit: (_) => hovering = false,
-    child: Focus(
-      onFocusChange: (value) => focusing = value,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final desktop = box.maxWidth >= 640;
-          final scaled = MediaQuery.textScalerOf(context).scale(16) / 16;
-          return Column(
-            children: [
-              SizedBox(
-                height:
-                    (desktop ? 340.0 : 421.0) + (scaled - 1).clamp(0, 4) * 350,
-                child: NotificationListener<ScrollStartNotification>(
-                  onNotification: (event) {
-                    if (event.dragDetails != null && !paused)
-                      setState(() => paused = true);
-                    return false;
-                  },
-                  child: PageView.builder(
-                    controller: controller,
-                    itemCount: passyChapters.length,
-                    onPageChanged: (index) => setState(() => current = index),
-                    itemBuilder: (context, index) => PassyChapterPanel(
-                      chapter: index == 0
-                          ? marketplaceOpening
-                          : passyChapters[index],
-                      action: index == 0
-                          ? widget.onPost
-                          : () => widget.onAction(index),
-                      secondary: index == 0
-                          ? TextButton(
-                              onPressed: () => widget.onAction(0),
-                              child: const PassyText('Xem đồ quanh bạn'),
-                            )
-                          : null,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  IconButton(
-                    tooltip: tr('Chương trước'),
-                    onPressed: () => move(
-                      (current - 1 + passyChapters.length) %
-                          passyChapters.length,
-                    ),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  for (final (index, chapter) in passyChapters.indexed)
-                    IconButton(
-                      tooltip: tr(index == 0 ? marketplaceOpening.label : chapter.label),
-                      onPressed: () => move(index),
-                      icon: Icon(
-                        index == current ? Icons.circle : Icons.circle_outlined,
-                        size: 11,
-                        color: brand,
-                      ),
-                    ),
-                  IconButton(
-                    tooltip: tr('Chương tiếp'),
-                    onPressed: () => move((current + 1) % passyChapters.length),
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                  if (!MediaQuery.disableAnimationsOf(context))
-                    IconButton(
-                      tooltip: tr(paused ? 'Phát tự động' : 'Tạm dừng'),
-                      onPressed: () => setState(() => paused = !paused),
-                      icon: Icon(
-                        paused ? Icons.play_arrow : Icons.pause,
-                        size: 19,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          );
-        },
-      ),
-    ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final desktop = box.maxWidth >= 640;
+      final scaled = MediaQuery.textScalerOf(context).scale(16) / 16;
+      return SizedBox(
+        height: (desktop ? 340.0 : 421.0) + (scaled - 1).clamp(0, 4) * 350,
+        child: PageView.builder(
+          controller: controller,
+          itemBuilder: (context, page) {
+            final index = (page - initialPage) % passyChapters.length;
+            return PassyChapterPanel(
+              chapter: index == 0 ? marketplaceOpening : passyChapters[index],
+              action: index == 0 ? widget.onPost : () => widget.onAction(index),
+              secondary: index == 0
+                  ? TextButton(
+                      onPressed: () => widget.onAction(0),
+                      child: const PassyText('Xem đồ quanh bạn'),
+                    )
+                  : null,
+            );
+          },
+        ),
+      );
+    },
   );
+
 }
 
 class PassyStoryTour extends StatefulWidget {

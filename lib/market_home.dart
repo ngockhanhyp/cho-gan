@@ -61,13 +61,146 @@ Future<void> openGoogleMarketMap(BuildContext context, String area) async {
   }
 }
 
+const marketSortLabels = {
+  'default': 'Mặc định',
+  'newest': 'Mới nhất',
+  'low': 'Giá thấp trước',
+  'high': 'Giá cao trước',
+};
+
 extension MarketHome on _Home {
+  double stickyMapOffset() {
+    final row = resultsRow.currentContext?.findRenderObject();
+    final side = mapSidebar.currentContext?.findRenderObject();
+    if (!feedScroll.hasClients || row is! RenderBox || side is! RenderBox ||
+        !row.hasSize || !side.hasSize) return 0;
+    final viewport = RenderAbstractViewport.of(row);
+    final top = viewport.getOffsetToReveal(row, 0).offset;
+    return (feedScroll.offset - top + 12).clamp(0.0,
+      (row.size.height - side.size.height).clamp(0.0, double.infinity)).toDouble();
+  }
+
+  List<Map<String, dynamic>> refineMarketRows(List<Map<String, dynamic>> source) {
+    final rows = source.where((row) => !availableOnly || row['status'] == 'available').toList();
+    switch (marketSort) {
+      case 'newest':
+        rows.sort((a, b) => '${b['created_at']}'.compareTo('${a['created_at']}'));
+      case 'low':
+        rows.sort((a, b) => (a['price'] as num).compareTo(b['price'] as num));
+      case 'high':
+        rows.sort((a, b) => (b['price'] as num).compareTo(a['price'] as num));
+    }
+    return rows;
+  }
+
+  bool marketToolbarPinned() {
+    final toolbar = marketToolbarAnchor.currentContext?.findRenderObject();
+    final results = listingAnchor.currentContext?.findRenderObject();
+    if (!feedScroll.hasClients || toolbar is! RenderBox || results is! RenderBox ||
+        !toolbar.hasSize || !results.hasSize) return false;
+    final viewport = RenderAbstractViewport.of(toolbar);
+    final start = viewport.getOffsetToReveal(toolbar, 0).offset;
+    final end = viewport.getOffsetToReveal(results, 0).offset + results.size.height;
+    return feedScroll.offset > start && feedScroll.offset + toolbar.size.height < end;
+  }
+
+  Widget marketToolbar({bool pinned = false}) {
+    final active = (transactionFilter != 'Tất cả' ? 1 : 0) +
+        (marketSort != 'default' ? 1 : 0) + (availableOnly ? 1 : 0);
+    return Material(
+      color: Colors.white,
+      elevation: pinned ? 2 : 0,
+      surfaceTintColor: Colors.transparent,
+      child: SizedBox(height: 54, child: Row(children: [
+        Expanded(child: ListView(scrollDirection: Axis.horizontal,
+          children: [
+            for (final name in categories)
+              Padding(padding: const EdgeInsets.only(right: 6),
+                child: Center(child: ChoiceChip(
+                  avatar: emoji(categoryIcons[name] ?? 'all', 18),
+                  label: PassyText(name),
+                  selected: category == name,
+                  selectedColor: const Color(0xFFFFE5D5),
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => category = name),
+                ))),
+          ],
+        )),
+        const SizedBox(width: 6),
+        OutlinedButton.icon(
+          onPressed: openMarketFilters,
+          icon: const Icon(Icons.tune, size: 18),
+          label: Text(active == 0 ? 'Lọc' : 'Lọc ($active)'),
+        ),
+      ])),
+    );
+  }
+
+  Future<void> openMarketFilters() async {
+    var selectedMode = transactionFilter;
+    var selectedSort = marketSort;
+    var onlyAvailable = availableOnly;
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 500),
+      builder: (sheet) => StatefulBuilder(builder: (context, update) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .68),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Bộ lọc', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 16),
+                const Text('Loại giao dịch', style: TextStyle(fontWeight: FontWeight.w700)),
+                Wrap(spacing: 8, children: [
+                  for (final item in ['Tất cả', 'Bán', 'Quyên góp'])
+                    ChoiceChip(label: Text(item), selected: selectedMode == item,
+                      onSelected: (_) => update(() => selectedMode = item)),
+                ]),
+                const SizedBox(height: 12),
+                const Text('Sắp xếp', style: TextStyle(fontWeight: FontWeight.w700)),
+                Wrap(spacing: 8, children: [
+                  for (final item in marketSortLabels.entries)
+                    ChoiceChip(label: Text(item.value), selected: selectedSort == item.key,
+                      onSelected: (_) => update(() => selectedSort = item.key)),
+                ]),
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Chỉ xem món còn giao dịch'),
+                  value: onlyAvailable, onChanged: (value) => update(() => onlyAvailable = value)),
+              ]),
+            )),
+            const Divider(height: 1),
+            Padding(padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+              child: Row(children: [
+                TextButton(onPressed: () => update(() {
+                  selectedMode = 'Tất cả';
+                  selectedSort = 'default';
+                  onlyAvailable = false;
+                }), child: const Text('Đặt lại')),
+                const SizedBox(width: 8),
+                Expanded(child: FilledButton(onPressed: () => Navigator.pop(sheet, true),
+                  child: const Text('Áp dụng'))),
+              ])),
+          ]),
+        ),
+      )),
+    );
+    if (!mounted || applied != true) return;
+    setState(() {
+      transactionFilter = selectedMode;
+      marketSort = selectedSort;
+      availableOnly = onlyAvailable;
+    });
+  }
+
   Widget marketResults(List<Map<String,dynamic>> rows, bool wide) {
     final center = browseCenter;
     if (center == null) return listingSection(rows, wide);
     return _NearbyResults(center: center, radius: browseRadius, category: category,
       search: search, mode: transactionFilter, refreshVersion: refreshVersion,
-      list: (items) => listingSection(items, wide), onMove: (p) => setState(() => browseCenter = p));
+      refine: refineMarketRows, list: (items) => listingSection(items, wide), onMove: (p) => setState(() => browseCenter = p));
   }
 
   Future<void> chooseCenter([String? slot, bool replace = false]) async {
@@ -87,7 +220,7 @@ extension MarketHome on _Home {
     if (mounted) setState(() => browseCenter = rounded);
   }
 
-  Widget nearbyMap(List<Map<String, dynamic>> visibleListings) {
+  Widget nearbyMap(List<Map<String, dynamic>> visibleListings, {required bool wide, bool full = false}) {
     final publicListings = visibleListings.where(
       (row) => row['status'] == 'available',
     );
@@ -114,18 +247,19 @@ extension MarketHome on _Home {
         : radius == 10
         ? 11.5
         : 10.0;
+    final previewGroups = _ListingPinGroups.fromEntries(groups.entries.take(6));
     final points = _mapListingPoints(groups);
-    final listingCount = groups.values.fold<int>(0, (sum, items) => sum + items.length);
+    final previewPoints = _mapListingPoints(previewGroups);
     void openGroup(int index) =>
         _openMapListings(context, groups.values.elementAt(index), openListing);
 
     Widget mapView(bool preview) => interactiveMapEnabled
         ? GoogleListingsMap(
-            key: ValueKey((center, zoom, points)),
+            key: ValueKey((center, zoom, preview ? previewPoints : points)),
             lat: center.latitude,
             lng: center.longitude,
             zoom: zoom,
-            points: preview ? '[]' : points,
+            points: preview ? previewPoints : points,
             onGroup: openGroup,
             onMove: (_, _) {},
             preview: preview,
@@ -143,17 +277,27 @@ extension MarketHome on _Home {
               marketTiles(),
               MarkerLayer(
                 markers: [
-                  if (!preview)
-                    for (final (index, entry) in groups.entries.indexed)
+                    for (final (index, entry) in (preview ? previewGroups : groups).entries.indexed)
                     Marker(
                       point: entry.key,
                       width: 44,
                       height: 44,
                       child: GestureDetector(
-                        onTap: () => openGroup(index),
-                        child: ListingImage(
-                          path: entry.value.first['image_path'] ?? '',
-                          size: 40,
+                        onTap: preview ? null : () => openGroup(index),
+                        child: DecoratedBox(
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
+                            child: ClipOval(
+                              child: ListingImage(
+                                path: entry.value.first['image_path'] ?? '',
+                                size: 40,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -165,38 +309,63 @@ extension MarketHome on _Home {
             ],
           );
 
+    if (full) return mapView(false);
+
     return Card(
       margin: EdgeInsets.zero,
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE8E8E8)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => Navigator.push<void>(
           context,
           MaterialPageRoute(
-            builder: (_) => Scaffold(
+            builder: (_) => StatefulBuilder(builder: (screen, redraw) => Scaffold(
               appBar: AppBar(title: const PassyText('Bản đồ quanh bạn')),
-              body: mapView(false),
-            ),
+              body: Column(children: [
+                Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                  child: nearbyControls(() {
+                    if (screen.mounted) redraw(() {});
+                  })),
+                Expanded(child: nearbyMap(visibleMarketRows(acrossAreas: browseCenter != null), wide: wide, full: true)),
+              ]),
+            )),
           ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: 140,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  IgnorePointer(child: mapView(true)),
-                  const Center(
-                    child: Icon(Icons.location_pin, color: brand, size: 36),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(7, 7, 7, 0),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: SizedBox(
+                  height: wide ? 166 : 148,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      IgnorePointer(child: mapView(true)),
+                      if (previewGroups.isEmpty)
+                        const IgnorePointer(
+                          child: Center(
+                            child: Icon(Icons.location_pin, color: brand, size: 32),
+                          ),
+                        ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.map_outlined, color: brand),
-              title: const PassyText('Bản đồ quanh bạn'),
-              subtitle: PassyText('$listingCount tin có ghim · $area'),
+              dense: true,
+              title: const PassyText(
+                'Bản đồ quanh bạn',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+              ),
               trailing: const Icon(Icons.chevron_right),
             ),
           ],
@@ -205,27 +374,27 @@ extension MarketHome on _Home {
     );
   }
 
-  Widget nearbyControls() => Wrap(
+  Widget nearbyControls(VoidCallback redraw) => Wrap(
     spacing: 8,
     runSpacing: 6,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       OutlinedButton.icon(
-        onPressed: () => chooseCenter(),
+        onPressed: () async { await chooseCenter(); redraw(); },
         icon: const Icon(Icons.near_me_outlined),
         label: PassyText(
           browseCenter == null ? 'Tìm quanh một điểm' : 'Đổi tâm tìm kiếm',
         ),
       ),
       TextButton.icon(
-        onPressed: pickArea,
+        onPressed: () async { await pickArea(); redraw(); },
         icon: const Icon(Icons.location_on_outlined),
         label: PassyText(area),
       ),
       if (db.auth.currentUser != null)
         PopupMenuButton<(String, bool)>(
           tooltip: 'Vị trí đã lưu',
-          onSelected: (choice) => chooseCenter(choice.$1, choice.$2),
+          onSelected: (choice) async { await chooseCenter(choice.$1, choice.$2); redraw(); },
           itemBuilder: (_) => [
             for (final slot in ['Nhà', 'Nơi làm việc']) ...[
               PopupMenuItem(value: (slot, false), child: PassyText(slot)),
@@ -242,10 +411,10 @@ extension MarketHome on _Home {
           ChoiceChip(
             label: Text('$km km'),
             selected: browseRadius == km,
-            onSelected: (_) => setState(() => browseRadius = km),
+            onSelected: (_) { setState(() => browseRadius = km); redraw(); },
           ),
         TextButton(
-          onPressed: () => setState(() => browseCenter = null),
+          onPressed: () { setState(() => browseCenter = null); redraw(); },
           child: const PassyText('Xem theo khu vực'),
         ),
       ],

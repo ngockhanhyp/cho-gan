@@ -35,6 +35,7 @@
       return resource.href;
     };
     node.style.width = node.style.height = '100%';
+    if (preview) node.style.pointerEvents = 'none';
     const map = new sdk.Map({
       container: node,
       style: authenticate('https://tiles.goong.io/assets/goong_map_web.json'),
@@ -97,6 +98,11 @@
     const markers = groups.map(([latitude, longitude, count, imageUrl], index) => {
       const button = document.createElement('button');
       button.type = 'button';
+      if (preview) {
+        button.tabIndex = -1;
+        button.setAttribute('aria-hidden', 'true');
+        button.style.pointerEvents = 'none';
+      }
       button.textContent = count;
       button.setAttribute('aria-label', count + ' món');
       Object.assign(button.style, {
@@ -113,23 +119,24 @@
         image.onload = () => {
           button.replaceChildren(image);
           Object.assign(button.style, {
-            padding: '0', borderRadius: '10px', overflow: 'hidden',
+            padding: '0', borderRadius: '50%',
             boxShadow: '0 2px 7px #28322d55',
           });
+          image.style.borderRadius = '50%';
           if (count > 1) {
             const badge = document.createElement('span');
             badge.textContent = count;
             Object.assign(badge.style, {
-              position: 'absolute', right: '0', bottom: '0',
-              background: '#a33e1a', color: '#fff', padding: '1px 5px',
-              borderRadius: '7px 0 0', fontWeight: '600',
+              position: 'absolute', right: '-5px', top: '-5px',
+              background: '#fff', color: '#39291e', padding: '2px 5px',
+              borderRadius: '12px', fontWeight: '700', boxShadow: '0 1px 4px #28322d55',
             });
             button.append(badge);
           }
         };
         image.src = imageUrl;
       }
-      button.addEventListener('click', event => {
+      if (!preview) button.addEventListener('click', event => {
         event.stopPropagation();
         onGroup(index);
       });
