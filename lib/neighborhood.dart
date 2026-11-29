@@ -215,6 +215,7 @@ class _NearbyResults extends StatefulWidget {
   final int radius;
   final String category, search, mode;
   final int refreshVersion;
+  final List<Map<String, dynamic>> Function(List<Map<String, dynamic>>) refine;
   final Widget Function(List<Map<String, dynamic>>) list;
   final ValueChanged<LatLng> onMove;
   const _NearbyResults({
@@ -225,6 +226,7 @@ class _NearbyResults extends StatefulWidget {
     required this.mode,
     required this.refreshVersion,
     required this.list,
+    required this.refine,
     required this.onMove,
   });
   @override
@@ -280,7 +282,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
               onPressed: () => setState(() => result = fetch()),
               child: const Text('Chưa tải được tin quanh đây · Thử lại'),
             );
-          final rows = snapshot.requireData;
+          final rows = widget.refine(snapshot.requireData);
           final groups = _groupListingPins(rows);
           void openGroup(List<Map<String, dynamic>> items) =>
               showModalBottomSheet<void>(

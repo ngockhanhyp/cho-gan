@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -438,6 +439,11 @@ class _Home extends State<Home> {
   bool wholeProvince = false;
   int refreshVersion = 0;
   String transactionFilter = 'Tất cả';
+  bool availableOnly = false;
+  String marketSort = 'default';
+  final feedScroll = ScrollController();
+  final resultsRow = GlobalKey();
+  final mapSidebar = GlobalKey();
   bool showAllDistricts = false;
   bool introductionOpen = false;
   final listingAnchor = GlobalKey();
@@ -494,6 +500,7 @@ class _Home extends State<Home> {
   void dispose() {
     auth?.cancel();
     inboxUpdates.dispose();
+    feedScroll.dispose();
     super.dispose();
   }
 
@@ -862,7 +869,7 @@ class _Home extends State<Home> {
   );
 
   Widget feed(bool wide) {
-    final shown = listings
+    final shown = refineMarketRows(listings
         .where(
           (x) =>
               marketIncludesListing(area, x['area'] as String, wholeProvince: wholeProvince) &&
@@ -876,11 +883,12 @@ class _Home extends State<Home> {
               ) &&
               x['status'] != 'hidden',
         )
-        .toList();
+        .toList());
     final pad = wide ? 24.0 : 16.0;
     return RefreshIndicator(
       onRefresh: refresh,
       child: ListView(
+        controller: feedScroll,
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
           Center(
@@ -930,22 +938,25 @@ class _Home extends State<Home> {
                     ],
                     if (wide)
                       Row(
+                        key: resultsRow,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(child: marketResults(shown, wide)),
                           const SizedBox(width: 20),
-                          SizedBox(
-                            width: 300,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                nearbyMap(shown, wide: true),
-                                const SizedBox(height: 12),
-                                nearbyControls(),
-                                const SizedBox(height: 16),
-                                sidebar(),
-                              ],
+                          ListenableBuilder(listenable: feedScroll,
+                            child: SizedBox(key: mapSidebar, width: 300,
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  nearbyMap(shown, wide: true),
+                                  const SizedBox(height: 12),
+                                  nearbyControls(),
+                                  const SizedBox(height: 16),
+                                  sidebar(),
+                                ],
+                              ),
                             ),
+                            builder: (context, child) => Transform.translate(
+                              offset: Offset(0, stickyMapOffset()), child: child),
                           ),
                         ],
                       )
@@ -1068,7 +1079,7 @@ class _Home extends State<Home> {
                   padding: EdgeInsets.symmetric(horizontal: wide ? 14 : 8),
                   child: Row(
                     children: [
-                      emoji(icon, wide ? 42 : 32),
+                      emoji(icon, wide ? 57 : 44),
                       SizedBox(width: wide ? 10 : 6),
                       Expanded(
                         child: Column(
@@ -1146,49 +1157,25 @@ class _Home extends State<Home> {
           },
           label: Text(wholeProvince ? 'Chỉ khu vực đã chọn' : 'Mở rộng ra tỉnh / thành phố'),
         ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 8),
       Wrap(
         spacing: 8,
-        children: ['Tất cả', 'Bán', 'Quyên góp'].map((mode) => ChoiceChip(
-          label: PassyText(mode),
-          selected: transactionFilter == mode,
-          onSelected: (_) => setState(() => transactionFilter = mode),
-        )).toList(),
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          OutlinedButton.icon(onPressed: openMarketFilters, icon: const Icon(Icons.tune, size: 18),
+            label: const Text('Bộ lọc')),
+          if (category != 'Tất cả') InputChip(label: Text(category),
+            onDeleted: () => setState(() => category = 'Tất cả')),
+          if (transactionFilter != 'Tất cả') InputChip(label: Text(transactionFilter),
+            onDeleted: () => setState(() => transactionFilter = 'Tất cả')),
+          if (availableOnly) InputChip(label: const Text('Còn giao dịch'),
+            onDeleted: () => setState(() => availableOnly = false)),
+          if (marketSort != 'default') InputChip(label: Text(marketSortLabels[marketSort]!),
+            onDeleted: () => setState(() => marketSort = 'default')),
+        ],
       ),
       const SizedBox(height: 12),
-      SizedBox(
-        height: 40,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          children: categories
-              .map(
-                (v) => Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    avatar: emoji(categoryIcons[v] ?? 'all', 20),
-                    label: PassyText(v),
-                    selected: category == v,
-                    showCheckmark: false,
-                    selectedColor: const Color(0xFF222222),
-                    labelStyle: TextStyle(
-                      color: category == v ? Colors.white : Colors.black87,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    shape: const StadiumBorder(
-                      side: BorderSide(color: Color(0xFFE5E5E5)),
-                    ),
-                    backgroundColor: Colors.white,
-                    onSelected: (_) => setState(() {
-                      category = v;
-                      transactionFilter = 'Tất cả';
-                    }),
-                  ),
-                ),
-              )
-              .toList(),
-        ),
-      ),
-      const SizedBox(height: 20),
       if (shown.isEmpty)
         Container(
           width: double.infinity,

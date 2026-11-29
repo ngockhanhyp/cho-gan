@@ -61,13 +61,103 @@ Future<void> openGoogleMarketMap(BuildContext context, String area) async {
   }
 }
 
+const marketSortLabels = {
+  'default': 'Mặc định',
+  'newest': 'Mới nhất',
+  'low': 'Giá thấp trước',
+  'high': 'Giá cao trước',
+};
+
 extension MarketHome on _Home {
+  double stickyMapOffset() {
+    final row = resultsRow.currentContext?.findRenderObject();
+    final side = mapSidebar.currentContext?.findRenderObject();
+    if (!feedScroll.hasClients || row is! RenderBox || side is! RenderBox ||
+        !row.hasSize || !side.hasSize) return 0;
+    final viewport = RenderAbstractViewport.of(row);
+    final top = viewport.getOffsetToReveal(row, 0).offset;
+    return (feedScroll.offset - top + 12).clamp(0.0,
+      (row.size.height - side.size.height).clamp(0.0, double.infinity)).toDouble();
+  }
+
+  List<Map<String, dynamic>> refineMarketRows(List<Map<String, dynamic>> source) {
+    final rows = source.where((row) => !availableOnly || row['status'] == 'available').toList();
+    switch (marketSort) {
+      case 'newest':
+        rows.sort((a, b) => '${b['created_at']}'.compareTo('${a['created_at']}'));
+      case 'low':
+        rows.sort((a, b) => (a['price'] as num).compareTo(b['price'] as num));
+      case 'high':
+        rows.sort((a, b) => (b['price'] as num).compareTo(a['price'] as num));
+    }
+    return rows;
+  }
+
+  Future<void> openMarketFilters() async {
+    var selectedCategory = category;
+    var selectedMode = transactionFilter;
+    var selectedSort = marketSort;
+    var onlyAvailable = availableOnly;
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 500),
+      builder: (sheet) => StatefulBuilder(builder: (context, update) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Bộ lọc', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: selectedCategory,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Danh mục'),
+                items: [for (final item in categories) DropdownMenuItem(value: item, child: Text(item))],
+                onChanged: (value) => update(() => selectedCategory = value!),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: selectedMode,
+                decoration: const InputDecoration(labelText: 'Loại giao dịch'),
+                items: [for (final item in ['Tất cả', 'Bán', 'Quyên góp'])
+                  DropdownMenuItem(value: item, child: Text(item))],
+                onChanged: (value) => update(() => selectedMode = value!),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: selectedSort,
+                decoration: const InputDecoration(labelText: 'Sắp xếp'),
+                items: [for (final item in marketSortLabels.entries)
+                  DropdownMenuItem(value: item.key, child: Text(item.value))],
+                onChanged: (value) => update(() => selectedSort = value!),
+              ),
+              SwitchListTile(contentPadding: EdgeInsets.zero,
+                title: const Text('Chỉ xem món còn giao dịch'), value: onlyAvailable,
+                onChanged: (value) => update(() => onlyAvailable = value)),
+              FilledButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('Áp dụng')),
+            ],
+          ),
+        ),
+      )),
+    );
+    if (!mounted || applied != true) return;
+    setState(() {
+      category = selectedCategory;
+      transactionFilter = selectedMode;
+      marketSort = selectedSort;
+      availableOnly = onlyAvailable;
+    });
+  }
+
+
   Widget marketResults(List<Map<String,dynamic>> rows, bool wide) {
     final center = browseCenter;
     if (center == null) return listingSection(rows, wide);
     return _NearbyResults(center: center, radius: browseRadius, category: category,
       search: search, mode: transactionFilter, refreshVersion: refreshVersion,
-      list: (items) => listingSection(items, wide), onMove: (p) => setState(() => browseCenter = p));
+      refine: refineMarketRows, list: (items) => listingSection(items, wide), onMove: (p) => setState(() => browseCenter = p));
   }
 
   Future<void> chooseCenter([String? slot, bool replace = false]) async {
