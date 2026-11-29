@@ -51,13 +51,13 @@ class _PointPickerState extends State<_PointPicker> {
       );
       if (!mounted) return;
       final selected = LatLng(fix.latitude, fix.longitude);
-      if (!googleEmbedEnabled) controller.move(selected, 16);
+      if (!interactiveMapEnabled) controller.move(selected, 16);
       setState(() => point = selected);
     } catch (_) {
       if (mounted)
         notice(
           context,
-          'Chưa lấy được vị trí. Bạn có thể chạm trực tiếp lên bản đồ.',
+          'Chưa lấy được vị trí. Bạn có thể tìm địa điểm hoặc đặt ghim trên bản đồ.',
         );
     } finally {
       if (mounted) setState(() => locating = false);
@@ -75,16 +75,17 @@ class _PointPickerState extends State<_PointPicker> {
     appBar: AppBar(title: Text(widget.title)),
     body: Column(
       children: [
-        if (placeSearchEnabled && googleEmbedEnabled)
+        if (placeSearchEnabled)
           PlaceSearchBox(
             onSelected: (lat, lng) {
               final selected = LatLng(lat, lng);
 
+              if (!interactiveMapEnabled) controller.move(selected, 16);
               setState(() => point = selected);
             },
           ),
         Expanded(
-          child: googleEmbedEnabled
+          child: interactiveMapEnabled
               ? InteractiveGooglePicker(
                   lat: point?.latitude ?? 16.05,
                   lng: point?.longitude ?? 108.2,
@@ -271,7 +272,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
               if (map) ...[
                 SizedBox(
                   height: 340,
-                  child: googleEmbedEnabled
+                  child: interactiveMapEnabled
                       ? GoogleListingsMap(
                           key: ValueKey((widget.center, widget.radius, points)),
                           lat: widget.center.latitude,
