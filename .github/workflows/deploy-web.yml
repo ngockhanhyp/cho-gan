@@ -11,6 +11,8 @@ on:
       - 'pubspec.lock'
       - '.github/workflows/deploy-web.yml'
   workflow_dispatch:
+  repository_dispatch:
+    types: [passy-staging-updated]
 
 permissions:
   contents: read
@@ -18,17 +20,27 @@ permissions:
   id-token: write
 
 concurrency:
-  group: github-pages
+  group: ${{ github.ref_name == 'staging' && 'passy-staging-dispatch' || 'github-pages' }}
   cancel-in-progress: false
 
 jobs:
+  request-staging-deploy:
+    if: github.ref_name == 'staging'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Request deployment from the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=passy-staging-updated
+
   build:
+    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.ref_name == 'staging' && 'main' || github.sha }}
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.23.0
