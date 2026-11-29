@@ -25,7 +25,7 @@
     return loading;
   }
 
-  async function createMap(node, key, lat, lng, zoom) {
+  async function createMap(node, key, lat, lng, zoom, preview = false) {
     const sdk = await loadSdk();
     sdk.accessToken = key;
     const authenticate = url => {
@@ -43,6 +43,7 @@
       zoom,
       maxZoom: 19,
       dragRotate: false,
+      interactive: !preview,
     });
     map.touchZoomRotate.disableRotation();
     const resize = new ResizeObserver(() => map.resize());
@@ -90,10 +91,10 @@
     };
   };
 
-  window.passyGoongListingsMap = async (node, key, lat, lng, zoom, points, onGroup, onMove) => {
+  window.passyGoongListingsMap = async (node, key, lat, lng, zoom, points, onGroup, onMove, preview) => {
     const groups = JSON.parse(points);
-    const { sdk, map, dispose } = await createMap(node, key, lat, lng, zoom);
-    const markers = groups.map(([latitude, longitude, count], index) => {
+    const { sdk, map, dispose } = await createMap(node, key, lat, lng, zoom, preview);
+    const markers = groups.map(([latitude, longitude, count, imageUrl], index) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = count;
@@ -102,6 +103,32 @@
         background: '#b63f16', color: '#fff', border: '2px solid #fff',
         borderRadius: '24px', minWidth: '38px', minHeight: '38px', cursor: 'pointer',
       });
+      if (imageUrl) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.decoding = 'async';
+        Object.assign(image.style, {
+          width: '40px', height: '40px', objectFit: 'cover', display: 'block',
+        });
+        image.onload = () => {
+          button.replaceChildren(image);
+          Object.assign(button.style, {
+            padding: '0', borderRadius: '10px', overflow: 'hidden',
+            boxShadow: '0 2px 7px #28322d55',
+          });
+          if (count > 1) {
+            const badge = document.createElement('span');
+            badge.textContent = count;
+            Object.assign(badge.style, {
+              position: 'absolute', right: '0', bottom: '0',
+              background: '#a33e1a', color: '#fff', padding: '1px 5px',
+              borderRadius: '7px 0 0', fontWeight: '600',
+            });
+            button.append(badge);
+          }
+        };
+        image.src = imageUrl;
+      }
       button.addEventListener('click', event => {
         event.stopPropagation();
         onGroup(index);

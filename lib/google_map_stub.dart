@@ -28,6 +28,7 @@ class GoogleListingsMap extends StatelessWidget {
     required String points,
     required void Function(int) onGroup,
     required void Function(double, double) onMove,
+    bool preview = false,
   });
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();

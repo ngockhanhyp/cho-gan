@@ -87,21 +87,158 @@ extension MarketHome on _Home {
     if (mounted) setState(() => browseCenter = rounded);
   }
 
-  Widget nearbyMap() => Card(child: Padding(padding: const EdgeInsets.all(12),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      FilledButton.icon(onPressed: () => chooseCenter(), icon: const Icon(Icons.near_me),
-        label: Text(browseCenter == null ? 'Tìm món quanh một địa điểm' : 'Đổi tâm tìm kiếm')),
-      if (db.auth.currentUser != null)
-        for (final slot in ['Nhà','Nơi làm việc'])
-          Row(children: [Expanded(child: TextButton(onPressed: () => chooseCenter(slot), child: Text(slot))),
-            IconButton(tooltip: 'Đặt lại vị trí $slot', icon: const Icon(Icons.edit_location_alt_outlined),
-              onPressed: () => chooseCenter(slot,true))]),
-      if (browseCenter != null) ...[
-        Wrap(spacing: 4, children: [for (final km in [3,10,30]) ChoiceChip(label: Text('$km km'),
-          selected: browseRadius == km, onSelected: (_) => setState(() => browseRadius = km))]),
-        TextButton(onPressed: () => setState(() => browseCenter = null), child: Text('Xem theo khu vực · $area')),
-      ],
-    ])));
+  Widget nearbyMap(List<Map<String, dynamic>> visibleListings) {
+    final publicListings = visibleListings.where(
+      (row) => row['status'] == 'available',
+    );
+    final areaCenter = nearbyCenters[marketDistrict(area)];
+    final allPins = _groupListingPins(publicListings);
+    final center =
+        browseCenter ??
+        areaCenter ??
+        (allPins.isEmpty
+            ? const LatLng(21.0285, 105.8542)
+            : allPins.keys.first);
+    final radius = browseCenter == null ? 10 : browseRadius;
+    final distance = const Distance();
+    final groups = _ListingPinGroups.fromEntries(
+      allPins.entries
+          .where(
+            (entry) =>
+                distance.as(LengthUnit.Kilometer, center, entry.key) <= radius,
+          )
+          .take(12),
+    );
+    final zoom = radius == 3
+        ? 13.0
+        : radius == 10
+        ? 11.5
+        : 10.0;
+    final points = _mapListingPoints(groups);
+    void openGroup(int index) =>
+        _openMapListings(context, groups.values.elementAt(index), openListing);
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.map_outlined, color: brand),
+            title: const Text('Bản đồ quanh bạn'),
+            subtitle: Text(
+              groups.isEmpty
+                  ? 'Chưa có tin được ghim trong khu vực này'
+                  : 'Chạm ảnh để xem món đồ',
+            ),
+            trailing: IconButton(
+              tooltip: 'Chọn khu vực trên bản đồ',
+              onPressed: () => chooseCenter(),
+              icon: const Icon(Icons.chevron_right),
+            ),
+          ),
+          SizedBox(
+            height: 220,
+            child: interactiveMapEnabled
+                ? GoogleListingsMap(
+                    key: ValueKey((center, zoom, points)),
+                    lat: center.latitude,
+                    lng: center.longitude,
+                    zoom: zoom,
+                    points: points,
+                    onGroup: openGroup,
+                    onMove: (_, _) {},
+                    preview: true,
+                  )
+                : FlutterMap(
+                    key: ValueKey((center, zoom)),
+                    options: MapOptions(
+                      initialCenter: center,
+                      initialZoom: zoom,
+                      interactionOptions: const InteractionOptions(
+                        flags: InteractiveFlag.none,
+                      ),
+                    ),
+                    children: [
+                      marketTiles(),
+                      MarkerLayer(
+                        markers: [
+                          for (final (index, entry) in groups.entries.indexed)
+                            Marker(
+                              point: entry.key,
+                              width: 44,
+                              height: 44,
+                              child: GestureDetector(
+                                onTap: () => openGroup(index),
+                                child: ListingImage(
+                                  path: entry.value.first['image_path'] ?? '',
+                                  size: 40,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SimpleAttributionWidget(
+                        source: Text('OpenStreetMap contributors'),
+                      ),
+                    ],
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FilledButton.icon(
+                  onPressed: () => chooseCenter(),
+                  icon: const Icon(Icons.near_me),
+                  label: Text(
+                    browseCenter == null
+                        ? 'Tìm món quanh một địa điểm'
+                        : 'Đổi tâm tìm kiếm',
+                  ),
+                ),
+                if (db.auth.currentUser != null)
+                  for (final slot in ['Nhà', 'Nơi làm việc'])
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextButton(
+                            onPressed: () => chooseCenter(slot),
+                            child: Text(slot),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Đặt lại vị trí $slot',
+                          icon: const Icon(Icons.edit_location_alt_outlined),
+                          onPressed: () => chooseCenter(slot, true),
+                        ),
+                      ],
+                    ),
+                if (browseCenter != null) ...[
+                  Wrap(
+                    spacing: 4,
+                    children: [
+                      for (final km in [3, 10, 30])
+                        ChoiceChip(
+                          label: Text('$km km'),
+                          selected: browseRadius == km,
+                          onSelected: (_) => setState(() => browseRadius = km),
+                        ),
+                    ],
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => browseCenter = null),
+                    child: Text('Xem theo khu vực · $area'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget districtDirectory() => sideCard('Khu vực Hà Nội', Column(
     children: [

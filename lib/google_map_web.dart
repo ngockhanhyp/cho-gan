@@ -169,6 +169,7 @@ external JSPromise<JSFunction> _goongGroups(
   JSString points,
   JSFunction onGroup,
   JSFunction onMove,
+  JSBoolean preview,
 );
 
 class GoogleListingsMap extends StatefulWidget {
@@ -176,6 +177,7 @@ class GoogleListingsMap extends StatefulWidget {
   final String points;
   final void Function(int) onGroup;
   final void Function(double, double) onMove;
+  final bool preview;
   const GoogleListingsMap({
     super.key,
     required this.lat,
@@ -184,6 +186,7 @@ class GoogleListingsMap extends StatefulWidget {
     required this.points,
     required this.onGroup,
     required this.onMove,
+    this.preview = false,
   });
   @override
   State<GoogleListingsMap> createState() => _GoogleGroups();
@@ -214,6 +217,7 @@ class _GoogleGroups extends State<GoogleListingsMap> {
                       points,
                       cb,
                       move,
+                      widget.preview.toJS,
                     )
                   : _groups(
                       element,

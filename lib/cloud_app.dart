@@ -914,10 +914,14 @@ class _Home extends State<Home> {
                         onAction: exploreChapter,
                         onPost: () => compose(),
                       ),
-                      SizedBox(height: wide ? 36 : 24),
+                      SizedBox(height: wide ? 20 : 12),
+                    ],
+                    nearbyMap(shown),
+                    if (search.isEmpty) ...[
+                      SizedBox(height: wide ? 28 : 20),
                       services(wide),
                       SizedBox(height: wide ? 44 : 28),
-                    ],
+                    ] else const SizedBox(height: 16),
                     if (search.isEmpty && transactionFilter == 'Quyên góp') ...[
                       PassyChapterPanel(key: donationAnchor, chapter: passyChapters[2], compact: true,
                         secondary: FilledButton.icon(
@@ -934,12 +938,10 @@ class _Home extends State<Home> {
                         children: [
                           Expanded(child: marketResults(shown, wide)),
                           const SizedBox(width: 32),
-                          SizedBox(width: 300, child: Column(children: [nearbyMap(), sidebar()])),
+                          SizedBox(width: 300, child: sidebar()),
                         ],
                       )
                     else ...[
-                      nearbyMap(),
-                      const SizedBox(height: 20),
                       marketResults(shown, wide),
                       const SizedBox(height: 32),
                       sidebar(),

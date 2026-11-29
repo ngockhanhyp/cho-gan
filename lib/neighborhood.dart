@@ -7,6 +7,60 @@ LatLng? listingPin(Map row) {
       : null;
 }
 
+typedef _ListingPinGroups = Map<LatLng, List<Map<String, dynamic>>>;
+
+_ListingPinGroups _groupListingPins(Iterable<Map<String, dynamic>> rows) {
+  final groups = <LatLng, List<Map<String, dynamic>>>{};
+  for (final row in rows) {
+    final pin = listingPin(row);
+    if (pin != null) groups.putIfAbsent(pin, () => []).add(row);
+  }
+  return groups;
+}
+
+String _mapListingPoints(_ListingPinGroups groups) => jsonEncode([
+  for (final entry in groups.entries)
+    [
+      entry.key.latitude,
+      entry.key.longitude,
+      entry.value.length,
+      if (entry.value.first['image_path'] case final String path)
+        if (path.isNotEmpty)
+          db.storage.from('listing-images').getPublicUrl(path),
+    ],
+]);
+
+Future<void> _openMapListings(
+  BuildContext context,
+  List<Map<String, dynamic>> items,
+  ValueChanged<Map<String, dynamic>> onOpen,
+) async {
+  if (items.length == 1) {
+    onOpen(items.single);
+    return;
+  }
+  final selected = await showModalBottomSheet<Map<String, dynamic>>(
+    context: context,
+    builder: (sheet) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          for (final row in items)
+            ListTile(
+              leading: ListingImage(path: row['image_path'] ?? '', size: 48),
+              title: Text(row['title']),
+              subtitle: Text(
+                listingIsGift(row) ? 'Quyên góp' : money(row['price']),
+              ),
+              onTap: () => Navigator.pop(sheet, row),
+            ),
+        ],
+      ),
+    ),
+  );
+  if (selected != null && context.mounted) onOpen(selected);
+}
+
 Map<String, dynamic> publicPin(LatLng? point) => {
   'pickup_lat': point == null ? null : (point.latitude * 100).round() / 100,
   'pickup_lng': point == null ? null : (point.longitude * 100).round() / 100,
@@ -227,11 +281,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
               child: const Text('Chưa tải được tin quanh đây · Thử lại'),
             );
           final rows = snapshot.requireData;
-          final groups = <LatLng, List<Map<String, dynamic>>>{};
-          for (final row in rows) {
-            final pin = listingPin(row);
-            if (pin != null) groups.putIfAbsent(pin, () => []).add(row);
-          }
+          final groups = _groupListingPins(rows);
           void openGroup(List<Map<String, dynamic>> items) =>
               showModalBottomSheet<void>(
                 context: context,
@@ -257,10 +307,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
                   ),
                 ),
               );
-          final points = jsonEncode([
-            for (final entry in groups.entries)
-              [entry.key.latitude, entry.key.longitude, entry.value.length],
-          ]);
+          final points = _mapListingPoints(groups);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
