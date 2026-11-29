@@ -115,15 +115,7 @@ class PassyChapterPanel extends StatelessWidget {
           ],
         ],
       );
-      final art = identical(chapter, marketplaceOpening) ? ClipRRect(
-        borderRadius: BorderRadius.circular(17),
-        child: Image.asset('assets/market/home-hero.webp',
-          width: horizontal ? 363 : double.infinity,
-          height: horizontal ? 242 : 136,
-          fit: BoxFit.cover,
-          excludeFromSemantics: true,
-        ),
-      ) : ExcludeSemantics(
+      final art = ExcludeSemantics(
         child: Container(
           height: horizontal ? (compact ? 178 : 224) : 91,
           width: horizontal ? (compact ? 190 : 264) : 106,
@@ -180,7 +172,7 @@ class PassyChapterPanel extends StatelessWidget {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
-                children: [art, if (identical(chapter, marketplaceOpening)) const SizedBox(height: 12), story],
+                children: [art, story],
               ),
       );
     },
@@ -233,7 +225,7 @@ class _PassyStoryCarouselState extends State<PassyStoryCarousel> {
       final desktop = box.maxWidth >= 640;
       final scaled = MediaQuery.textScalerOf(context).scale(16) / 16;
       return SizedBox(
-        height: (desktop ? 340.0 : 455.0) + (scaled - 1).clamp(0, 4) * 350,
+        height: (desktop ? 340.0 : 421.0) + (scaled - 1).clamp(0, 4) * 350,
         child: PageView.builder(
           controller: controller,
           itemBuilder: (context, page) {

@@ -93,8 +93,50 @@ extension MarketHome on _Home {
     return rows;
   }
 
+  bool marketToolbarPinned() {
+    final toolbar = marketToolbarAnchor.currentContext?.findRenderObject();
+    final results = listingAnchor.currentContext?.findRenderObject();
+    if (!feedScroll.hasClients || toolbar is! RenderBox || results is! RenderBox ||
+        !toolbar.hasSize || !results.hasSize) return false;
+    final viewport = RenderAbstractViewport.of(toolbar);
+    final start = viewport.getOffsetToReveal(toolbar, 0).offset;
+    final end = viewport.getOffsetToReveal(results, 0).offset + results.size.height;
+    return feedScroll.offset > start && feedScroll.offset + toolbar.size.height < end;
+  }
+
+  Widget marketToolbar({bool pinned = false}) {
+    final active = (transactionFilter != 'Tất cả' ? 1 : 0) +
+        (marketSort != 'default' ? 1 : 0) + (availableOnly ? 1 : 0);
+    return Material(
+      color: Colors.white,
+      elevation: pinned ? 2 : 0,
+      surfaceTintColor: Colors.transparent,
+      child: SizedBox(height: 54, child: Row(children: [
+        Expanded(child: ListView(scrollDirection: Axis.horizontal,
+          children: [
+            for (final name in categories)
+              Padding(padding: const EdgeInsets.only(right: 6),
+                child: Center(child: ChoiceChip(
+                  avatar: emoji(categoryIcons[name] ?? 'all', 18),
+                  label: PassyText(name),
+                  selected: category == name,
+                  selectedColor: const Color(0xFFFFE5D5),
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => category = name),
+                ))),
+          ],
+        )),
+        const SizedBox(width: 6),
+        OutlinedButton.icon(
+          onPressed: openMarketFilters,
+          icon: const Icon(Icons.tune, size: 18),
+          label: Text(active == 0 ? 'Lọc' : 'Lọc ($active)'),
+        ),
+      ])),
+    );
+  }
+
   Future<void> openMarketFilters() async {
-    var selectedCategory = category;
     var selectedMode = transactionFilter;
     var selectedSort = marketSort;
     var onlyAvailable = availableOnly;
@@ -104,53 +146,54 @@ extension MarketHome on _Home {
       isScrollControlled: true,
       constraints: const BoxConstraints(maxWidth: 500),
       builder: (sheet) => StatefulBuilder(builder: (context, update) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Bộ lọc', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: selectedCategory,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Danh mục'),
-                items: [for (final item in categories) DropdownMenuItem(value: item, child: Text(item))],
-                onChanged: (value) => update(() => selectedCategory = value!),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: selectedMode,
-                decoration: const InputDecoration(labelText: 'Loại giao dịch'),
-                items: [for (final item in ['Tất cả', 'Bán', 'Quyên góp'])
-                  DropdownMenuItem(value: item, child: Text(item))],
-                onChanged: (value) => update(() => selectedMode = value!),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: selectedSort,
-                decoration: const InputDecoration(labelText: 'Sắp xếp'),
-                items: [for (final item in marketSortLabels.entries)
-                  DropdownMenuItem(value: item.key, child: Text(item.value))],
-                onChanged: (value) => update(() => selectedSort = value!),
-              ),
-              SwitchListTile(contentPadding: EdgeInsets.zero,
-                title: const Text('Chỉ xem món còn giao dịch'), value: onlyAvailable,
-                onChanged: (value) => update(() => onlyAvailable = value)),
-              FilledButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('Áp dụng')),
-            ],
-          ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .68),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Bộ lọc', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: 16),
+                const Text('Loại giao dịch', style: TextStyle(fontWeight: FontWeight.w700)),
+                Wrap(spacing: 8, children: [
+                  for (final item in ['Tất cả', 'Bán', 'Quyên góp'])
+                    ChoiceChip(label: Text(item), selected: selectedMode == item,
+                      onSelected: (_) => update(() => selectedMode = item)),
+                ]),
+                const SizedBox(height: 12),
+                const Text('Sắp xếp', style: TextStyle(fontWeight: FontWeight.w700)),
+                Wrap(spacing: 8, children: [
+                  for (final item in marketSortLabels.entries)
+                    ChoiceChip(label: Text(item.value), selected: selectedSort == item.key,
+                      onSelected: (_) => update(() => selectedSort = item.key)),
+                ]),
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Chỉ xem món còn giao dịch'),
+                  value: onlyAvailable, onChanged: (value) => update(() => onlyAvailable = value)),
+              ]),
+            )),
+            const Divider(height: 1),
+            Padding(padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+              child: Row(children: [
+                TextButton(onPressed: () => update(() {
+                  selectedMode = 'Tất cả';
+                  selectedSort = 'default';
+                  onlyAvailable = false;
+                }), child: const Text('Đặt lại')),
+                const SizedBox(width: 8),
+                Expanded(child: FilledButton(onPressed: () => Navigator.pop(sheet, true),
+                  child: const Text('Áp dụng'))),
+              ])),
+          ]),
         ),
       )),
     );
     if (!mounted || applied != true) return;
     setState(() {
-      category = selectedCategory;
       transactionFilter = selectedMode;
       marketSort = selectedSort;
       availableOnly = onlyAvailable;
     });
   }
-
 
   Widget marketResults(List<Map<String,dynamic>> rows, bool wide) {
     final center = browseCenter;
@@ -177,7 +220,7 @@ extension MarketHome on _Home {
     if (mounted) setState(() => browseCenter = rounded);
   }
 
-  Widget nearbyMap(List<Map<String, dynamic>> visibleListings, {required bool wide}) {
+  Widget nearbyMap(List<Map<String, dynamic>> visibleListings, {required bool wide, bool full = false}) {
     final publicListings = visibleListings.where(
       (row) => row['status'] == 'available',
     );
@@ -207,7 +250,6 @@ extension MarketHome on _Home {
     final previewGroups = _ListingPinGroups.fromEntries(groups.entries.take(6));
     final points = _mapListingPoints(groups);
     final previewPoints = _mapListingPoints(previewGroups);
-    final listingCount = groups.values.fold<int>(0, (sum, items) => sum + items.length);
     void openGroup(int index) =>
         _openMapListings(context, groups.values.elementAt(index), openListing);
 
@@ -267,6 +309,8 @@ extension MarketHome on _Home {
             ],
           );
 
+    if (full) return mapView(false);
+
     return Card(
       margin: EdgeInsets.zero,
       color: Colors.white,
@@ -280,10 +324,16 @@ extension MarketHome on _Home {
         onTap: () => Navigator.push<void>(
           context,
           MaterialPageRoute(
-            builder: (_) => Scaffold(
+            builder: (_) => StatefulBuilder(builder: (screen, redraw) => Scaffold(
               appBar: AppBar(title: const PassyText('Bản đồ quanh bạn')),
-              body: mapView(false),
-            ),
+              body: Column(children: [
+                Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                  child: nearbyControls(() {
+                    if (screen.mounted) redraw(() {});
+                  })),
+                Expanded(child: nearbyMap(visibleMarketRows(acrossAreas: browseCenter != null), wide: wide, full: true)),
+              ]),
+            )),
           ),
         ),
         child: Column(
@@ -294,7 +344,7 @@ extension MarketHome on _Home {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(11),
                 child: SizedBox(
-                  height: wide ? 178 : 165,
+                  height: wide ? 166 : 148,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -316,7 +366,6 @@ extension MarketHome on _Home {
                 'Bản đồ quanh bạn',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
               ),
-              subtitle: PassyText('$listingCount tin có ghim · $area'),
               trailing: const Icon(Icons.chevron_right),
             ),
           ],
@@ -325,27 +374,27 @@ extension MarketHome on _Home {
     );
   }
 
-  Widget nearbyControls() => Wrap(
+  Widget nearbyControls(VoidCallback redraw) => Wrap(
     spacing: 8,
     runSpacing: 6,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       OutlinedButton.icon(
-        onPressed: () => chooseCenter(),
+        onPressed: () async { await chooseCenter(); redraw(); },
         icon: const Icon(Icons.near_me_outlined),
         label: PassyText(
           browseCenter == null ? 'Tìm quanh một điểm' : 'Đổi tâm tìm kiếm',
         ),
       ),
       TextButton.icon(
-        onPressed: pickArea,
+        onPressed: () async { await pickArea(); redraw(); },
         icon: const Icon(Icons.location_on_outlined),
         label: PassyText(area),
       ),
       if (db.auth.currentUser != null)
         PopupMenuButton<(String, bool)>(
           tooltip: 'Vị trí đã lưu',
-          onSelected: (choice) => chooseCenter(choice.$1, choice.$2),
+          onSelected: (choice) async { await chooseCenter(choice.$1, choice.$2); redraw(); },
           itemBuilder: (_) => [
             for (final slot in ['Nhà', 'Nơi làm việc']) ...[
               PopupMenuItem(value: (slot, false), child: PassyText(slot)),
@@ -362,10 +411,10 @@ extension MarketHome on _Home {
           ChoiceChip(
             label: Text('$km km'),
             selected: browseRadius == km,
-            onSelected: (_) => setState(() => browseRadius = km),
+            onSelected: (_) { setState(() => browseRadius = km); redraw(); },
           ),
         TextButton(
-          onPressed: () => setState(() => browseCenter = null),
+          onPressed: () { setState(() => browseCenter = null); redraw(); },
           child: const PassyText('Xem theo khu vực'),
         ),
       ],

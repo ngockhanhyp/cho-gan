@@ -444,6 +444,7 @@ class _Home extends State<Home> {
   final feedScroll = ScrollController();
   final resultsRow = GlobalKey();
   final mapSidebar = GlobalKey();
+  final marketToolbarAnchor = GlobalKey();
   bool showAllDistricts = false;
   bool introductionOpen = false;
   final listingAnchor = GlobalKey();
@@ -603,7 +604,7 @@ class _Home extends State<Home> {
     final selected = await showLocationPicker(context, currentArea: area);
     if (selected != null && mounted) {
       setState(() { area = selected; wholeProvince = false; browseCenter = null; });
-      refresh();
+      await refresh();
     }
   }
 
@@ -868,11 +869,10 @@ class _Home extends State<Home> {
     ),
   );
 
-  Widget feed(bool wide) {
-    final shown = refineMarketRows(listings
+  List<Map<String, dynamic>> visibleMarketRows({bool acrossAreas = false}) => refineMarketRows(listings
         .where(
           (x) =>
-              marketIncludesListing(area, x['area'] as String, wholeProvince: wholeProvince) &&
+              (acrossAreas || marketIncludesListing(area, x['area'] as String, wholeProvince: wholeProvince)) &&
               (category == 'Tất cả' || x['category'] == category) &&
               (transactionFilter == 'Tất cả' ||
                   (transactionFilter == 'Quyên góp'
@@ -884,8 +884,10 @@ class _Home extends State<Home> {
               x['status'] != 'hidden',
         )
         .toList());
+  Widget feed(bool wide) {
+    final shown = visibleMarketRows();
     final pad = wide ? 24.0 : 16.0;
-    return RefreshIndicator(
+    return Stack(children: [RefreshIndicator(
       onRefresh: refresh,
       child: ListView(
         controller: feedScroll,
@@ -948,8 +950,6 @@ class _Home extends State<Home> {
                               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   nearbyMap(shown, wide: true),
-                                  const SizedBox(height: 12),
-                                  nearbyControls(),
                                   const SizedBox(height: 16),
                                   sidebar(),
                                 ],
@@ -962,8 +962,6 @@ class _Home extends State<Home> {
                       )
                     else ...[
                       nearbyMap(shown, wide: false),
-                      const SizedBox(height: 12),
-                      nearbyControls(),
                       const SizedBox(height: 20),
                       marketResults(shown, wide),
                       const SizedBox(height: 32),
@@ -978,7 +976,17 @@ class _Home extends State<Home> {
           if (!wide) const SizedBox(height: 70),
         ],
       ),
-    );
+    ),
+      Positioned(top: 0, left: 0, right: 0,
+        child: ListenableBuilder(listenable: feedScroll,
+          builder: (context, _) => marketToolbarPinned()
+            ? Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1200),
+                child: Padding(padding: EdgeInsets.only(left: pad, right: pad + (wide ? 320 : 0)),
+                  child: marketToolbar(pinned: true))))
+            : const SizedBox.shrink(),
+        ),
+      ),
+    ]);
   }
 
   Future<void> showPassyStory() async {
@@ -1158,23 +1166,7 @@ class _Home extends State<Home> {
           label: Text(wholeProvince ? 'Chỉ khu vực đã chọn' : 'Mở rộng ra tỉnh / thành phố'),
         ),
       const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          OutlinedButton.icon(onPressed: openMarketFilters, icon: const Icon(Icons.tune, size: 18),
-            label: const Text('Bộ lọc')),
-          if (category != 'Tất cả') InputChip(label: Text(category),
-            onDeleted: () => setState(() => category = 'Tất cả')),
-          if (transactionFilter != 'Tất cả') InputChip(label: Text(transactionFilter),
-            onDeleted: () => setState(() => transactionFilter = 'Tất cả')),
-          if (availableOnly) InputChip(label: const Text('Còn giao dịch'),
-            onDeleted: () => setState(() => availableOnly = false)),
-          if (marketSort != 'default') InputChip(label: Text(marketSortLabels[marketSort]!),
-            onDeleted: () => setState(() => marketSort = 'default')),
-        ],
-      ),
+      KeyedSubtree(key: marketToolbarAnchor, child: marketToolbar()),
       const SizedBox(height: 12),
       if (shown.isEmpty)
         Container(
