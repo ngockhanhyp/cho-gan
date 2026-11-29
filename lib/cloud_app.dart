@@ -39,6 +39,7 @@ part 'market_map.dart';
 part 'consignment.dart';
 part 'market_home.dart';
 part 'account_places.dart';
+part 'market_price.dart';
 part 'inbox_updates.dart';
 part 'passy_story.dart';
 
@@ -454,7 +455,6 @@ class _Home extends State<Home> {
   List<Map<String, dynamic>> listings = [], threads = [];
   Set<String> favorites = {};
   bool loading = true;
-  bool areaPickerOpened = false;
   String? error;
   StreamSubscription<AuthState>? auth;
   final categories = categoryIcons.keys.toList();
@@ -469,12 +469,6 @@ class _Home extends State<Home> {
         if (mounted) notice(context, widget.authMessage!);
       });
     }
-    loadPreferredPassyArea().then((saved) {
-      if (mounted && !areaPickerOpened && saved != null) {
-        setState(() => area = saved);
-        refresh();
-      }
-    });
     var centerAccount = db.auth.currentUser?.id;
     auth = db.auth.onAuthStateChange.listen((state) {
       if (mounted && centerAccount != db.auth.currentUser?.id) {
@@ -602,8 +596,7 @@ class _Home extends State<Home> {
   static const areas = passyAreas;
 
   Future<void> pickArea() async {
-    areaPickerOpened = true;
-    final selected = await showLocationPicker(context, currentArea: area);
+    final selected = await showLocationPicker(context, currentArea: area, remember: false);
     if (selected != null && mounted) {
       setState(() { area = selected; wholeProvince = false; browseCenter = null; });
       await refresh();
@@ -775,12 +768,12 @@ class _Home extends State<Home> {
 
   Widget areaButton() => TextButton.icon(
     onPressed: pickArea,
-    icon: const Icon(Icons.location_on, color: brand, size: 20),
+    icon: const Icon(Icons.location_on_outlined, size: 17),
     label: Text(
       browseCenter == null ? '$area ▾' : 'Quanh đây · $browseRadius km ▾',
       style: const TextStyle(
         fontWeight: FontWeight.w700,
-        fontSize: 15,
+        fontSize: 13,
         color: Colors.black87,
       ),
     ),
@@ -818,8 +811,6 @@ class _Home extends State<Home> {
                       const SizedBox(width: 12),
                       Expanded(child: searchBox(compact: true)),
                       const SizedBox(width: 12),
-                      areaButton(),
-                      const SizedBox(width: 8),
                       TextButton.icon(
                         onPressed: showPassyStory,
                         style: TextButton.styleFrom(
@@ -857,7 +848,7 @@ class _Home extends State<Home> {
                       logo(size: 30),
                       LanguagePicker(onChanged: () { if (mounted) setState(() {}); }),
                       const SizedBox(width: 8),
-                      Expanded(child: Align(alignment: Alignment.centerRight, child: areaButton())),
+                      const Spacer(),
                       IconButton(
                         tooltip: tr('Tải lại'),
                         onPressed: refresh,
@@ -1154,16 +1145,26 @@ class _Home extends State<Home> {
           ),
         ],
       ),
-      if (browseCenter == null && isListingMarketArea(area))
-        TextButton.icon(
-          icon: const Icon(Icons.explore_outlined),
-          onPressed: () {
-            setState(() => wholeProvince = !wholeProvince);
-            refresh();
-          },
-          label: Text(wholeProvince ? 'Chỉ khu vực đã chọn' : 'Mở rộng ra tỉnh / thành phố'),
-        ),
-      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          areaButton(),
+          TextButton.icon(
+            onPressed: () => chooseCenter(),
+            icon: const Icon(Icons.my_location, size: 16),
+            label: const Text('Vị trí trên bản đồ'),
+          ),
+          if (browseCenter == null && isListingMarketArea(area))
+            TextButton(
+              onPressed: () {
+                setState(() => wholeProvince = !wholeProvince);
+                refresh();
+              },
+              child: Text(wholeProvince ? 'Chỉ phường / xã' : 'Cả tỉnh / thành phố'),
+            ),
+        ],
+      ),
       KeyedSubtree(key: marketToolbarAnchor, child: marketToolbar()),
       const SizedBox(height: 12),
       if (shown.isEmpty)
@@ -2681,7 +2682,7 @@ class _Compose extends State<Compose> {
           'Tình trạng: $condition',
           description.text.trim(),
         ].join('\n\n'),
-        'price': transactionMode == 'Quyên góp' ? 0 : int.parse(price.text),
+        'price': transactionMode == 'Quyên góp' ? 0 : parseMarketPrice(price.text)!,
         'category': category,
         'area': listingArea,
         ...publicPin(pickupPoint),
@@ -2867,7 +2868,7 @@ class _Compose extends State<Compose> {
                 TextFormField(
                   controller: price,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  inputFormatters: const [MarketPriceFormatter()],
                   decoration:  InputDecoration(
                     hintText: tr('Nhập giá mong muốn'),
                     suffixText: tr('đ'),
@@ -2878,7 +2879,7 @@ class _Compose extends State<Compose> {
                     }
                   },
                   validator: (v) {
-                    final n = int.tryParse(v ?? '');
+                    final n = parseMarketPrice(v ?? '');
                     return n == null || n <= 0 || n > 100000000000
                         ? tr('Nhập giá hợp lệ hoặc chọn Quyên góp')
                         : null;
@@ -3211,7 +3212,7 @@ class _Detail extends State<Detail> {
   }
 
   Future<void> share() async {
-    final url = '${Uri.base.resolve('/test/')}#/listing/${widget.item['id']}';
+    final url = '${Uri.base.resolve(Uri.base.path.startsWith('/test/') ? '/test/' : '/')}#/listing/${widget.item['id']}';
     await Clipboard.setData(ClipboardData(text: url));
     if (mounted) notice(context, 'Đã sao chép liên kết tin đăng.');
   }
