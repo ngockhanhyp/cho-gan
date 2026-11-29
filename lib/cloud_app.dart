@@ -1539,19 +1539,7 @@ class _Home extends State<Home> {
       children: [
         const SectionTitle('Trò chuyện', sub: 'Tin nhắn với người mua và người bán'),
         if (uid != null && inboxNotificationsAvailable)
-          Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-            icon: const Icon(Icons.notifications_outlined),
-            label: const Text('Bật thông báo trình duyệt'),
-            onPressed: () async {
-              final result = await requestInboxNotifications();
-              if (!mounted) return;
-              notice(context, switch (result) {
-                'granted' => 'Đã bật thông báo khi Passy đang mở.',
-                'denied' => 'Thông báo đang bị chặn trong cài đặt trang của trình duyệt.',
-                _ => 'Không bật được thông báo trên trình duyệt này.',
-              });
-            },
-          )),
+          const InboxNotificationButton(),
         if (uid == null)
           EmptyState(
             icon: Icons.chat_bubble_outline_rounded,

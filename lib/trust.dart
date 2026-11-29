@@ -246,6 +246,10 @@ class _MeetingPage extends State<MeetingPage> {
                         icon: const Icon(Icons.event_available),
                         label: const PassyText('Chọn điểm và giờ hẹn'),
                       ),
+                    if (inboxNotificationsAvailable && isSeller && meetings.any((meeting) =>
+                        meeting['status'] == 'proposed' && meeting['proposer_id'] == sellerId &&
+                        DateTime.parse(meeting['meet_at']).isAfter(DateTime.now())))
+                      const InboxNotificationButton(),
                     ...meetings.map((m) {
                       final at = DateTime.parse(m['meet_at']).toLocal();
                       final expired = m['status'] == 'proposed' && !at.isAfter(DateTime.now());

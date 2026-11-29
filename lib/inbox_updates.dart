@@ -133,3 +133,35 @@ class InboxUpdates {
     }
   }
 }
+
+class InboxNotificationButton extends StatefulWidget {
+  const InboxNotificationButton({super.key});
+
+  @override
+  State<InboxNotificationButton> createState() => _InboxNotificationButton();
+}
+
+class _InboxNotificationButton extends State<InboxNotificationButton> {
+  bool requesting = false;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton.icon(
+      icon: const Icon(Icons.notifications_outlined),
+      label: const Text('Bật thông báo tin nhắn và lịch hẹn'),
+      onPressed: requesting ? null : () async {
+        setState(() => requesting = true);
+        final result = await requestInboxNotifications();
+        if (!mounted) return;
+        setState(() => requesting = false);
+        notice(context, switch (result) {
+          'granted' => 'Đã bật thông báo khi Passy đang mở.',
+          'denied' => 'Thông báo đang bị chặn trong cài đặt trang của trình duyệt.',
+          'default' => 'Bạn có thể bật thông báo sau trong mục Trò chuyện.',
+          _ => 'Không bật được thông báo trên trình duyệt này.',
+        });
+      },
+    ),
+  );
+}
