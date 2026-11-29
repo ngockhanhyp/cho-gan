@@ -4,7 +4,10 @@ import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
 const _googleMapsKey = String.fromEnvironment('PASSY_GOOGLE_MAPS_KEY');
+const _goongTilesKey = String.fromEnvironment('PASSY_GOONG_TILES_KEY');
+const goongMapEnabled = _goongTilesKey != '';
 const googleEmbedEnabled = _googleMapsKey != '';
+const interactiveMapEnabled = goongMapEnabled || googleEmbedEnabled;
 
 Widget googleMarketEmbed(String query) {
   final url = Uri.https('www.google.com', '/maps/embed/v1/place', {
@@ -52,6 +55,16 @@ external JSPromise<JSFunction> _pointMap(
   JSFunction onPoint,
 );
 
+@JS('passyGoongPointMap')
+external JSPromise<JSFunction> _goongPointMap(
+  web.HTMLElement node,
+  JSString key,
+  JSNumber lat,
+  JSNumber lng,
+  JSBoolean hasPoint,
+  JSFunction onPoint,
+);
+
 class _GooglePickerState extends State<InteractiveGooglePicker> {
   JSFunction? update;
   bool failed = false;
@@ -60,14 +73,28 @@ class _GooglePickerState extends State<InteractiveGooglePicker> {
       final callback = ((JSNumber lat, JSNumber lng) {
         if (mounted) widget.onPoint(lat.toDartDouble, lng.toDartDouble);
       }).toJS;
-      final handler = await _pointMap(
-        node as web.HTMLElement,
-        _googleMapsKey.toJS,
-        widget.lat.toJS,
-        widget.lng.toJS,
-        widget.hasPoint.toJS,
-        callback,
-      ).toDart;
+      final element = node as web.HTMLElement;
+      final lat = widget.lat.toJS, lng = widget.lng.toJS;
+      final hasPoint = widget.hasPoint.toJS;
+      final handler =
+          await (goongMapEnabled
+                  ? _goongPointMap(
+                      element,
+                      _goongTilesKey.toJS,
+                      lat,
+                      lng,
+                      hasPoint,
+                      callback,
+                    )
+                  : _pointMap(
+                      element,
+                      _googleMapsKey.toJS,
+                      lat,
+                      lng,
+                      hasPoint,
+                      callback,
+                    ))
+              .toDart;
       if (!mounted) {
         handler.callAsFunction(null);
         return;
@@ -99,7 +126,7 @@ class _GooglePickerState extends State<InteractiveGooglePicker> {
   Widget build(BuildContext context) => failed
       ? const Center(
           child: Text(
-            'Chưa tải được Google Maps. Kiểm tra kết nối hoặc dùng vị trí hiện tại.',
+            'Chưa tải được bản đồ. Kiểm tra kết nối hoặc dùng vị trí hiện tại.',
           ),
         )
       : HtmlElementView.fromTagName(tagName: 'div', onElementCreated: mount);
@@ -122,6 +149,18 @@ Future<String?> googleAreaComponents(double lat, double lng) async {
 
 @JS('passyListingsMap')
 external JSPromise<JSFunction> _groups(
+  web.HTMLElement node,
+  JSString key,
+  JSNumber lat,
+  JSNumber lng,
+  JSNumber zoom,
+  JSString points,
+  JSFunction onGroup,
+  JSFunction onMove,
+);
+
+@JS('passyGoongListingsMap')
+external JSPromise<JSFunction> _goongGroups(
   web.HTMLElement node,
   JSString key,
   JSNumber lat,
@@ -161,16 +200,32 @@ class _GoogleGroups extends State<GoogleListingsMap> {
       final move = ((JSNumber lat, JSNumber lng) {
         if (mounted) widget.onMove(lat.toDartDouble, lng.toDartDouble);
       }).toJS;
-      final result = await _groups(
-        node as web.HTMLElement,
-        _googleMapsKey.toJS,
-        widget.lat.toJS,
-        widget.lng.toJS,
-        widget.zoom.toJS,
-        widget.points.toJS,
-        cb,
-        move,
-      ).toDart;
+      final element = node as web.HTMLElement;
+      final lat = widget.lat.toJS, lng = widget.lng.toJS;
+      final zoom = widget.zoom.toJS, points = widget.points.toJS;
+      final result =
+          await (goongMapEnabled
+                  ? _goongGroups(
+                      element,
+                      _goongTilesKey.toJS,
+                      lat,
+                      lng,
+                      zoom,
+                      points,
+                      cb,
+                      move,
+                    )
+                  : _groups(
+                      element,
+                      _googleMapsKey.toJS,
+                      lat,
+                      lng,
+                      zoom,
+                      points,
+                      cb,
+                      move,
+                    ))
+              .toDart;
       if (mounted) {
         cleanup = result;
       } else {
@@ -190,7 +245,7 @@ class _GoogleGroups extends State<GoogleListingsMap> {
   @override
   Widget build(BuildContext context) => failed
       ? const Center(
-          child: Text('Chưa tải được Google Maps. Danh sách món ở bên dưới.'),
+          child: Text('Chưa tải được bản đồ. Danh sách món ở bên dưới.'),
         )
       : HtmlElementView.fromTagName(tagName: 'div', onElementCreated: mount);
 }
