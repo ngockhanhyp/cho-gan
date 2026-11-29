@@ -87,7 +87,7 @@ extension MarketHome on _Home {
     if (mounted) setState(() => browseCenter = rounded);
   }
 
-  Widget nearbyMap(List<Map<String, dynamic>> visibleListings) {
+  Widget nearbyMap(List<Map<String, dynamic>> visibleListings, {required bool wide}) {
     final publicListings = visibleListings.where(
       (row) => row['status'] == 'available',
     );
@@ -114,18 +114,20 @@ extension MarketHome on _Home {
         : radius == 10
         ? 11.5
         : 10.0;
+    final previewGroups = _ListingPinGroups.fromEntries(groups.entries.take(6));
     final points = _mapListingPoints(groups);
+    final previewPoints = _mapListingPoints(previewGroups);
     final listingCount = groups.values.fold<int>(0, (sum, items) => sum + items.length);
     void openGroup(int index) =>
         _openMapListings(context, groups.values.elementAt(index), openListing);
 
     Widget mapView(bool preview) => interactiveMapEnabled
         ? GoogleListingsMap(
-            key: ValueKey((center, zoom, points)),
+            key: ValueKey((center, zoom, preview ? previewPoints : points)),
             lat: center.latitude,
             lng: center.longitude,
             zoom: zoom,
-            points: preview ? '[]' : points,
+            points: preview ? previewPoints : points,
             onGroup: openGroup,
             onMove: (_, _) {},
             preview: preview,
@@ -143,17 +145,27 @@ extension MarketHome on _Home {
               marketTiles(),
               MarkerLayer(
                 markers: [
-                  if (!preview)
-                    for (final (index, entry) in groups.entries.indexed)
+                    for (final (index, entry) in (preview ? previewGroups : groups).entries.indexed)
                     Marker(
                       point: entry.key,
                       width: 44,
                       height: 44,
                       child: GestureDetector(
-                        onTap: () => openGroup(index),
-                        child: ListingImage(
-                          path: entry.value.first['image_path'] ?? '',
-                          size: 40,
+                        onTap: preview ? null : () => openGroup(index),
+                        child: DecoratedBox(
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
+                            child: ClipOval(
+                              child: ListingImage(
+                                path: entry.value.first['image_path'] ?? '',
+                                size: 40,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -167,6 +179,12 @@ extension MarketHome on _Home {
 
     return Card(
       margin: EdgeInsets.zero,
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0xFFE8E8E8)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => Navigator.push<void>(
@@ -181,21 +199,33 @@ extension MarketHome on _Home {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: 140,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  IgnorePointer(child: mapView(true)),
-                  const Center(
-                    child: Icon(Icons.location_pin, color: brand, size: 36),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(7, 7, 7, 0),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: SizedBox(
+                  height: wide ? 178 : 165,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      IgnorePointer(child: mapView(true)),
+                      if (previewGroups.isEmpty)
+                        const IgnorePointer(
+                          child: Center(
+                            child: Icon(Icons.location_pin, color: brand, size: 32),
+                          ),
+                        ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.map_outlined, color: brand),
-              title: const PassyText('Bản đồ quanh bạn'),
+              dense: true,
+              title: const PassyText(
+                'Bản đồ quanh bạn',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+              ),
               subtitle: PassyText('$listingCount tin có ghim · $area'),
               trailing: const Icon(Icons.chevron_right),
             ),

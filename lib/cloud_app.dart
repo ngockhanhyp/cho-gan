@@ -927,9 +927,9 @@ class _Home extends State<Home> {
                         onAction: exploreChapter,
                         onPost: () => compose(),
                       ),
-                      SizedBox(height: wide ? 36 : 24),
+                      SizedBox(height: wide ? 28 : 20),
                       services(wide),
-                      SizedBox(height: wide ? 44 : 28),
+                      SizedBox(height: wide ? 28 : 20),
                     ],
                     if (search.isEmpty && transactionFilter == 'Quyên góp') ...[
                       PassyChapterPanel(key: donationAnchor, chapter: passyChapters[2], compact: true,
@@ -946,13 +946,13 @@ class _Home extends State<Home> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(child: marketResults(shown, wide)),
-                          const SizedBox(width: 32),
+                          const SizedBox(width: 20),
                           SizedBox(
                             width: 300,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                nearbyMap(shown),
+                                nearbyMap(shown, wide: true),
                                 const SizedBox(height: 12),
                                 nearbyControls(),
                                 const SizedBox(height: 16),
@@ -963,7 +963,7 @@ class _Home extends State<Home> {
                         ],
                       )
                     else ...[
-                      nearbyMap(shown),
+                      nearbyMap(shown, wide: false),
                       const SizedBox(height: 12),
                       nearbyControls(),
                       const SizedBox(height: 20),
@@ -1068,7 +1068,7 @@ class _Home extends State<Home> {
           crossAxisCount: wide ? 4 : 2,
           mainAxisSpacing: wide ? 12 : 8,
           crossAxisSpacing: wide ? 12 : 8,
-          mainAxisExtent: wide ? 142 : 113,
+          mainAxisExtent: wide ? 82 : 72,
           children: items.map((e) {
             final (icon, label, subtitle, chapter) = e;
             return Material(
@@ -1077,38 +1077,40 @@ class _Home extends State<Home> {
               child: InkWell(
                 borderRadius: BorderRadius.circular(18),
                 onTap: () => exploreChapter(chapter),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: wide ? 64 : 58,
-                      height: wide ? 64 : 58,
-                      padding: EdgeInsets.all(wide ? 6 : 8),
-                      decoration: BoxDecoration(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: emoji(icon, wide ? 58 : 47),
-                    ),
-                    SizedBox(height: wide ? 10 : 6),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: PassyText(
-                        label,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        style: TextStyle(
-                          fontSize: wide ? 14 : 12,
-                          fontWeight: FontWeight.w700,
-                          height: 1.25,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: wide ? 14 : 8),
+                  child: Row(
+                    children: [
+                      emoji(icon, wide ? 42 : 32),
+                      SizedBox(width: wide ? 10 : 6),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            PassyText(
+                              label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: wide ? 14 : 12,
+                                fontWeight: FontWeight.w700,
+                                height: 1.25,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            PassyText(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: muted, fontSize: wide ? 12 : 10),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                    if (wide) ...[
-                      const SizedBox(height: 3),
-                      PassyText(subtitle, style: const TextStyle(color: muted, fontSize: 12)),
+                      if (wide) const Icon(Icons.chevron_right, size: 16),
                     ],
-                  ],
+                  ),
                 ),
               ),
             );
@@ -1226,12 +1228,13 @@ class _Home extends State<Home> {
             ],
           ),
         )
-      else if (!wide)
-        ...shown.map(marketRow)
       else
         LayoutBuilder(
           builder: (_, box) {
-            final cols = (box.maxWidth / 210).floor().clamp(2, 4);
+            if (!wide && box.maxWidth < 310) {
+              return Column(children: shown.map(marketRow).toList());
+            }
+            final cols = wide ? (box.maxWidth / 210).floor().clamp(2, 4) : 2;
             return GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
