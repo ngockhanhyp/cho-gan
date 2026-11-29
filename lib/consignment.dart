@@ -7,32 +7,34 @@ class ConsignmentPage extends StatefulWidget {
 }
 
 class _ConsignmentPageState extends State<ConsignmentPage> {
-  final title = TextEditingController();
-  final description = TextEditingController();
-  final price = TextEditingController();
-  final contact = TextEditingController();
+  static final intake = Uri.https('passy-kygui.netlify.app', '/').replace(fragment: 'dang-ky');
   static const statuses = {
     'pending': 'Chờ tiếp nhận', 'reviewing': 'Đang xem xét',
     'accepted': 'Đã thống nhất', 'received': 'Đã nhận đồ',
     'listed': 'Đang bán', 'sold': 'Đã bán', 'paid': 'Đã thanh toán',
     'rejected': 'Không nhận', 'returned': 'Đã trả lại',
   };
-  String warehouse = 'Tòa Vinacomin, Hà Nội';
   bool staff = false;
   List<Map<String, dynamic>> requests = [];
-  bool busy = false;
+  bool loading = false;
+  String? loadError;
 
   @override
   void initState() { super.initState(); _loadStaff(); }
 
   Future<void> _loadStaff() async {
     if (db.auth.currentUser == null) return;
+    setState(() { loading = true; loadError = null; });
     try {
       final allowed = await db.rpc('is_moderator') as bool;
       if (!mounted) return;
       final rows = await db.from('consignment_requests').select().order('created_at', ascending: false).limit(100);
       if (mounted) setState(() { staff = allowed; requests = rows; });
-    } catch (_) { /* Seller flow remains available if staff access is not configured. */ }
+    } catch (e) {
+      if (mounted) setState(() => loadError = friendly(e));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   Future<void> _editRequest(Map<String, dynamic> row) async {
@@ -63,39 +65,9 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
     sale.dispose(); commission.dispose(); note.dispose();
   }
 
-  @override
-  void dispose() {
-    title.dispose(); description.dispose(); price.dispose(); contact.dispose(); super.dispose();
-  }
-
-  Future<void> submit() async {
-    if (db.auth.currentUser == null) {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const Login()));
-      if (db.auth.currentUser == null || !mounted) return;
-    }
-    if (title.text.trim().length < 3 || description.text.trim().length < 10) {
-      notice(context, 'Nhập tên món đồ và mô tả ít nhất 10 ký tự.'); return;
-    }
-    if (contact.text.trim().length < 5) {
-      notice(context, 'Nhập số điện thoại hoặc email để Passy liên hệ.');
-      return;
-    }
-    final suggestedPrice = int.tryParse(price.text.replaceAll(RegExp(r'[^0-9]'), ''));
-    setState(() => busy = true);
-    try {
-      await db.from('consignment_requests').insert({
-        'owner_id': db.auth.currentUser!.id,
-        'title': title.text.trim(), 'description': description.text.trim(),
-        'asking_price': suggestedPrice, 'warehouse': warehouse,
-        'contact': contact.text.trim(),
-      });
-      if (mounted) {
-        notice(context, 'Đã gửi yêu cầu. Passy sẽ trao đổi giá và hoa hồng trước khi nhận đồ.');
-        title.clear(); description.clear(); price.clear(); contact.clear();
-        await _loadStaff();
-      }
-    } catch (e) { if (mounted) notice(context, friendly(e)); }
-    finally { if (mounted) setState(() => busy = false); }
+  Future<void> openIntake() async {
+    final opened = await launchUrl(intake, mode: LaunchMode.externalApplication);
+    if (!opened && mounted) notice(context, 'Chưa mở được biểu mẫu ký gửi. Vui lòng thử lại.');
   }
 
   @override
@@ -104,31 +76,25 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
     body: PageBody(maxWidth: 720, children: [
       PassyChapterPanel(chapter: passyChapters[1], compact: true),
       const SizedBox(height: 16),
-      const Wrap(spacing: 8, runSpacing: 8, children: [
-        Chip(label: PassyText('Gửi thông tin món đồ')),
-        Chip(label: PassyText('Thống nhất giá và hoa hồng')),
-        Chip(label: PassyText('Hẹn bàn giao tại điểm nhận')),
-      ]),
-      const SizedBox(height: 20),
-      TextField(controller: title, maxLength: 160, decoration:  InputDecoration(labelText: tr('Tên món đồ'), hintText: tr('Ví dụ: Ghế ăn gỗ còn tốt'))),
+      const SectionTitle('Đăng ký ký gửi'),
+      const PassyText('Từ 5 sản phẩm mỗi đợt. Passy cũng hỗ trợ shop và xưởng thanh lý, xả kho. Chuẩn bị ảnh rõ tình trạng sản phẩm, số điện thoại và giá mong muốn.'),
       const SizedBox(height: 12),
-      TextField(controller: description, maxLength: 3000, minLines: 3, maxLines: 5, decoration:  InputDecoration(labelText: tr('Mô tả tình trạng'), hintText: tr('Tuổi sử dụng, lỗi, phụ kiện đi kèm…'))),
-      const SizedBox(height: 12),
-      TextField(controller: price, keyboardType: TextInputType.number, decoration:  InputDecoration(labelText: tr('Giá mong muốn (không bắt buộc)'), suffixText: tr('đ'))),
-      const SizedBox(height: 12),
-      DropdownButtonFormField<String>(value: warehouse, decoration:  InputDecoration(labelText: tr('Điểm tiếp nhận dự kiến')), items: const [DropdownMenuItem(value: 'Tòa Vinacomin, Hà Nội', child: PassyText('Tòa Vinacomin, Hà Nội')), DropdownMenuItem(value: '530 Nguyễn Trãi, Bắc Ninh', child: PassyText('530 Nguyễn Trãi, Bắc Ninh'))], onChanged: (v) { if (v != null) setState(() => warehouse = v); }),
-      const SizedBox(height: 12),
-      TextField(controller: contact, maxLength: 160, decoration:  InputDecoration(
-        labelText: tr('Số điện thoại hoặc email liên hệ'),
-        helperText: tr('Chỉ bạn và quản trị Passy xem được.'),
-      )),
-      const SizedBox(height: 12),
-      const PassyText('Chưa phát sinh bàn giao khi gửi biểu mẫu. Phí hoa hồng, giá bán và cách nhận lại đồ sẽ được xác nhận trước khi Passy nhận món đồ.', style: TextStyle(color: muted, height: 1.5)),
-      const SizedBox(height: 20),
-      FilledButton.icon(onPressed: busy ? null : submit, icon: const Icon(Icons.send_outlined), label: PassyText(busy ? 'Đang gửi…' : 'Gửi yêu cầu ký gửi')),
+      FilledButton.icon(onPressed: openIntake, icon: const Icon(Icons.open_in_new),
+        label: const Text('Mở biểu mẫu ký gửi')),
+      const SizedBox(height: 8),
+      const PassyText('Bạn có thể gửi đơn miễn phí, không cần tài khoản. Passy gọi xác nhận sản phẩm, giá, kho nhận và phương án hoàn trả trước khi bạn gửi hàng.'),
+      const SizedBox(height: 24),
+      const SectionTitle('Phí trên từng sản phẩm bán được'),
+      const ListTile(title: Text('Dưới 60.000 đ'), trailing: Text('18.000 đ')),
+      const ListTile(title: Text('60.000–130.000 đ'), trailing: Text('28.000 đ')),
+      const ListTile(title: Text('Trên 130.000 đ'), trailing: Text('25% giá bán')),
+      const PassyText('Hàng chưa bán được không phát sinh phí ký gửi. Passy đối soát và thanh toán trong khoảng 20–50 ngày.'),
+      if (loading) const LinearProgressIndicator(),
+      if (loadError != null)
+        TextButton(onPressed: _loadStaff, child: const Text('Thử tải lại các yêu cầu trên Passy')),
       if (staff || requests.isNotEmpty) ...[
         const SizedBox(height: 30),
-        SectionTitle(staff ? 'Yêu cầu ký gửi cần xử lý' : 'Yêu cầu của tôi'),
+        SectionTitle(staff ? 'Yêu cầu ký gửi cần xử lý' : 'Yêu cầu đã gửi trong tài khoản'),
         if (requests.isEmpty) const PassyText('Chưa có yêu cầu.'),
         ...requests.map((r) => Card(child: ListTile(
           title: Text('${r['title']} · ${tr(statuses[r['status']] ?? '${r['status']}')}'),
