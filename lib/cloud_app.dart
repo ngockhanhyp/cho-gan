@@ -19,7 +19,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'supabase_config.dart';
 import 'location_picker.dart';
 import 'inbox_notifications_stub.dart' if (dart.library.js_interop) 'inbox_notifications_web.dart';
 import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
@@ -410,13 +409,13 @@ class ChoGan extends StatelessWidget {
     theme: appTheme(),
     builder: (context, child) => ColoredBox(
       color: Colors.white,
-      child: passyIsTest
+      child: Uri.base.pathSegments.firstOrNull == 'test'
           ? Column(children: [
-              Material(
-                color: const Color(0xFFFFE0B2),
+              const Material(
+                color: Color(0xFFFFE0B2),
                 child: SafeArea(bottom: false, child: SizedBox(width: double.infinity,
-                  child: Padding(padding: const EdgeInsets.all(6),
-                    child: Text('PASSY THỬ NGHIỆM', textAlign: TextAlign.center)))),
+                  child: Padding(padding: EdgeInsets.all(6),
+                    child: Text('PASSY THỬ NGHIỆM · Dữ liệu thật', textAlign: TextAlign.center)))),
               ),
               Expanded(child: child!),
             ])
@@ -3206,7 +3205,7 @@ class _Detail extends State<Detail> {
   }
 
   Future<void> share() async {
-    final url = '${Uri.base.resolve(passyIsTest ? '/test/' : '/')}#/listing/${widget.item['id']}';
+    final url = '${Uri.base.resolve('/test/')}#/listing/${widget.item['id']}';
     await Clipboard.setData(ClipboardData(text: url));
     if (mounted) notice(context, 'Đã sao chép liên kết tin đăng.');
   }

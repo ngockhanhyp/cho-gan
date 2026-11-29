@@ -115,6 +115,7 @@ extension MarketHome on _Home {
         ? 11.5
         : 10.0;
     final points = _mapListingPoints(groups);
+    final listingCount = groups.values.fold<int>(0, (sum, items) => sum + items.length);
     void openGroup(int index) =>
         _openMapListings(context, groups.values.elementAt(index), openListing);
 
@@ -124,7 +125,7 @@ extension MarketHome on _Home {
             lat: center.latitude,
             lng: center.longitude,
             zoom: zoom,
-            points: points,
+            points: preview ? '[]' : points,
             onGroup: openGroup,
             onMove: (_, _) {},
             preview: preview,
@@ -142,7 +143,8 @@ extension MarketHome on _Home {
               marketTiles(),
               MarkerLayer(
                 markers: [
-                  for (final (index, entry) in groups.entries.indexed)
+                  if (!preview)
+                    for (final (index, entry) in groups.entries.indexed)
                     Marker(
                       point: entry.key,
                       width: 44,
@@ -166,31 +168,36 @@ extension MarketHome on _Home {
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        height: 140,
-        child: Stack(
-          fit: StackFit.expand,
+      child: InkWell(
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: const PassyText('Bản đồ quanh bạn')),
+              body: mapView(false),
+            ),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            mapView(true),
-            Positioned(
-              top: 10,
-              right: 10,
-              child: ActionChip(
-                avatar: const Icon(Icons.map_outlined, size: 18),
-                label: const PassyText('Bản đồ quanh bạn'),
-                onPressed: () => Navigator.push<void>(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => Scaffold(
-                      appBar: AppBar(
-                        title: const PassyText('Bản đồ quanh bạn'),
-                      ),
-                      body: mapView(false),
-                    ),
+            SizedBox(
+              height: 140,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  IgnorePointer(child: mapView(true)),
+                  const Center(
+                    child: Icon(Icons.location_pin, color: brand, size: 36),
                   ),
-                ),
-                backgroundColor: Colors.white,
+                ],
               ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.map_outlined, color: brand),
+              title: const PassyText('Bản đồ quanh bạn'),
+              subtitle: PassyText('$listingCount tin có ghim · $area'),
+              trailing: const Icon(Icons.chevron_right),
             ),
           ],
         ),

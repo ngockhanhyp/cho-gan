@@ -8,12 +8,6 @@ import 'supabase_config.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (!passyBackendIsConfigured(Uri.base)) {
-    runApp(const MaterialApp(home: Scaffold(body: Center(
-      child: Text('Môi trường thử nghiệm Passy chưa được cấu hình.'),
-    ))));
-    return;
-  }
   await PassyLocale.initialize();
   final callbackMessage = socialCallbackMessage(Uri.base);
   await Supabase.initialize(
