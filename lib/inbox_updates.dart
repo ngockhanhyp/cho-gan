@@ -9,6 +9,19 @@ class InboxUpdates {
   SharedPreferences? prefs;
   Map<String, Map<String, dynamic>> latest = {};
   final read = <String, String>{};
+  Map<String, String> meetingEvents = {};
+  final readMeetings = <String, String>{};
+
+  bool hasUnreadMeeting(dynamic id) => account == db.auth.currentUser?.id &&
+      meetingEvents[id] != null && readMeetings[id] != meetingEvents[id];
+
+  void markMeetingRead(String thread) {
+    final event = meetingEvents[thread];
+    if (event == null || account != db.auth.currentUser?.id) return;
+    readMeetings[thread] = event;
+    prefs?.setString('passy.meetings.$account.$thread', event);
+    if (home.mounted) home.setState(() {});
+  }
 
   void start() {
     load();
@@ -21,20 +34,26 @@ class InboxUpdates {
       '${latest[thread['id']]?['created_at'] ?? thread['created_at'] ?? ''}';
 
   String? preview(Map<String, dynamic> thread) {
+    final meeting = meetingEvents[thread['id']];
+    if (meeting != null && hasUnreadMeeting(thread['id'])) {
+      return meeting.endsWith(':accepted') ? 'Người mua đã đồng ý lịch hẹn' : 'Người bán đã gửi lịch hẹn';
+    }
     final message = latest[thread['id']];
     if (message == null) return null;
     final prefix = message['sender_id'] == account ? tr('Bạn: ') : '';
     return "$prefix${message['body']}";
   }
 
-  bool isUnread(dynamic id) {
+  bool isUnread(dynamic id) => hasUnreadMeeting(id) || isUnreadMessage(id);
+
+  bool isUnreadMessage(dynamic id) {
     final message = latest[id];
     return account == db.auth.currentUser?.id &&
         message != null && message['sender_id'] != account &&
         read[id] != message['id'];
   }
 
-  int get unreadCount => latest.keys.where(isUnread).length;
+  int get unreadCount => {...latest.keys, ...meetingEvents.keys}.where(isUnread).length;
 
   void markRead(String thread) {
     final id = latest[thread]?['id'] as String?;
@@ -49,7 +68,7 @@ class InboxUpdates {
     final uid = db.auth.currentUser?.id;
     if (uid == null) {
       if (account != null) {
-        home.setState(() { account = null; latest = {}; read.clear(); });
+        home.setState(() { account = null; latest = {}; meetingEvents = {}; read.clear(); readMeetings.clear(); });
       }
       return;
     }
@@ -57,15 +76,33 @@ class InboxUpdates {
     try {
       prefs ??= await SharedPreferences.getInstance();
       final rows = await db.from('conversations')
-          .select('id,buyer_id,seller_id,created_at,listings(title,price,image_path),messages(id,sender_id,body,created_at)')
+          .select('id,buyer_id,seller_id,created_at,listings(title,price,image_path),messages(id,sender_id,body,created_at),appointments(id,proposer_id,status,meet_at,created_at)')
           .order('created_at', ascending: false, referencedTable: 'messages')
-          .limit(1, referencedTable: 'messages');
+          .limit(1, referencedTable: 'messages')
+          .order('created_at', ascending: false, referencedTable: 'appointments')
+          .limit(1, referencedTable: 'appointments');
       if (!home.mounted || db.auth.currentUser?.id != uid) return;
       final previous = account == uid ? latest : null;
-      if (account != uid) read.clear();
+      final previousMeetings = account == uid ? meetingEvents : null;
+      final nextMeetings = <String, String>{};
+      if (account != uid) { read.clear(); readMeetings.clear(); }
       final next = <String, Map<String, dynamic>>{};
       for (final row in rows) {
         final id = row['id'] as String;
+        final appointments = row['appointments'] as List;
+        if (appointments.isNotEmpty) {
+          final meeting = appointments.first;
+          final status = meeting['status'];
+          if ((status == 'proposed' && row['buyer_id'] == uid &&
+                meeting['proposer_id'] == row['seller_id'] &&
+                DateTime.parse(meeting['meet_at']).isAfter(DateTime.now())) ||
+              (status == 'accepted' && row['seller_id'] == uid &&
+                meeting['proposer_id'] == uid)) {
+            nextMeetings[id] = '${meeting['id']}:$status';
+          }
+        }
+        final savedMeeting = prefs?.getString('passy.meetings.$uid.$id');
+        if (savedMeeting != null) readMeetings.putIfAbsent(id, () => savedMeeting);
         final messages = row['messages'] as List;
         if (messages.isNotEmpty) next[id] = Map<String, dynamic>.from(messages.first as Map);
         final saved = prefs?.getString('passy.inbox.$uid.$id');
@@ -74,15 +111,20 @@ class InboxUpdates {
       home.setState(() {
         account = uid;
         latest = next;
+        meetingEvents = nextMeetings;
         home.threads = rows.map((row) => {
           ...row,
           'listings': row['listings'] ?? {'title': 'Tin không còn hiển thị', 'image_path': '', 'price': 0},
         }).toList();
       });
-      if (previous != null && (ModalRoute.of(home.context)?.isCurrent ?? false) &&
-          next.entries.any((entry) => isUnread(entry.key) &&
-              previous[entry.key]?['id'] != entry.value['id'])) {
-        notice(home.context, 'Bạn có tin nhắn mới trong Trò chuyện.');
+      final meetingChanged = previousMeetings != null && nextMeetings.entries.any((entry) =>
+          hasUnreadMeeting(entry.key) && previousMeetings[entry.key] != entry.value);
+      final messageChanged = previous != null && next.entries.any((entry) =>
+          isUnreadMessage(entry.key) && previous[entry.key]?['id'] != entry.value['id']);
+      if (meetingChanged || messageChanged) {
+        final message = meetingChanged ? 'Có cập nhật lịch hẹn trong Trò chuyện.' : 'Bạn có tin nhắn mới trong Trò chuyện.';
+        if (ModalRoute.of(home.context)?.isCurrent ?? false) notice(home.context, message);
+        await showInboxNotification(message);
       }
     } catch (_) {
       // Keep the last known inbox during a network interruption.

@@ -2,7 +2,8 @@ part of 'cloud_app.dart';
 
 class MeetingPage extends StatefulWidget {
   final Map<String, dynamic> thread;
-  const MeetingPage({super.key, required this.thread});
+  final VoidCallback? onRead;
+  const MeetingPage({super.key, required this.thread, this.onRead});
   @override
   State<MeetingPage> createState() => _MeetingPage();
 }
@@ -46,6 +47,7 @@ class _MeetingPage extends State<MeetingPage> {
           loading = false;
           error = null;
         });
+        if (ModalRoute.of(context)?.isCurrent ?? false) widget.onRead?.call();
       }
     } catch (e) {
       if (mounted && version == loadVersion) {

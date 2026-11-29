@@ -20,6 +20,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'location_picker.dart';
+import 'inbox_notifications_stub.dart' if (dart.library.js_interop) 'inbox_notifications_web.dart';
 import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
 import 'social_auth.dart';
 import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.dart';
@@ -1537,6 +1538,20 @@ class _Home extends State<Home> {
       maxWidth: 820,
       children: [
         const SectionTitle('Trò chuyện', sub: 'Tin nhắn với người mua và người bán'),
+        if (uid != null && inboxNotificationsAvailable)
+          Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+            icon: const Icon(Icons.notifications_outlined),
+            label: const Text('Bật thông báo trình duyệt'),
+            onPressed: () async {
+              final result = await requestInboxNotifications();
+              if (!mounted) return;
+              notice(context, switch (result) {
+                'granted' => 'Đã bật thông báo khi Passy đang mở.',
+                'denied' => 'Thông báo đang bị chặn trong cài đặt trang của trình duyệt.',
+                _ => 'Không bật được thông báo trên trình duyệt này.',
+              });
+            },
+          )),
         if (uid == null)
           EmptyState(
             icon: Icons.chat_bubble_outline_rounded,
@@ -1569,7 +1584,8 @@ class _Home extends State<Home> {
                       inboxUpdates.markRead(t['id'] as String);
                       await Navigator.push(
                         context,
-                        MaterialPageRoute(builder: (_) => Chat(thread: t, onRead: () => inboxUpdates.markRead(t['id'] as String))),
+                        MaterialPageRoute(builder: (_) => Chat(thread: t, onRead: () => inboxUpdates.markRead(t['id'] as String),
+                          onMeetingRead: () => inboxUpdates.markMeetingRead(t['id'] as String))),
                       );
                       refresh();
                     },
@@ -3463,9 +3479,9 @@ class _Detail extends State<Detail> {
 
 class Chat extends StatefulWidget {
   final Map<String, dynamic> thread;
-  final VoidCallback? onRead;
+  final VoidCallback? onRead, onMeetingRead;
   final String draft;
-  const Chat({super.key, required this.thread, this.onRead, this.draft = ''});
+  const Chat({super.key, required this.thread, this.onRead, this.onMeetingRead, this.draft = ''});
   @override
   State<Chat> createState() => _Chat();
 }
@@ -3587,7 +3603,7 @@ class _Chat extends State<Chat> {
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => MeetingPage(thread: widget.thread),
+                        builder: (_) => MeetingPage(thread: widget.thread, onRead: widget.onMeetingRead),
                       ),
                     ),
                     icon: const Icon(Icons.event_available_outlined, size: 18),
