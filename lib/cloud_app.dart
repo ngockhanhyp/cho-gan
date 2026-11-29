@@ -407,20 +407,7 @@ class ChoGan extends StatelessWidget {
     ],
     debugShowCheckedModeBanner: false,
     theme: appTheme(),
-    builder: (context, child) => ColoredBox(
-      color: Colors.white,
-      child: Uri.base.pathSegments.firstOrNull == 'test'
-          ? Column(children: [
-              const Material(
-                color: Color(0xFFFFE0B2),
-                child: SafeArea(bottom: false, child: SizedBox(width: double.infinity,
-                  child: Padding(padding: EdgeInsets.all(6),
-                    child: Text('PASSY THỬ NGHIỆM · Dữ liệu thật', textAlign: TextAlign.center)))),
-              ),
-              Expanded(child: child!),
-            ])
-          : child!,
-    ),
+    builder: (context, child) => ColoredBox(color: Colors.white, child: child!),
     onGenerateRoute: (settings) {
       final n = settings.name ?? '';
       if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const OwnerConsole());
