@@ -38,6 +38,7 @@ part 'listing_edit.dart';
 part 'market_map.dart';
 part 'consignment.dart';
 part 'market_home.dart';
+part 'account_places.dart';
 part 'inbox_updates.dart';
 part 'passy_story.dart';
 
@@ -584,7 +585,8 @@ class _Home extends State<Home> {
       context,
       MaterialPageRoute(builder: (_) => const Login()),
     );
-    return db.auth.currentUser != null;
+    if (mounted && db.auth.currentUser != null) await maybeIntroducePassy();
+    return mounted && db.auth.currentUser != null;
   }
 
   Future<void> favorite(Map<String, dynamic> x) async {
@@ -1004,14 +1006,10 @@ class _Home extends State<Home> {
     final user = db.auth.currentUser;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final google = (user?.appMetadata['providers'] as List?)?.contains('google') ??
-          user?.appMetadata['provider'] == 'google';
-      final key = google && user != null
-          ? 'passy.intro.v1.google.${user.id}'
-          : 'passy.intro.v1.welcome';
+      final key = user == null ? 'passy.intro.v1.welcome' : 'passy.intro.v2.${user.id}';
       if (!mounted || prefs.getBool(key) == true || db.auth.currentUser?.id != user?.id ||
           !(ModalRoute.of(context)?.isCurrent ?? false)) return;
-      if (google && user != null && user.userMetadata?['passy_profile_ready'] != true) {
+      if (user != null && user.userMetadata?['passy_profile_v2_ready'] != true) {
         final complete = await Navigator.push<bool>(context, MaterialPageRoute(
           builder: (_) => const AccountSettingsPage(onboarding: true),
         ));
@@ -1865,6 +1863,8 @@ class AccountSettingsPage extends StatefulWidget {
 
 class _AccountSettingsPageState extends State<AccountSettingsPage> {
   final name = TextEditingController();
+  final contactPhone = TextEditingController();
+  AccountPlace? homePlace, workPlace;
   final form = GlobalKey<FormState>();
   String area = '';
   bool loading = true, saving = false;
@@ -1880,6 +1880,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
   @override
   void dispose() {
     name.dispose();
+    contactPhone.dispose();
     super.dispose();
   }
 
@@ -1895,7 +1896,10 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       final proposed = user.userMetadata?['passy_signup_area'];
       final savedArea = widget.onboarding && proposed is String && isListingMarketArea(proposed)
           ? proposed : '${profile?['area'] ?? ''}';
-      area = isListingMarketArea(savedArea) ? savedArea : '';
+      homePlace = readAccountPlace(user, 'home');
+      workPlace = readAccountPlace(user, 'work');
+      contactPhone.text = '${user.userMetadata?['passy_contact_phone'] ?? ''}';
+      area = homePlace?.area ?? (isListingMarketArea(savedArea) ? savedArea : '');
       setState(() => loading = false);
     } catch (e) {
       if (mounted) setState(() { error = friendly(e); loading = false; });
@@ -1904,13 +1908,20 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
 
   Future<void> saveProfile() async {
     if (!form.currentState!.validate()) return;
+    if (widget.onboarding && homePlace == null) {
+      setState(() => error = 'Chọn địa chỉ Nhà để dùng mặc định khi đăng tin.');
+      return;
+    }
     setState(() { saving = true; error = null; });
     try {
       final displayName = name.text.trim();
       await db.from('profiles').update({'name': displayName, 'area': area}).eq('id', user.id);
       await db.auth.updateUser(UserAttributes(data: {
         'name': displayName,
-        if (widget.onboarding) 'passy_profile_ready': true,
+        'passy_contact_phone': contactPhone.text.replaceAll(RegExp(r'[ .()-]'), ''),
+        'passy_place_home': encodeAccountPlace(homePlace),
+        'passy_place_work': encodeAccountPlace(workPlace),
+        if (homePlace != null && contactPhone.text.trim().isNotEmpty) 'passy_profile_v2_ready': true,
       }));
       if (!mounted) return;
       if (widget.onboarding) {
@@ -2023,16 +2034,39 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                       validator: (value) => value == null || value.trim().length < 2 ? tr('Tên cần ít nhất 2 ký tự') : null,
                     ),
                     const SizedBox(height: 12),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const PassyText('Khu vực của bạn'),
-                      subtitle: PassyText(area.isEmpty ? 'Chưa chọn · không bắt buộc' : '$area · chỉ hiển thị khu vực'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () async {
-                        final selected = await showLocationPicker(context, currentArea: area, forListing: true);
-                        if (selected != null && mounted) setState(() => area = selected);
+                    const SectionTitle('Thông tin liên hệ'),
+                    TextFormField(
+                      controller: contactPhone, enabled: !saving, keyboardType: TextInputType.phone, maxLength: 20,
+                      decoration: const InputDecoration(labelText: 'Số điện thoại liên lạc',
+                        helperText: 'Chỉ lưu trong tài khoản. Số này chưa được xác minh qua SMS.'),
+                      validator: (value) {
+                        final phone = (value ?? '').replaceAll(RegExp(r'[ .()-]'), '');
+                        if (phone.isEmpty && !widget.onboarding) return null;
+                        return RegExp(r'^(0[35789][0-9]{8}|[+]84[35789][0-9]{8})$').hasMatch(phone)
+                            ? null : 'Nhập số di động Việt Nam hợp lệ';
                       },
                     ),
+                    const SizedBox(height: 16),
+                    const SectionTitle('Địa chỉ của tôi'),
+                    const Text('Địa chỉ Nhà được dùng mặc định khi đăng. Tin chỉ công khai khu vực và ghim gần đúng.'),
+                    for (final slot in ['Nhà', 'Cơ quan'])
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(slot == 'Nhà' ? Icons.home_outlined : Icons.work_outline),
+                        title: Text(slot),
+                        subtitle: Text((slot == 'Nhà' ? homePlace : workPlace)?.area ?? 'Chưa đặt vị trí'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: saving ? null : () async {
+                          final old = slot == 'Nhà' ? homePlace : workPlace;
+                          final selection = await selectAccountPlace(context,
+                            title: 'Chọn vị trí $slot', currentArea: old?.area ?? area, initial: old?.point);
+                          if (!mounted || selection == null) return;
+                          setState(() {
+                            if (slot == 'Nhà') { homePlace = selection; area = selection.area; }
+                            else { workPlace = selection; }
+                          });
+                        },
+                      ),
                     Align(alignment: Alignment.centerRight, child: FilledButton.icon(onPressed: saving ? null : saveProfile, icon: const Icon(Icons.save_outlined), label: PassyText(saving ? 'Đang lưu…' : 'Lưu hồ sơ'))),
                   ]),
                 ),
@@ -2499,11 +2533,11 @@ class Compose extends StatefulWidget {
 class _Compose extends State<Compose> {
   final title = TextEditingController(),
       price = TextEditingController(),
-      description = TextEditingController(),
-      pickup = TextEditingController();
+      description = TextEditingController();
   final form = GlobalKey<FormState>();
   LatLng? pickupPoint;
-  late String listingArea = isListingMarketArea(widget.area) ? widget.area : '';
+  String listingArea = '';
+  String? pickupSource;
   String category = 'Gia dụng';
   String condition = 'Đã qua sử dụng - tốt';
   String transactionMode = 'Bán';
@@ -2518,7 +2552,38 @@ class _Compose extends State<Compose> {
   void initState() {
     super.initState();
     if (widget.donation) transactionMode = 'Quyên góp';
+    final home = readAccountPlace(db.auth.currentUser, 'home');
+    if (home != null) {
+      listingArea = home.area;
+      pickupPoint = home.point;
+      pickupSource = 'Nhà';
+    }
     _checkListingFields();
+  }
+
+  Future<void> changePickup() async {
+    final user = db.auth.currentUser;
+    final home = readAccountPlace(user, 'home');
+    final work = readAccountPlace(user, 'work');
+    final source = await showModalBottomSheet<String>(context: context, builder: (sheet) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (home != null) ListTile(leading: const Icon(Icons.home_outlined),
+          title: const Text('Nhà'), subtitle: Text(home.area), onTap: () => Navigator.pop(sheet, 'Nhà')),
+        if (work != null) ListTile(leading: const Icon(Icons.work_outline),
+          title: const Text('Cơ quan'), subtitle: Text(work.area), onTap: () => Navigator.pop(sheet, 'Cơ quan')),
+        ListTile(leading: const Icon(Icons.add_location_alt_outlined),
+          title: const Text('Chọn địa điểm khác trên bản đồ'), onTap: () => Navigator.pop(sheet, 'Địa điểm khác')),
+      ]),
+    ));
+    if (!mounted || source == null) return;
+    final place = switch (source) {
+      'Nhà' => home,
+      'Cơ quan' => work,
+      _ => await selectAccountPlace(context, title: 'Chọn địa điểm giao dịch',
+        currentArea: listingArea.isEmpty ? widget.area : listingArea, initial: pickupPoint),
+    };
+    if (!mounted || place == null) return;
+    setState(() { pickupPoint = place.point; listingArea = place.area; pickupSource = source; });
   }
 
   Future<void> _checkListingFields() async {
@@ -2535,7 +2600,6 @@ class _Compose extends State<Compose> {
     title.dispose();
     price.dispose();
     description.dispose();
-    pickup.dispose();
     super.dispose();
   }
 
@@ -2583,8 +2647,8 @@ class _Compose extends State<Compose> {
 
   Future<void> submit() async {
     if (busy || picking || !form.currentState!.validate()) return;
-    if (!isListingMarketArea(listingArea)) {
-      notice(context, 'Chọn khu vực giao dịch để tin hiện đúng trên chợ.');
+    if (!isListingMarketArea(listingArea) || pickupPoint == null) {
+      notice(context, 'Chọn địa điểm giao dịch để tin hiện trên bản đồ.');
       return;
     }
     if (photos.isEmpty) {
@@ -2610,14 +2674,12 @@ class _Compose extends State<Compose> {
         );
         paths.add(path);
       }
-      final meetingPoint = pickup.text.trim();
       await db.from('listings').insert({
         'owner_id': uid,
         'title': title.text.trim(),
         'description': [
           'Tình trạng: $condition',
           description.text.trim(),
-          if (meetingPoint.isNotEmpty) 'Điểm hẹn gợi ý: $meetingPoint',
         ].join('\n\n'),
         'price': transactionMode == 'Quyên góp' ? 0 : int.parse(price.text),
         'category': category,
@@ -2851,39 +2913,14 @@ class _Compose extends State<Compose> {
                     : null,
               ),
               const SizedBox(height: 16),
-              label('Điểm hẹn gợi ý'),
-              TextFormField(
-                controller: pickup,
-                enabled: !busy,
-                maxLength: 120,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.place_outlined),
-                  hintText: tr('Ví dụ: cổng công viên'),
-                  helperText: tr('Không bắt buộc · ưu tiên nơi công cộng'),
-                ),
-              ),
-              pinButton(context, pickupPoint, busy ? null : (p) async {
-                setState(() => pickupPoint = p);
-                if (p == null) return;
-                final guess = await suggestedMarketArea(p.latitude,p.longitude);
-                if (!mounted || pickupPoint != p || guess == null || guess == listingArea) return;
-                final confirmed = await showDialog<bool>(context: context, builder: (c)=>AlertDialog(
-                  title: const Text('Xác nhận khu vực giao dịch'), content: Text(guess),
-                  actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Chọn bằng tay')),
-                    FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Dùng khu vực này'))]));
-                if (!mounted || confirmed == null) return;
-                final selection=confirmed ? guess : await showLocationPicker(context,currentArea:listingArea,forListing:true,remember:false);
-                if(mounted && selection!=null)setState(()=>listingArea=selection);
-              }),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.location_on_outlined),
-                label: Text(listingArea.isEmpty ? 'Chọn khu vực giao dịch' : listingArea),
-                onPressed: busy ? null : () async {
-                  final selected = await showLocationPicker(context,
-                    currentArea: listingArea, forListing: true, remember: false);
-                  if (mounted && selected != null) setState(() => listingArea = selected);
-                },
-              ),
+              label('Địa điểm giao dịch'),
+              Card(child: ListTile(
+                leading: const Icon(Icons.place_outlined),
+                title: Text(pickupSource == null ? 'Chọn địa điểm giao dịch' : '$pickupSource · $listingArea'),
+                subtitle: const Text('Tin tự hiện trên bản đồ với ghim gần đúng.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: busy ? null : changePickup,
+              )),
         ],
       ),
     ),

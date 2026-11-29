@@ -1,3 +1,4 @@
+import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
 import 'i18n.dart';
@@ -478,7 +479,7 @@ class _LocationPickerState extends State<_LocationPicker> {
                   ),
                   const SizedBox(height: 10),
                   PassyText(
-                    'Chỉ lấy vị trí khi bạn bấm nút. Khi bật Google Maps, Passy gửi tọa độ đến Google để gợi ý khu vực. Bạn chọn khu vực muốn dùng.',
+                    'Chỉ lấy vị trí khi bạn bấm nút. Passy dùng dịch vụ bản đồ để gợi ý khu vực từ tọa độ. Bạn chọn khu vực muốn dùng.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                       height: 1.5,
@@ -579,6 +580,33 @@ class _LocationFailure implements Exception {
 }
 
 Future<String?> suggestedMarketArea(double lat,double lng) async {
+  const key = String.fromEnvironment('PASSY_GOONG_PLACES_KEY');
+  if (key.isNotEmpty) {
+    try {
+      final response = await http.get(Uri.https('rsapi.goong.io', '/v2/geocode', {
+        'latlng': '$lat,$lng', 'api_key': key,
+      })).timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final json = jsonDecode(utf8.decode(response.bodyBytes));
+        final matches = <String>{};
+        for (final result in json['results'] as List) {
+          final compound = result['compound'];
+          if (compound is! Map) continue;
+          final province = _areaLookupKey('${compound['province'] ?? ''}');
+          final commune = _areaLookupKey('${compound['commune'] ?? compound['ward'] ?? ''}');
+          if (province.isEmpty || commune.isEmpty) continue;
+          for (final entry in vietnamAreas.entries.where((e) => _areaLookupKey(e.key) == province)) {
+            for (final name in entry.value.values.where((name) => _areaLookupKey(name) == commune)) {
+              matches.add(officialMarketArea(entry.key, name));
+            }
+          }
+        }
+        if (matches.length == 1) return matches.single;
+      }
+    } catch (_) {
+      // Keep manual area selection available when reverse geocoding fails.
+    }
+  }
   final raw = await googleAreaComponents(lat,lng);
   if (raw == null) return null;
   String normalized(String value) => value.trim().toLowerCase()
@@ -600,3 +628,6 @@ Future<String?> suggestedMarketArea(double lat,double lng) async {
   }
   return candidates.length == 1 ? candidates.single : null;
 }
+
+String _areaLookupKey(String value) => _searchKey(value)
+    .replaceFirst(RegExp(r'^(tinh|thanh pho|phuong|xa|dac khu|tp[.]?)\s+'), '');
