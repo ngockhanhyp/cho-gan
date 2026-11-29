@@ -42,6 +42,8 @@ class _CommunityRepliesState extends State<CommunityReplies> {
       if (!mounted) return;
       if (input.text.trim() == body) input.clear();
       await load();
+      if (mounted) await offerPassyNotifications(context,
+        'Bật thông báo để theo dõi phản hồi từ hàng xóm.');
     } catch (e) {
       if (mounted) notice(context, friendly(e));
     } finally {
@@ -177,6 +179,8 @@ class _CommunitiesPage extends State<CommunitiesPage> {
         params: create ? {'group_name': text} : {'code': text},
       );
       await load();
+      if (mounted) await offerPassyNotifications(context,
+        'Bật thông báo để theo dõi phản hồi từ hàng xóm.');
     } catch (e) {
       if (mounted) notice(context, friendly(e));
     } finally {
@@ -209,6 +213,8 @@ class _CommunitiesPage extends State<CommunitiesPage> {
     try {
       await db.rpc('create_apartment_community', params: {'building_name': values.$1, 'building_location': values.$2});
       await load();
+      if (mounted) await offerPassyNotifications(context,
+        'Bật thông báo để theo dõi phản hồi từ hàng xóm.');
     } catch (e) { if (mounted) notice(context, friendly(e)); }
     finally { if (mounted) setState(() => busy = false); }
   }
@@ -355,6 +361,8 @@ class _CommunityBoard extends State<CommunityBoard> {
       });
       input.clear();
       await load();
+      if (mounted) await offerPassyNotifications(context,
+        'Bật thông báo để theo dõi phản hồi từ hàng xóm.');
     } catch (e) {
       if (mounted) notice(context, friendly(e));
     } finally {

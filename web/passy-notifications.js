@@ -1,3 +1,6 @@
+window.passyNotificationPermission = () =>
+  'Notification' in window && 'serviceWorker' in navigator ? Notification.permission : 'unsupported';
+
 window.passyRequestNotifications = async () => {
   if (!('Notification' in window) || !('serviceWorker' in navigator)) return 'unsupported';
   const permission = await Notification.requestPermission();

@@ -458,11 +458,13 @@ class _Home extends State<Home> {
   String? error;
   StreamSubscription<AuthState>? auth;
   final categories = categoryIcons.keys.toList();
+  LatLng? firstVisitPosition;
   @override
   void initState() {
     super.initState();
     refresh();
     inboxUpdates.start();
+    if (kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) => requestFirstVisitLocation());
     WidgetsBinding.instance.addPostFrameCallback((_) => maybeIntroducePassy());
     if (widget.authMessage != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -605,14 +607,17 @@ class _Home extends State<Home> {
 
   Future<void> compose({bool donation = false}) async {
     if (!await login() || !mounted) return;
-    await Navigator.push(
+    final published = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) =>
             Compose(area: area, donation: donation),
       ),
     );
-    refresh();
+    if (!mounted) return;
+    unawaited(refresh());
+    if (published == true) await offerPassyNotifications(context,
+      'Tin đã đăng. Bật thông báo để biết khi có người hỏi mua hoặc gửi lịch hẹn.');
   }
 
   void go(int i) {
@@ -2690,7 +2695,7 @@ class _Compose extends State<Compose> {
         if (paths.length > 1) 'additional_image_paths': paths.skip(1).toList(),
         if (acceptsOffers && transactionMode == 'Bán') 'accepts_offers': true,
       });
-      if (mounted) Navigator.pop(context);
+      if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (paths.isNotEmpty) {
         try {

@@ -93,6 +93,8 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
         notice(context, 'Đã gửi yêu cầu. Passy sẽ trao đổi giá và hoa hồng trước khi nhận đồ.');
         title.clear(); description.clear(); price.clear(); contact.clear();
         await _loadStaff();
+        if (mounted) await offerPassyNotifications(context,
+          'Bật thông báo để biết khi Passy duyệt hoặc cập nhật yêu cầu ký gửi của bạn.');
       }
     } catch (e) { if (mounted) notice(context, friendly(e)); }
     finally { if (mounted) setState(() => busy = false); }

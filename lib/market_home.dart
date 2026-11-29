@@ -211,7 +211,7 @@ extension MarketHome on _Home {
     final stored = slot == null || account == null ? null : prefs.getStringList(key);
     final saved = stored != null && stored.length == 2 ? LatLng(double.parse(stored.first),double.parse(stored.last)) : null;
     final point = saved != null && !replace ? saved : await chooseMarketPoint(context,
-      initial: saved ?? browseCenter, title: slot == null ? 'Chọn tâm tìm kiếm' : 'Chọn vị trí · $slot');
+      initial: saved ?? browseCenter ?? firstVisitPosition, title: slot == null ? 'Chọn tâm tìm kiếm' : 'Chọn vị trí · $slot');
     if (!mounted || point == null || account != db.auth.currentUser?.id) return;
     final rounded = listingPin(publicPin(point))!;
     if (slot != null && account != null) {
