@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 
 const googleEmbedEnabled = false;
-const interactiveMapEnabled = false;
 
 Widget googleMarketEmbed(String query) => const SizedBox.shrink();
 

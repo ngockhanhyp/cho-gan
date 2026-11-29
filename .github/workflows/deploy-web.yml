@@ -40,9 +40,7 @@ jobs:
         env:
           PASSY_PLACES_KEY: ${{ vars.PASSY_PLACES_KEY }}
           PASSY_GOOGLE_MAPS_KEY: ${{ vars.PASSY_GOOGLE_MAPS_KEY }}
-          PASSY_GOONG_TILES_KEY: ${{ secrets.PASSY_GOONG_TILES_KEY }}
-          PASSY_GOONG_PLACES_KEY: ${{ secrets.PASSY_GOONG_PLACES_KEY }}
-        run: flutter build web --release --base-href "${{ vars.WEB_BASE_HREF || '/cho-gan/' }}" --dart-define "PASSY_GOOGLE_MAPS_KEY=$PASSY_GOOGLE_MAPS_KEY" --dart-define "PASSY_PLACES_KEY=$PASSY_PLACES_KEY" --dart-define "PASSY_GOONG_TILES_KEY=$PASSY_GOONG_TILES_KEY" --dart-define "PASSY_GOONG_PLACES_KEY=$PASSY_GOONG_PLACES_KEY"
+        run: flutter build web --release --base-href "${{ vars.WEB_BASE_HREF || '/cho-gan/' }}" --dart-define "PASSY_GOOGLE_MAPS_KEY=$PASSY_GOOGLE_MAPS_KEY" --dart-define "PASSY_PLACES_KEY=$PASSY_PLACES_KEY"
 
       - name: Version JS files so browsers load each new deploy
         run: |
