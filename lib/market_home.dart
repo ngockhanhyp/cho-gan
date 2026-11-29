@@ -167,7 +167,7 @@ extension MarketHome on _Home {
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
-        height: 190,
+        height: 140,
         child: Stack(
           fit: StackFit.expand,
           children: [
