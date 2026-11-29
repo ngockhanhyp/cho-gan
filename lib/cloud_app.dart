@@ -910,18 +910,24 @@ class _Home extends State<Home> {
                       const SizedBox(height: 8),
                     ],
                     if (search.isEmpty) ...[
-                      PassyStoryCarousel(
-                        onAction: exploreChapter,
-                        onPost: () => compose(),
-                      ),
-                      SizedBox(height: wide ? 20 : 12),
+                      if (wide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: services(true)),
+                            const SizedBox(width: 24),
+                            SizedBox(width: 320, child: nearbyMap(shown)),
+                          ],
+                        )
+                      else ...[
+                        services(false),
+                        const SizedBox(height: 12),
+                        nearbyMap(shown),
+                      ],
+                      SizedBox(height: wide ? 24 : 18),
                     ],
-                    nearbyMap(shown),
-                    if (search.isEmpty) ...[
-                      SizedBox(height: wide ? 28 : 20),
-                      services(wide),
-                      SizedBox(height: wide ? 44 : 28),
-                    ] else const SizedBox(height: 16),
+                    nearbyControls(),
+                    const SizedBox(height: 12),
                     if (search.isEmpty && transactionFilter == 'Quyên góp') ...[
                       PassyChapterPanel(key: donationAnchor, chapter: passyChapters[2], compact: true,
                         secondary: FilledButton.icon(
@@ -1043,7 +1049,7 @@ class _Home extends State<Home> {
           crossAxisCount: wide ? 4 : 2,
           mainAxisSpacing: wide ? 12 : 8,
           crossAxisSpacing: wide ? 12 : 8,
-          mainAxisExtent: wide ? 142 : 113,
+          mainAxisExtent: wide ? 142 : 82,
           children: items.map((e) {
             final (icon, label, subtitle, chapter) = e;
             return Material(
@@ -1056,14 +1062,14 @@ class _Home extends State<Home> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Container(
-                      width: wide ? 64 : 58,
-                      height: wide ? 64 : 58,
-                      padding: EdgeInsets.all(wide ? 6 : 8),
+                      width: wide ? 64 : 36,
+                      height: wide ? 64 : 36,
+                      padding: EdgeInsets.all(wide ? 6 : 2),
                       decoration: BoxDecoration(
                         color: Colors.transparent,
                         borderRadius: BorderRadius.circular(18),
                       ),
-                      child: emoji(icon, wide ? 58 : 47),
+                      child: emoji(icon, wide ? 58 : 32),
                     ),
                     SizedBox(height: wide ? 10 : 6),
                     Padding(
