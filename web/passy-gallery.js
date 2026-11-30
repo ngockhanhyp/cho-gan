@@ -35,6 +35,8 @@ window.passyVideoPoster = (bytes, mime) => {
 window.passyMountListingVideo = (node, src, poster, onSwipe) => {
   const video = document.createElement('video');
   video.controls = true;
+  video.muted = true;
+  video.autoplay = true;
   video.playsInline = true;
   video.preload = 'metadata';
   video.poster = poster;
@@ -64,4 +66,10 @@ window.passyMountListingVideo = (node, src, poster, onSwipe) => {
     node.replaceChildren(error);
   });
   node.replaceChildren(video);
+  video.play().catch(() => {});
+  return () => {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  };
 };
