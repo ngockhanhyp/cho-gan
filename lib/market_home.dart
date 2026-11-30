@@ -219,11 +219,12 @@ extension MarketHome on _Home {
             : allPins.keys.first);
     final radius = browseCenter == null ? 10 : browseRadius;
     final distance = const Distance();
+    final selectedArea = browseCenter == null && area != nationwideMarket;
     final groups = _ListingPinGroups.fromEntries(
       allPins.entries
           .where(
             (entry) =>
-                distance.as(LengthUnit.Kilometer, center, entry.key) <= radius,
+                selectedArea || distance.as(LengthUnit.Kilometer, center, entry.key) <= radius,
           )
           .take(12),
     );
@@ -238,22 +239,33 @@ extension MarketHome on _Home {
     void openGroup(int index) =>
         _openMapListings(context, groups.values.elementAt(index), openListing);
 
-    Widget mapView(bool preview) => interactiveMapEnabled
+    Widget mapView(bool preview) {
+      final pins = preview ? previewGroups : groups;
+      final fit = (preview || selectedArea) && pins.isNotEmpty;
+      final mapCenter = fit ? pins.keys.first : center;
+      final mapZoom = fit && pins.length == 1 ? 14.0 : zoom;
+      return interactiveMapEnabled
         ? GoogleListingsMap(
-            key: ValueKey((center, zoom, preview ? previewPoints : points)),
-            lat: center.latitude,
-            lng: center.longitude,
-            zoom: zoom,
+            key: ValueKey((mapCenter, mapZoom, preview ? previewPoints : points, fit)),
+            lat: mapCenter.latitude,
+            lng: mapCenter.longitude,
+            zoom: mapZoom,
+            fitPins: fit,
             points: preview ? previewPoints : points,
             onGroup: openGroup,
             onMove: (_, _) {},
             preview: preview,
           )
         : FlutterMap(
-            key: ValueKey((center, zoom)),
+            key: ValueKey((mapCenter, mapZoom, preview ? previewPoints : points, fit)),
             options: MapOptions(
-              initialCenter: center,
-              initialZoom: zoom,
+              initialCenter: mapCenter,
+              initialZoom: mapZoom,
+              initialCameraFit: fit && pins.length > 1
+                  ? CameraFit.coordinates(coordinates: pins.keys.toList(),
+                      padding: EdgeInsets.fromLTRB(28, 28, 28, preview ? 72 : 28),
+                      maxZoom: 14)
+                  : null,
               interactionOptions: InteractionOptions(
                 flags: preview ? InteractiveFlag.none : InteractiveFlag.all,
               ),
@@ -293,6 +305,7 @@ extension MarketHome on _Home {
               ),
             ],
           );
+    }
 
     if (full) return mapView(false);
 
@@ -302,10 +315,15 @@ extension MarketHome on _Home {
       child: SizedBox(height: wide ? 178 : 165,
         child: Stack(fit: StackFit.expand, children: [
           IgnorePointer(child: mapView(true)),
+          if (selectedArea && previewGroups.isEmpty)
+            const Align(alignment: Alignment.topCenter, child: Padding(
+              padding: EdgeInsets.all(8),
+              child: Chip(label: Text('Chưa có tin được ghim trong khu vực')),
+            )),
           Align(
-            alignment: Alignment.topLeft,
+            alignment: Alignment.bottomLeft,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 28),
               child: FilledButton.tonalIcon(
                 onPressed: () => openMapMenu(wide),
                 style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black87),

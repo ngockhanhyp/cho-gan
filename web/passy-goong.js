@@ -99,9 +99,19 @@
     };
   };
 
-  window.passyGoongListingsMap = async (node, key, lat, lng, zoom, points, onGroup, onMove, preview) => {
+  window.passyGoongListingsMap = async (node, key, lat, lng, zoom, points, onGroup, onMove, preview, fitPins) => {
     const groups = JSON.parse(points);
     const { sdk, map, dispose } = await createMap(node, key, lat, lng, zoom, preview);
+    if (fitPins && groups.length > 1) {
+      const bounds = new sdk.LngLatBounds();
+      for (const [latitude, longitude] of groups) bounds.extend([longitude, latitude]);
+      map.fitBounds(bounds, {
+        padding: {top: 28, right: 28, bottom: preview ? 76 : 28, left: 28},
+        maxZoom: 14, duration: 0,
+      });
+    } else if (fitPins && preview && groups.length === 1) {
+      map.panBy([0, 20], {duration: 0});
+    }
     const markers = groups.map(([latitude, longitude, count, imageUrl], index) => {
       const button = document.createElement('button');
       button.type = 'button';

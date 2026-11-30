@@ -47,11 +47,20 @@ window.passyMarketArea = async (key, lat, lng) => {
   const reply = await new google.maps.Geocoder().geocode({location: {lat,lng}, language:'vi', region:'vn'});
   return JSON.stringify(reply.results.map(result => result.address_components));
 };
-window.passyListingsMap = async (node,key,lat,lng,zoom,points,onGroup,onMove) => {
+window.passyListingsMap = async (node,key,lat,lng,zoom,points,onGroup,onMove,preview,fitPins) => {
   await window.passyLoadGoogleMaps(key);
   node.style.width=node.style.height='100%';
-  const map = new google.maps.Map(node,{center:{lat,lng},zoom,streetViewControl:false,mapTypeControl:false});
-  const markers = JSON.parse(points).map(([lat,lng,count],i) => {
+  if (preview) node.style.pointerEvents = 'none';
+  const map = new google.maps.Map(node,{center:{lat,lng},zoom,streetViewControl:false,mapTypeControl:false,
+    gestureHandling: preview ? 'none' : 'auto', disableDefaultUI: preview});
+  const groups = JSON.parse(points);
+  if (fitPins && groups.length > 1) {
+    const bounds = new google.maps.LatLngBounds();
+    groups.forEach(([latitude,longitude]) => bounds.extend({lat:latitude,lng:longitude}));
+    map.fitBounds(bounds,{top:28,right:28,bottom:preview?76:28,left:28});
+    google.maps.event.addListenerOnce(map,'idle',()=>{if (map.getZoom()>14) map.setZoom(14);});
+  }
+  const markers = groups.map(([lat,lng,count],i) => {
     const marker = new google.maps.Marker({map,position:{lat,lng},label:String(count)});
     marker.addListener('click',()=>onGroup(i));
     return marker;
