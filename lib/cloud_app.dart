@@ -840,8 +840,10 @@ class _Home extends State<Home> {
                       logo(size: 30),
                       LanguagePicker(onChanged: () { if (mounted) setState(() {}); }),
                       const SizedBox(width: 8),
-                      const Spacer(),
-                      storyShortcut(),
+                      Expanded(child: Align(
+                        alignment: Alignment.centerRight,
+                        child: FittedBox(fit: BoxFit.scaleDown, child: storyShortcut()),
+                      )),
                     ],
             ),
           ),
