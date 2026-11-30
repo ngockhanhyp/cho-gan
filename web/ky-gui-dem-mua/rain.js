@@ -39,7 +39,6 @@
 
   let backdrop;
   let curtain;
-  let shade;
   let page;
   let animation = 0;
   let lastFrame = 0;
@@ -52,6 +51,34 @@
     ctx.translate(hingeX, hingeY);
     ctx.rotate(angle);
     ctx.drawImage(tile, x - hingeX, y - hingeY);
+    ctx.restore();
+  }
+
+  const curtainX = 404;
+  const lampSilhouette = new Path2D(
+    'M 480 151 Q 518 149 561 154 L 567 169 L 606 275 ' +
+    'L 600 289 L 548 289 L 548 302 Q 566 311 568 336 ' +
+    'L 560 399 L 484 399 L 476 336 Q 475 311 494 302 ' +
+    'L 494 289 L 429 287 L 427 273 L 474 162 Z'
+  );
+
+  function drawCurtain(t, gust) {
+    // Leave the attachment at the top still. Folds lower down react later
+    // and travel farther as the gust moves through the cloth.
+    const band = 4;
+    for (let y = 0; y < curtain.height; y += band) {
+      const depth = (y + band / 2) / curtain.height;
+      const ripple = Math.sin(t * 3.25 - depth * 6);
+      const drift = depth ** 1.5 * (gust * 15 + ripple * (2 + gust * 3));
+      const rows = Math.min(band, curtain.height - y);
+      ctx.drawImage(curtain, 0, y, curtain.width, rows,
+        curtainX + drift, y, curtain.width, rows);
+    }
+
+    // Composite the original lamp above the moving cloth at fixed coordinates.
+    ctx.save();
+    ctx.clip(lampSilhouette);
+    ctx.drawImage(backdrop, 0, 0);
     ctx.restore();
   }
 
@@ -91,8 +118,7 @@
     ctx.drawImage(backdrop, 0, 0);
     const gust = Math.max(0, Math.sin(t * 1.24 - .44)) ** 2;
     const wind = Math.sin(t * 1.72) * .3 + gust * .7;
-    sway(curtain, 348, 0, 502, 8, -wind * .092);
-    sway(shade, 397, 126, 530, 299, wind * .051);
+    drawCurtain(t, gust);
 
     // The free end of the page catches the gust a beat after the curtain.
     const lift = Math.max(0, Math.sin((t - .18) * 1.24 - .44)) ** 3;
@@ -107,7 +133,7 @@
     glow(452, 180, 110, 1.48, (1 - pulse) * .41, shadow);
     ctx.globalCompositeOperation = 'screen';
     const amber = '247, 139, 48';
-    glow(515 + wind * 5, 228, 153, 1.05, pulse * .46, amber);
+    glow(515, 228, 153, 1.05, pulse * .46, amber);
     glow(505 + wind * 9, 402, 202, .36, pulse * .51, amber);
     glow(447, 174, 111, 1.44, pulse * .24, amber);
     glow(412, 365, 104, .46, pulse * .29, amber);
@@ -153,8 +179,8 @@
   }
 
   function sync() {
-    toggle.hidden = motion.matches || !shade;
-    const play = shade && visible && !paused && !motion.matches && !document.hidden;
+    toggle.hidden = motion.matches || !page;
+    const play = page && visible && !paused && !motion.matches && !document.hidden;
     if (play && !animation) animation = requestAnimationFrame(tick);
     if (!play && animation) {
       cancelAnimationFrame(animation);
@@ -181,11 +207,9 @@
     backdrop.width = width;
     backdrop.height = height;
     backdrop.getContext('2d').drawImage(photo, 0, 0, width, height);
-    curtain = makePatch(348, 0, 259, 189,
-      [[27, 2], [240, 2], [247, 100], [242, 147], [188, 145], [159, 158], [79, 182], [27, 167]], 12);
-    // Include a margin of background so the old edges do not show through the sway.
-    shade = makePatch(397, 126, 252, 182,
-      [[16, 151], [58, 18], [154, 15], [211, 40], [235, 151], [218, 163], [47, 164]], 8);
+    curtain = makePatch(curtainX, 0, 163, 286,
+      [[22, -12], [140, -12], [133, 139], [104, 146],
+        [75, 151], [58, 175], [37, 246], [15, 271], [12, 164]], 8);
     page = makePatch(304, 330, 166, 68,
       [[11, 28], [50, 14], [135, 18], [151, 35], [153, 47], [20, 49]], 5);
     sync();
