@@ -37,6 +37,7 @@
     opacity: .08 + Math.random() * .26,
   }));
 
+  let backdrop;
   let shade;
   let page;
   let animation = 0;
@@ -53,32 +54,42 @@
     ctx.restore();
   }
 
-  function glow(x, y, radius, heightScale, opacity) {
+  function glow(x, y, radius, heightScale, opacity, color) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(1, heightScale);
     const fade = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-    fade.addColorStop(0, `rgba(255, 156, 54, ${opacity})`);
-    fade.addColorStop(.48, `rgba(250, 136, 40, ${opacity * .44})`);
-    fade.addColorStop(1, 'rgba(236, 104, 24, 0)');
+    fade.addColorStop(0, `rgba(${color}, ${opacity})`);
+    fade.addColorStop(.48, `rgba(${color}, ${opacity * .6})`);
+    fade.addColorStop(1, `rgba(${color}, 0)`);
     ctx.fillStyle = fade;
     ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
     ctx.restore();
   }
 
   function render(t) {
-    ctx.clearRect(0, 0, width, height);
-    const wind = Math.sin(t * 1.38) * .65 + Math.sin(t * 2.17 + .8) * .35;
-    sway(shade, 417, 144, 532, 285, wind * .016);
-    sway(page, 322, 349, 438, 373, wind * .028);
+    ctx.drawImage(backdrop, 0, 0);
+    const wind = Math.sin(t * 1.88) * .76 + Math.sin(t * 2.93 + .5) * .24;
+    sway(shade, 397, 126, 530, 299, wind * .047);
 
+    // Lift the free end, then let the page settle against the binding.
+    const lift = Math.max(0, Math.sin(t * 1.66 + .15)) ** 2;
+    sway(page, 304, 330, 444, 367, lift * .093);
+
+    // Blend with the photograph so both the lit surfaces and the shadows respond.
+    const pulse = .5 + Math.sin(t * 2.4 + 1) * .31 +
+      Math.sin(t * 3.8) * .13 + Math.sin(t * 6.4 + .8) * .06;
     ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    const shadow = '56, 39, 35';
+    glow(518, 234, 128, 1.1, (1 - pulse) * .49, shadow);
+    glow(505, 402, 174, .31, (1 - pulse) * .64, shadow);
+    glow(411, 365, 112, .48, (1 - pulse) * .47, shadow);
     ctx.globalCompositeOperation = 'screen';
-    const pulse = Math.sin(t * 2.15) * .05 + Math.sin(t * 3.87 + .7) * .037 +
-      Math.sin(t * 7.31 + 2) * .017 + Math.sin(t * .87) * .035;
-    glow(513, 233, 142, 1.02, .18 + pulse);
-    glow(501, 396, 176, .25, .17 + pulse * .95);
-    glow(405, 364, 107, .48, .085 + pulse * .48);
+    const amber = '247, 143, 51';
+    glow(515 + wind * 5, 234, 130, 1.05, pulse * .39, amber);
+    glow(505 + wind * 9, 402, 178, .31, pulse * .47, amber);
+    glow(416, 363, 112, .48, pulse * .31, amber);
     ctx.restore();
 
     ctx.save();
@@ -145,10 +156,15 @@
   }).observe(scene);
 
   photo.decode().then(() => {
-    shade = makePatch(417, 144, 204, 147,
-      [[16, 126], [52, 17], [75, 11], [138, 13], [163, 31], [193, 129], [155, 140], [69, 137]], 5);
-    page = makePatch(322, 349, 145, 44,
-      [[9, 13], [37, 8], [131, 16], [137, 23], [112, 30], [22, 27]], 3);
+    backdrop = document.createElement('canvas');
+    backdrop.width = width;
+    backdrop.height = height;
+    backdrop.getContext('2d').drawImage(photo, 0, 0, width, height);
+    // Include a margin of background so the old edges do not show through the sway.
+    shade = makePatch(397, 126, 252, 182,
+      [[16, 151], [58, 18], [154, 15], [211, 40], [235, 151], [218, 163], [47, 164]], 8);
+    page = makePatch(304, 330, 166, 68,
+      [[11, 28], [50, 14], [135, 18], [151, 35], [153, 47], [20, 49]], 5);
     sync();
   }).catch(() => { /* The photograph remains visible if decoding fails. */ });
 })();
