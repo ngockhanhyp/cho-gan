@@ -48,9 +48,7 @@
       maxZoom: 19,
       dragRotate: false,
       interactive: !preview,
-      attributionControl: !preview,
     });
-    if (preview) map.addControl(new sdk.AttributionControl({compact: true}), 'top-right');
     map.touchZoomRotate.disableRotation();
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(node);
