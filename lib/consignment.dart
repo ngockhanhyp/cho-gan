@@ -1,7 +1,8 @@
 part of 'cloud_app.dart';
 
 class ConsignmentPage extends StatefulWidget {
-  const ConsignmentPage({super.key});
+  const ConsignmentPage({super.key, this.staffQueue = false});
+  final bool staffQueue;
   @override
   State<ConsignmentPage> createState() => _ConsignmentPageState();
 }
@@ -19,20 +20,74 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   };
   String warehouse = 'Tòa Vinacomin, Hà Nội';
   bool staff = false;
+  bool loadingRequests = true;
+  String? requestError;
   List<Map<String, dynamic>> requests = [];
   bool busy = false;
+  bool mediaEnabled = false, pickingMedia = false;
+  final attachments = <PassyMediaFile>[];
 
   @override
-  void initState() { super.initState(); _loadStaff(); }
+  void initState() { super.initState(); _loadStaff(); if (!widget.staffQueue) _checkMedia(); }
+
+  Future<void> _checkMedia() async {
+    try {
+      await db.from('consignment_requests').select('media_paths').limit(0);
+      if (mounted) setState(() => mediaEnabled = true);
+    } catch (_) {}
+  }
+
+  Future<void> _selectMedia({bool camera = false}) async {
+    if (busy || pickingMedia || attachments.length >= 6) return;
+    setState(() => pickingMedia = true);
+    try {
+      if (camera) {
+        final file = await capturePassyMedia();
+        if (mounted && file != null) setState(() => attachments.add(file));
+      } else {
+        final result = await pickMixedPassyMedia(limit: 6 - attachments.length);
+        if (!mounted) return;
+        setState(() => attachments.addAll(result.files));
+        if (result.skipped) notice(context, 'Chỉ nhận ảnh JPG, PNG, WebP tối đa 5 MB hoặc video MP4, WebM tối đa 20 MB.');
+      }
+    } on FormatException catch (e) {
+      if (mounted) notice(context, e.message);
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    } finally {
+      if (mounted) setState(() => pickingMedia = false);
+    }
+  }
+
+  Widget mediaLinks(Map<String, dynamic> row) => Wrap(children: [
+    for (final (index, path) in ((row['media_paths'] as List?) ?? const []).whereType<String>().indexed)
+      TextButton(onPressed: () => openPassyMedia(context, 'consignment-media', path, private: true),
+        child: Text(path.endsWith('.mp4') || path.endsWith('.webm') ? 'Video ${index + 1}' : 'Ảnh ${index + 1}')),
+  ]);
 
   Future<void> _loadStaff() async {
-    if (db.auth.currentUser == null) return;
+    final uid = db.auth.currentUser?.id;
     try {
-      final allowed = await db.rpc('is_moderator') as bool;
-      if (!mounted) return;
-      final rows = await db.from('consignment_requests').select().order('created_at', ascending: false).limit(100);
-      if (mounted) setState(() { staff = allowed; requests = rows; });
-    } catch (_) { /* Seller flow remains available if staff access is not configured. */ }
+      if (uid == null && !widget.staffQueue) return;
+      final allowed = widget.staffQueue &&
+          await db.rpc('has_passy_staff_permission', params: {'permission': 'consignments'}) == true;
+      if (widget.staffQueue && !allowed) {
+        throw const AuthException('Tài khoản chưa được cấp quyền phê duyệt ký gửi.');
+      }
+      final query = db.from('consignment_requests').select();
+      final rows = allowed
+          ? await query.order('created_at', ascending: false)
+          : await query.eq('owner_id', uid!).order('created_at', ascending: false).limit(100);
+      rows.sort((a, b) => (a['status'] == 'pending' || a['status'] == 'reviewing' ? 0 : 1)
+          .compareTo(b['status'] == 'pending' || b['status'] == 'reviewing' ? 0 : 1));
+      if (mounted && db.auth.currentUser?.id == uid) {
+        setState(() { staff = allowed; requests = rows; requestError = null; });
+      }
+    } catch (e) {
+      if (mounted) setState(() { staff = false; requests = []; requestError = friendly(e); });
+    } finally {
+      if (mounted) setState(() => loadingRequests = false);
+    }
   }
 
   Future<void> _editRequest(Map<String, dynamic> row) async {
@@ -44,6 +99,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       title: PassyText('Cập nhật: ${row['title']}'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text('${row['description']}'),
+        mediaLinks(row),
         SelectableText(tr('Liên hệ: ${row['contact'] ?? tr('Chưa cung cấp')}')),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(value: status, decoration:  InputDecoration(labelText: tr('Trạng thái')), items: statuses.entries.map((entry) => DropdownMenuItem(value: entry.key, child: PassyText(entry.value))).toList(), onChanged: (v) { if (v != null) refresh(() => status = v); }),
@@ -80,28 +136,50 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       notice(context, 'Nhập số điện thoại hoặc email để Passy liên hệ.');
       return;
     }
+    if (busy || pickingMedia) return;
     final suggestedPrice = int.tryParse(price.text.replaceAll(RegExp(r'[^0-9]'), ''));
     setState(() => busy = true);
+    final uploaded = <String>[];
     try {
+      for (final file in attachments) {
+        uploaded.add(await uploadPassyMedia('consignment-media', file));
+      }
       await db.from('consignment_requests').insert({
         'owner_id': db.auth.currentUser!.id,
         'title': title.text.trim(), 'description': description.text.trim(),
         'asking_price': suggestedPrice, 'warehouse': warehouse,
         'contact': contact.text.trim(),
+        if (uploaded.isNotEmpty) 'media_paths': uploaded,
       });
+      uploaded.clear();
       if (mounted) {
+        attachments.clear();
         notice(context, 'Đã gửi yêu cầu. Passy sẽ trao đổi giá và hoa hồng trước khi nhận đồ.');
         title.clear(); description.clear(); price.clear(); contact.clear();
         await _loadStaff();
+        if (mounted) await offerPassyNotifications(context,
+          'Bật thông báo để biết khi Passy duyệt hoặc cập nhật yêu cầu ký gửi của bạn.');
       }
-    } catch (e) { if (mounted) notice(context, friendly(e)); }
+    } catch (e) {
+      if (uploaded.isNotEmpty) {
+        try { await db.storage.from('consignment-media').remove(uploaded); } catch (_) {}
+      }
+      if (mounted) notice(context, friendly(e));
+    }
     finally { if (mounted) setState(() => busy = false); }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const PassyText('Ký gửi tại Passy')),
+    appBar: AppBar(
+      title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : 'Ký gửi tại Passy'),
+      actions: [
+        if (widget.staffQueue)
+          IconButton(tooltip: 'Tải lại yêu cầu', onPressed: _loadStaff, icon: const Icon(Icons.refresh)),
+      ],
+    ),
     body: PageBody(maxWidth: 720, children: [
+      if (!widget.staffQueue) ...[
       PassyChapterPanel(chapter: passyChapters[1], compact: true),
       const SizedBox(height: 16),
       const Wrap(spacing: 8, runSpacing: 8, children: [
@@ -125,7 +203,21 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       const SizedBox(height: 12),
       const PassyText('Chưa phát sinh bàn giao khi gửi biểu mẫu. Phí hoa hồng, giá bán và cách nhận lại đồ sẽ được xác nhận trước khi Passy nhận món đồ.', style: TextStyle(color: muted, height: 1.5)),
       const SizedBox(height: 20),
+      if (mediaEnabled) ...[
+        Wrap(spacing: 8, children: [
+          TextButton(onPressed: busy || pickingMedia ? null : () => _selectMedia(), child: const Text('Thêm ảnh / video')),
+          TextButton(onPressed: busy || pickingMedia ? null : () => _selectMedia(camera: true), child: const Text('Chụp ảnh trong Passy')),
+        ]),
+        Wrap(spacing: 8, children: [
+          for (final (index, file) in attachments.indexed)
+            InputChip(label: Text(file.mime.startsWith('video/') ? 'Video ${index + 1}' : 'Ảnh ${index + 1}'),
+              onDeleted: busy || pickingMedia ? null : () => setState(() => attachments.removeAt(index))),
+        ]),
+      ],
       FilledButton.icon(onPressed: busy ? null : submit, icon: const Icon(Icons.send_outlined), label: PassyText(busy ? 'Đang gửi…' : 'Gửi yêu cầu ký gửi')),
+      ],
+      if (widget.staffQueue && loadingRequests) const LinearProgressIndicator(),
+      if (widget.staffQueue && requestError != null) PassyText(requestError!),
       if (staff || requests.isNotEmpty) ...[
         const SizedBox(height: 30),
         SectionTitle(staff ? 'Yêu cầu ký gửi cần xử lý' : 'Yêu cầu của tôi'),
@@ -138,12 +230,12 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
             context: context,
             builder: (dialog) => AlertDialog(
               title: Text(r['title'] ?? ''),
-              content: Text([
+              content: Column(mainAxisSize: MainAxisSize.min, children: [Text([
                 statuses[r['status']] ?? '',
                 if (r['agreed_sale_price'] != null) 'Giá bán: ${r['agreed_sale_price']} đ',
                 if (r['commission_amount'] != null) 'Hoa hồng: ${r['commission_amount']} đ',
                 if (r['staff_note'] != null) r['staff_note'],
-              ].join('\n')),
+              ].join('\n')), mediaLinks(r)]),
               actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const PassyText('Đóng'))],
             ),
           ),

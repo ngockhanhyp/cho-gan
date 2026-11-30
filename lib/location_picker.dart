@@ -562,7 +562,7 @@ class _LocationPickerState extends State<_LocationPicker> {
     leading: Icon(
       suggested ? Icons.near_me_outlined : Icons.location_on_outlined,
     ),
-    title: PassyText(area),
+    title: PassyText(displayMarketArea(area)),
     trailing: area == widget.currentArea
         ? Icon(
             Icons.check_rounded,
@@ -631,3 +631,41 @@ Future<String?> suggestedMarketArea(double lat,double lng) async {
 
 String _areaLookupKey(String value) => _searchKey(value)
     .replaceFirst(RegExp(r'^(tinh|thanh pho|phuong|xa|dac khu|tp[.]?)\s+'), '');
+
+List<String> searchMarketAreaLabels(String query) {
+  final normalized = _searchKey(query);
+  if (normalized.isEmpty) return const [];
+  return marketAreasByProvince.entries.expand((entry) => entry.value)
+      .where((area) => _searchKey(displayMarketArea(area).replaceAll(' · ', ' ')).contains(normalized.replaceAll(' · ', ' ')) ||
+          _searchKey(area).contains(normalized)).take(25).toList();
+}
+
+Future<(double, double)?> findMarketAreaCenter(String label) async {
+  const key = String.fromEnvironment('PASSY_GOONG_PLACES_KEY');
+  final province = marketProvince(label);
+  if (key.isEmpty || province == null) return null;
+  try {
+    final response = await http.get(Uri.https('rsapi.goong.io', '/v2/geocode', {
+      'address': label.contains(' · ') ? label.replaceAll(' · ', ', ') : '$label, $province',
+      'api_key': key,
+    })).timeout(const Duration(seconds: 6));
+    if (response.statusCode != 200) return null;
+    final results = jsonDecode(utf8.decode(response.bodyBytes))['results'] as List;
+    final location = results.firstOrNull?['geometry']?['location'];
+    if (location == null) return null;
+    return ((location['lat'] as num).toDouble(), (location['lng'] as num).toDouble());
+  } catch (_) {
+    return null;
+  }
+}
+
+String displayMarketArea(String label, {bool short = false}) {
+  if (label.isEmpty || label == nationwideMarket || label == hanoiMarket) return label;
+  final parts = label.split(' · ');
+  String stripPrefix(String value) => value.trim().replaceFirst(
+    RegExp(r'^(phường|xã|đặc khu|tỉnh|thành phố)\s+', caseSensitive: false), '');
+  final unit = stripPrefix(parts.first);
+  if (short) return unit;
+  final province = parts.length > 1 ? parts.last : marketProvince(label);
+  return province == null ? unit : '$unit · ${stripPrefix(province)}';
+}

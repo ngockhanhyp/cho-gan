@@ -2,6 +2,11 @@ import 'dart:js_interop';
 
 const inboxNotificationsAvailable = true;
 
+@JS('passyNotificationPermission')
+external JSString _permission();
+
+String inboxNotificationPermission() => _permission().toDart;
+
 @JS('passyRequestNotifications')
 external JSPromise<JSString> _request();
 

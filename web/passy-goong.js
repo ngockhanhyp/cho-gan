@@ -35,7 +35,10 @@
       return resource.href;
     };
     node.style.width = node.style.height = '100%';
-    if (preview) node.style.pointerEvents = 'none';
+    if (preview) {
+      node.style.pointerEvents = 'none';
+      node.classList.add('passy-goong-preview');
+    }
     const map = new sdk.Map({
       container: node,
       style: authenticate('https://tiles.goong.io/assets/goong_map_web.json'),
@@ -77,7 +80,11 @@
 
   window.passyGoongPointMap = async (node, key, lat, lng, hasPoint, onPoint) => {
     const { sdk, map, dispose } = await createMap(node, key, lat, lng, hasPoint ? 15 : 5);
-    const marker = new sdk.Marker({color: '#ff6f32'});
+    const marker = new sdk.Marker({color: '#ff6f32', draggable: true});
+    marker.on('dragend', () => {
+      const point = marker.getLngLat();
+      onPoint(point.lat, point.lng);
+    });
     if (hasPoint) marker.setLngLat([lng, lat]).addTo(map);
     map.on('click', ({lngLat}) => onPoint(lngLat.lat, lngLat.lng));
     return (latitude, longitude) => {
@@ -92,9 +99,19 @@
     };
   };
 
-  window.passyGoongListingsMap = async (node, key, lat, lng, zoom, points, onGroup, onMove, preview) => {
+  window.passyGoongListingsMap = async (node, key, lat, lng, zoom, points, onGroup, onMove, preview, fitPins) => {
     const groups = JSON.parse(points);
     const { sdk, map, dispose } = await createMap(node, key, lat, lng, zoom, preview);
+    if (fitPins && groups.length > 1) {
+      const bounds = new sdk.LngLatBounds();
+      for (const [latitude, longitude] of groups) bounds.extend([longitude, latitude]);
+      map.fitBounds(bounds, {
+        padding: {top: 28, right: 28, bottom: preview ? 76 : 28, left: 28},
+        maxZoom: 14, duration: 0,
+      });
+    } else if (fitPins && preview && groups.length === 1) {
+      map.panBy([0, 20], {duration: 0});
+    }
     const markers = groups.map(([latitude, longitude, count, imageUrl], index) => {
       const button = document.createElement('button');
       button.type = 'button';

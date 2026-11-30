@@ -200,7 +200,9 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                   for (final name in ['Ẩn tin', 'Gỡ ẩn'])
                     PopupMenuItem(value: name, child: Text(name)),
                 ],
-              ) : section == 'Tin nhắn' ? IconButton(tooltip:'Xóa tin nhắn',icon:const Icon(Icons.delete_outline),
+              ) : section == 'Thành viên' && row['row_id'] != uid
+                ? TextButton(onPressed: () => editMemberPermissions(context, row), child: const Text('Ủy quyền'))
+                : section == 'Tin nhắn' ? IconButton(tooltip:'Xóa tin nhắn',icon:const Icon(Icons.delete_outline),
                 onPressed:()=>manage(row,'delete_message')) : section == 'Hội thoại' ? const Icon(Icons.chevron_right) : null,
               onTap: section == 'Hội thoại' ? () => perform(row['row_id'], 'Đọc hội thoại')
                 : section == 'Tin đăng' ? () async {

@@ -21,7 +21,7 @@ class _EditListing extends State<EditListing> {
     super.initState();
     title = TextEditingController(text: widget.item['title']);
     description = TextEditingController(text: widget.item['description']);
-    price = TextEditingController(text: '${widget.item['price']}');
+    price = TextEditingController(text: groupMarketDigits('${widget.item['price']}'));
     category = widget.item['category'] as String;
     area = widget.item['area'] as String;
     status = widget.item['status'] as String;
@@ -45,7 +45,7 @@ class _EditListing extends State<EditListing> {
         if (area != widget.item['area']) 'area': area,
         'title': title.text.trim(),
         'description': description.text.trim(),
-        'price': int.parse(price.text),
+        'price': parseMarketPrice(price.text)!,
       };
       if (widget.asOwner) {
         values.addAll({'category': category.trim(), 'area': area.trim(),
@@ -96,9 +96,10 @@ class _EditListing extends State<EditListing> {
               TextFormField(
                 controller: price,
                 keyboardType: TextInputType.number,
+                inputFormatters: const [MarketPriceFormatter()],
                 decoration:  InputDecoration(labelText: tr('Giá (đồng)')),
                 validator: (v) {
-                  final n = int.tryParse(v ?? '');
+                  final n = parseMarketPrice(v ?? '');
                   return n == null || n < 0 || n > 100000000000
                       ? tr('Nhập giá hợp lệ')
                       : null;
@@ -118,7 +119,7 @@ class _EditListing extends State<EditListing> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.place_outlined),
                 title: const Text('Địa điểm giao dịch'),
-                subtitle: Text(pin == null ? '$area · Chưa có ghim bản đồ' : '$area · Có ghim gần đúng'),
+                subtitle: Text(pin == null ? '${displayMarketArea(area)} · Chưa có ghim bản đồ' : '${displayMarketArea(area)} · Có ghim gần đúng'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: busy ? null : () async {
                   final selected = await selectAccountPlace(context,

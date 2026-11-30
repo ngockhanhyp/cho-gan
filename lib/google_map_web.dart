@@ -157,6 +157,8 @@ external JSPromise<JSFunction> _groups(
   JSString points,
   JSFunction onGroup,
   JSFunction onMove,
+  JSBoolean preview,
+  JSBoolean fitPins,
 );
 
 @JS('passyGoongListingsMap')
@@ -170,6 +172,7 @@ external JSPromise<JSFunction> _goongGroups(
   JSFunction onGroup,
   JSFunction onMove,
   JSBoolean preview,
+  JSBoolean fitPins,
 );
 
 class GoogleListingsMap extends StatefulWidget {
@@ -177,7 +180,7 @@ class GoogleListingsMap extends StatefulWidget {
   final String points;
   final void Function(int) onGroup;
   final void Function(double, double) onMove;
-  final bool preview;
+  final bool preview, fitPins;
   const GoogleListingsMap({
     super.key,
     required this.lat,
@@ -187,6 +190,7 @@ class GoogleListingsMap extends StatefulWidget {
     required this.onGroup,
     required this.onMove,
     this.preview = false,
+    this.fitPins = false,
   });
   @override
   State<GoogleListingsMap> createState() => _GoogleGroups();
@@ -218,6 +222,7 @@ class _GoogleGroups extends State<GoogleListingsMap> {
                       cb,
                       move,
                       widget.preview.toJS,
+                      widget.fitPins.toJS,
                     )
                   : _groups(
                       element,
@@ -228,6 +233,8 @@ class _GoogleGroups extends State<GoogleListingsMap> {
                       points,
                       cb,
                       move,
+                      widget.preview.toJS,
+                      widget.fitPins.toJS,
                     ))
               .toDart;
       if (mounted) {

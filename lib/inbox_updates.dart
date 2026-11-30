@@ -6,6 +6,9 @@ class InboxUpdates {
   Timer? timer;
   String? account;
   bool loading = false;
+  bool checkingConsignments = false;
+  String? consignmentAccount;
+  Map<dynamic, dynamic> consignmentStatus = {};
   SharedPreferences? prefs;
   Map<String, Map<String, dynamic>> latest = {};
   final read = <String, String>{};
@@ -25,10 +28,51 @@ class InboxUpdates {
 
   void start() {
     load();
-    timer = Timer.periodic(const Duration(seconds: 8), (_) => load());
+    loadConsignmentUpdates();
+    timer = Timer.periodic(const Duration(seconds: 8), (_) {
+      load();
+      loadConsignmentUpdates();
+    });
   }
 
   void dispose() => timer?.cancel();
+
+  Future<void> loadConsignmentUpdates() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null) {
+      consignmentAccount = null;
+      consignmentStatus.clear();
+      return;
+    }
+    if (checkingConsignments) return;
+    checkingConsignments = true;
+    try {
+      final rows = await db.from('consignment_requests').select('id,status')
+          .eq('owner_id', uid).order('created_at', ascending: false).limit(100);
+      if (!home.mounted || db.auth.currentUser?.id != uid) return;
+      final next = {for (final row in rows) row['id']: row['status']};
+      final changes = next.entries.where((entry) =>
+          consignmentAccount == uid && consignmentStatus.containsKey(entry.key) &&
+          consignmentStatus[entry.key] != entry.value).toList();
+      consignmentAccount = uid;
+      consignmentStatus = next;
+      if (changes.isEmpty) return;
+      final message = changes.any((entry) => entry.value == 'accepted')
+          ? 'Passy đã duyệt một yêu cầu ký gửi.'
+          : 'Yêu cầu ký gửi của bạn có cập nhật.';
+      if (ModalRoute.of(home.context)?.isCurrent ?? false) {
+        ScaffoldMessenger.of(home.context).showSnackBar(SnackBar(
+          content: Text(message),
+          action: SnackBarAction(label: 'Xem', onPressed: () => home.exploreChapter(1)),
+        ));
+      }
+      await showInboxNotification(message);
+    } catch (_) {
+      // Keep the previous snapshot if connectivity is interrupted.
+    } finally {
+      checkingConsignments = false;
+    }
+  }
 
   String timestamp(Map<String, dynamic> thread) =>
       '${latest[thread['id']]?['created_at'] ?? thread['created_at'] ?? ''}';
@@ -123,7 +167,12 @@ class InboxUpdates {
           isUnreadMessage(entry.key) && previous[entry.key]?['id'] != entry.value['id']);
       if (meetingChanged || messageChanged) {
         final message = meetingChanged ? 'Có cập nhật lịch hẹn trong Trò chuyện.' : 'Bạn có tin nhắn mới trong Trò chuyện.';
-        if (ModalRoute.of(home.context)?.isCurrent ?? false) notice(home.context, message);
+        if (ModalRoute.of(home.context)?.isCurrent ?? false) {
+          ScaffoldMessenger.of(home.context).showSnackBar(SnackBar(
+            content: Text(message),
+            action: SnackBarAction(label: 'Xem', onPressed: () => home.go(2)),
+          ));
+        }
         await showInboxNotification(message);
       }
     } catch (_) {
@@ -149,7 +198,7 @@ class _InboxNotificationButton extends State<InboxNotificationButton> {
     alignment: Alignment.centerLeft,
     child: TextButton.icon(
       icon: const Icon(Icons.notifications_outlined),
-      label: const Text('Bật thông báo tin nhắn và lịch hẹn'),
+      label: const Text('Bật thông báo Passy'),
       onPressed: requesting ? null : () async {
         setState(() => requesting = true);
         final result = await requestInboxNotifications();
@@ -164,4 +213,51 @@ class _InboxNotificationButton extends State<InboxNotificationButton> {
       },
     ),
   );
+}
+
+extension FirstVisitLocation on _Home {
+  Future<void> requestFirstVisitLocation() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final scope = Uri.base.path.startsWith('/test/') ? 'test' : 'main';
+      final key = 'passy.first_location.$scope';
+      if (!mounted || prefs.getBool(key) == true) return;
+      await prefs.setBool(key, true);
+      if (!mounted) return;
+      final fix = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(timeLimit: Duration(seconds: 18)),
+      );
+      if (mounted) firstVisitPosition = LatLng(fix.latitude, fix.longitude);
+    } catch (_) {
+      // Visitors can continue nationwide and request location from the map later.
+    }
+  }
+}
+
+Future<void> offerPassyNotifications(BuildContext context, String reason) async {
+  if (!inboxNotificationsAvailable || inboxNotificationPermission() != 'default') return;
+  final account = db.auth.currentUser?.id;
+  if (account == null) return;
+  final prefs = await SharedPreferences.getInstance();
+  final key = 'passy.notification_offer.$account';
+  final last = prefs.getInt(key);
+  final now = DateTime.now();
+  if (!context.mounted || db.auth.currentUser?.id != account ||
+      (last != null && now.millisecondsSinceEpoch - last < const Duration(days: 7).inMilliseconds)) return;
+  await prefs.setInt(key, now.millisecondsSinceEpoch);
+  if (!context.mounted || db.auth.currentUser?.id != account) return;
+  await showDialog<void>(context: context, builder: (dialog) => AlertDialog(
+    icon: const Icon(Icons.notifications_active_outlined),
+    title: const Text('Bật thông báo Passy'),
+    content: Text('$reason\n\nHiện thông báo hoạt động khi Passy đang mở.'),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Để sau')),
+      FilledButton(onPressed: () async {
+        final result = await requestInboxNotifications();
+        if (!dialog.mounted) return;
+        Navigator.pop(dialog);
+        if (context.mounted && result == 'granted') notice(context, 'Đã bật thông báo Passy.');
+      }, child: const Text('Bật thông báo')),
+    ],
+  ));
 }
