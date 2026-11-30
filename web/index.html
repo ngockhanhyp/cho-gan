@@ -61,6 +61,9 @@
     @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
     flutter-view, flt-glass-pane { z-index: 1; }
   </style>
+  <style>
+    .passy-goong-preview, .passy-goong-preview canvas { pointer-events: none !important; }
+  </style>
 </head>
 <body>
   <div id="splash" aria-label="Đang tải Passy">
@@ -80,7 +83,8 @@
   <script src="language-entry.js?v=20261128-lang"></script>
   <script src="passy-map.js"></script>
   <script src="passy-camera.js?v=2"></script>
-  <script src="passy-goong.js?v=4"></script>
+  <script src="passy-gallery.js?v=1"></script>
+  <script src="passy-goong.js?v=5"></script>
   <script src="passy-notifications.js?v=3"></script>
   <script src="owner-export.js?v=4"></script>
   <script src="flutter_bootstrap.js" async></script>

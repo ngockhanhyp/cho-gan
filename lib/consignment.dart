@@ -34,12 +34,19 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
     } catch (_) {}
   }
 
-  Future<void> _selectMedia({bool camera = false, bool video = false}) async {
+  Future<void> _selectMedia({bool camera = false}) async {
     if (busy || pickingMedia || attachments.length >= 6) return;
     setState(() => pickingMedia = true);
     try {
-      final file = await pickPassyMedia(camera: camera, video: video);
-      if (mounted && file != null) setState(() => attachments.add(file));
+      if (camera) {
+        final file = await capturePassyMedia();
+        if (mounted && file != null) setState(() => attachments.add(file));
+      } else {
+        final result = await pickMixedPassyMedia(limit: 6 - attachments.length);
+        if (!mounted) return;
+        setState(() => attachments.addAll(result.files));
+        if (result.skipped) notice(context, 'Chỉ nhận ảnh JPG, PNG, WebP tối đa 5 MB hoặc video MP4, WebM tối đa 20 MB.');
+      }
     } on FormatException catch (e) {
       if (mounted) notice(context, e.message);
     } catch (e) {
@@ -173,9 +180,8 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       const SizedBox(height: 20),
       if (mediaEnabled) ...[
         Wrap(spacing: 8, children: [
-          TextButton(onPressed: busy || pickingMedia ? null : () => _selectMedia(), child: const Text('Tải ảnh')),
+          TextButton(onPressed: busy || pickingMedia ? null : () => _selectMedia(), child: const Text('Thêm ảnh / video')),
           TextButton(onPressed: busy || pickingMedia ? null : () => _selectMedia(camera: true), child: const Text('Chụp ảnh trong Passy')),
-          TextButton(onPressed: busy || pickingMedia ? null : () => _selectMedia(video: true), child: const Text('Tải video')),
         ]),
         Wrap(spacing: 8, children: [
           for (final (index, file) in attachments.indexed)

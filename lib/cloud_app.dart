@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'listing_video_stub.dart' if (dart.library.js_interop) 'listing_video_web.dart';
 import 'passy_camera_stub.dart' if (dart.library.js_interop) 'passy_camera_web.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -2570,6 +2571,7 @@ class _Compose extends State<Compose> {
   bool enhancedListings = false;
   bool videoEnabled = false;
   PassyMediaFile? video;
+  Uint8List? videoCover;
   bool acceptsOffers = false;
   int get photoLimit => enhancedListings ? galleryLimit : 1;
   bool busy = false;
@@ -2622,21 +2624,6 @@ class _Compose extends State<Compose> {
     } catch (_) {}
   }
 
-  Future<void> selectVideo() async {
-    if (picking || busy) return;
-    setState(() => picking = true);
-    try {
-      final selected = await pickPassyMedia(video: true);
-      if (mounted && selected != null) setState(() => video = selected);
-    } on FormatException catch (e) {
-      if (mounted) notice(context, e.message);
-    } catch (e) {
-      if (mounted) notice(context, friendly(e));
-    } finally {
-      if (mounted) setState(() => picking = false);
-    }
-  }
-
   @override
   void dispose() {
     title.dispose();
@@ -2646,51 +2633,40 @@ class _Compose extends State<Compose> {
   }
 
   Future<void> pick({bool camera = false}) async {
-    if (picking || busy || photos.length >= photoLimit) return;
+    if (picking || busy || (photos.length >= photoLimit && (camera || !videoEnabled || video != null))) return;
     setState(() => picking = true);
     try {
       if (camera) {
-        final bytes = await capturePassyPhoto();
-        if (bytes == null || !mounted) return;
-        final mime = _listingImageMime(bytes);
-        if (mime == null || bytes.length > 5 * 1024 * 1024) {
-          notice(context, 'Ảnh chụp vượt giới hạn 5 MB hoặc sai định dạng.');
-          return;
-        }
-        setState(() => photos.add((bytes: bytes, mime: mime, captured: kIsWeb)));
+        final photo = await capturePassyMedia();
+        if (photo == null || !mounted) return;
+        setState(() => photos.add((bytes: photo.bytes, mime: photo.mime, captured: kIsWeb)));
         return;
       }
-      final picker = ImagePicker();
-      final remaining = photoLimit - photos.length;
-      final List<XFile> files;
-      if (remaining == 1) {
-        final file = await picker.pickImage(
-          source: ImageSource.gallery,
-          maxWidth: 1600,
-          imageQuality: 80,
-        );
-        files = file == null ? [] : [file];
-      } else {
-        files = await picker.pickMultiImage(
-          limit: remaining,
-          maxWidth: 1600,
-          imageQuality: 80,
-        );
-      }
-      final selected = <({Uint8List bytes, String mime, bool captured})>[];
-      var skipped = false;
-      for (final file in files.take(photoLimit - photos.length)) {
-        final bytes = await file.readAsBytes();
-        final mime = _listingImageMime(bytes);
-        if (mime == null || bytes.length > 5 * 1024 * 1024) {
-          skipped = true;
-          continue;
-        }
-        selected.add((bytes: bytes, mime: mime, captured: false));
-      }
+      final picked = await pickMixedPassyMedia(
+        limit: photoLimit - photos.length + (videoEnabled && video == null ? 1 : 0),
+        imagesOnly: !videoEnabled || video != null,
+      );
       if (!mounted) return;
-      setState(() => photos.addAll(selected));
-      if (skipped) notice(context, 'Chỉ nhận ảnh JPG, PNG hoặc WebP tối đa 5 MB.');
+      final clips = picked.files.where((file) => file.mime.startsWith('video/'));
+      final selectedVideo = clips.firstOrNull;
+      final cover = selectedVideo == null ? null : await listingVideoPoster(selectedVideo.bytes, selectedVideo.mime);
+      if (!mounted) return;
+      setState(() {
+        if (selectedVideo != null) {
+          video = selectedVideo;
+          videoCover = cover;
+        }
+        photos.addAll(picked.files.where((file) => file.mime.startsWith('image/'))
+          .take(photoLimit - photos.length)
+          .map((file) => (bytes: file.bytes, mime: file.mime, captured: false)));
+      });
+      if (selectedVideo != null && cover == null && photos.isEmpty) {
+        notice(context, 'Chưa lấy được ảnh bìa từ video này. Hãy chọn video khác hoặc thêm một ảnh.');
+      } else if (picked.skipped || clips.length > 1) {
+        notice(context, 'Mỗi tin nhận tối đa một video MP4/WebM 20 MB và ảnh JPG, PNG hoặc WebP 5 MB.');
+      }
+    } on FormatException catch (e) {
+      if (mounted) notice(context, e.message);
     } catch (e) {
       if (mounted) notice(context, friendly(e));
     } finally {
@@ -2704,8 +2680,8 @@ class _Compose extends State<Compose> {
       notice(context, 'Chọn địa điểm giao dịch để tin hiện trên bản đồ.');
       return;
     }
-    if (photos.isEmpty) {
-      notice(context, 'Hãy thêm ảnh thật của món đồ.');
+    if (photos.isEmpty && (video == null || videoCover == null)) {
+      notice(context, 'Hãy thêm ảnh hoặc video có thể tạo ảnh bìa.');
       return;
     }
     setState(() => busy = true);
@@ -2727,6 +2703,12 @@ class _Compose extends State<Compose> {
           fileOptions: FileOptions(contentType: photo.mime),
         );
         paths.add(path);
+      }
+      if (photos.isEmpty) {
+        final coverPath = '$uid/$stamp-video-cover.jpg';
+        await db.storage.from('listing-images').uploadBinary(coverPath, videoCover!,
+          fileOptions: const FileOptions(contentType: 'image/jpeg'));
+        paths.add(coverPath);
       }
       if (video != null) videoPath = await uploadPassyMedia('listing-videos', video!);
       await db.from('listings').insert({
@@ -2792,14 +2774,7 @@ class _Compose extends State<Compose> {
       child: PageBody(
         maxWidth: 680,
         children: [
-              label('Ảnh món đồ'),
-              if (videoEnabled)
-                TextButton.icon(onPressed: busy || picking ? null : selectVideo,
-                  icon: const Icon(Icons.video_library_outlined),
-                  label: Text(video == null ? 'Thêm video' : 'Đổi video')),
-              if (video != null)
-                TextButton(onPressed: busy || picking ? null : () => setState(() => video = null),
-                  child: const Text('Xóa video đã chọn')),
+              label(videoEnabled ? 'Ảnh và video món đồ' : 'Ảnh món đồ'),
               if (photos.length < photoLimit)
                 TextButton.icon(onPressed: busy || picking ? null : () => pick(camera: true),
                   icon: const Icon(Icons.photo_camera_outlined), label: const Text('Chụp ảnh trong Passy')),
@@ -2808,7 +2783,7 @@ class _Compose extends State<Compose> {
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
-                    if (photos.length < photoLimit)
+                    if (photos.length < photoLimit || (videoEnabled && video == null))
                       OutlinedButton(
                         onPressed: busy || picking ? null : pick,
                         child: Column(
@@ -2816,10 +2791,27 @@ class _Compose extends State<Compose> {
                           children: [
                             const Icon(Icons.add_a_photo_outlined),
                             const SizedBox(height: 6),
-                            Text('${photos.length}/$photoLimit'),
+                            Text(videoEnabled && video == null ? 'Ảnh / video' : '${photos.length}/$photoLimit'),
                           ],
                         ),
                       ),
+                    if (video != null)
+                      Padding(padding: const EdgeInsets.only(left: 8), child: SizedBox(
+                        width: 100, height: 100,
+                        child: Stack(fit: StackFit.expand, children: [
+                          if (videoCover != null)
+                            ClipRRect(borderRadius: BorderRadius.circular(12),
+                              child: Image.memory(videoCover!, fit: BoxFit.cover))
+                          else const ColoredBox(color: Color(0xFFF2F2F2)),
+                          const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, shadows: [Shadow(blurRadius: 4)])),
+                          if (photos.isEmpty && videoCover != null)
+                            const Positioned(left: 4, bottom: 4, child: Chip(label: Text('Ảnh bìa'))),
+                          Positioned(top: 0, right: 0, child: IconButton.filled(
+                            tooltip: 'Xóa video đã chọn', icon: const Icon(Icons.close, size: 17),
+                            onPressed: busy || picking ? null : () => setState(() { video = null; videoCover = null; }),
+                          )),
+                        ]),
+                      )),
                     for (final (index, photo) in photos.indexed)
                       Padding(
                         padding: const EdgeInsets.only(left: 8),
@@ -3039,6 +3031,7 @@ class Detail extends StatefulWidget {
 class _Detail extends State<Detail> {
   bool busy = false;
   int photoIndex = 0;
+  final mediaPager = PageController();
   bool saved = false;
   bool savingFavorite = false;
   String? verifiedOwner;
@@ -3098,6 +3091,7 @@ class _Detail extends State<Detail> {
   @override
   void dispose() {
     detailAuth.cancel();
+    mediaPager.dispose();
     super.dispose();
   }
 
@@ -3367,37 +3361,50 @@ class _Detail extends State<Detail> {
     final canOffer = !mine && x['moderated'] != true &&
         x['accepts_offers'] == true && x['status'] == 'available' &&
         (x['price'] as num? ?? 0) > 0;
-    final imagePaths = [
-      x['image_path'] as String? ?? '',
-      ...((x['additional_image_paths'] as List?) ?? const []).whereType<String>(),
+    final cover = x['image_path'] as String? ?? '';
+    final video = x['video_path'] as String?;
+    final gallery = [
+      if (video != null) (path: video, isVideo: true),
+      if (video == null || !cover.endsWith('-video-cover.jpg')) (path: cover, isVideo: false),
+      for (final path in ((x['additional_image_paths'] as List?) ?? const []).whereType<String>())
+        (path: path, isVideo: false),
     ];
+    void moveMedia(int delta) {
+      final next = photoIndex + delta;
+      if (next >= 0 && next < gallery.length && mediaPager.hasClients) {
+        mediaPager.animateToPage(next, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+      }
+    }
     final photo = ClipRRect(
       borderRadius: BorderRadius.circular(wide ? 20 : 0),
       child: AspectRatio(
         aspectRatio: 1,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            PageView.builder(
-              itemCount: imagePaths.length,
-              onPageChanged: (index) => setState(() => photoIndex = index),
-              itemBuilder: (_, index) => ListingImage(
-                path: imagePaths[index],
-                size: double.infinity,
-              ),
-            ),
-            if (imagePaths.length > 1)
-              Positioned(
-                right: 12,
-                bottom: 12,
-                child: Chip(label: Text('${photoIndex + 1}/${imagePaths.length}')),
-              ),
-            if (x['video_path'] is String)
-              Positioned(left: 12, bottom: 12, child: FilledButton.tonalIcon(
-                onPressed: () => openPassyMedia(context, 'listing-videos', x['video_path'] as String),
-                icon: const Icon(Icons.play_circle_outline), label: const Text('Xem video'))),
-          ],
-        ),
+        child: Column(children: [
+          Expanded(child: PageView.builder(
+            controller: mediaPager,
+            itemCount: gallery.length,
+            onPageChanged: (index) => setState(() => photoIndex = index),
+            itemBuilder: (_, index) {
+              final slide = gallery[index];
+              if (!slide.isVideo) return ListingImage(path: slide.path, size: double.infinity);
+              if (index != photoIndex) return ListingImage(path: cover, size: double.infinity);
+              return ListingVideo(
+                key: ValueKey(slide.path),
+                url: db.storage.from('listing-videos').getPublicUrl(slide.path),
+                poster: cover.isEmpty ? '' : db.storage.from('listing-images').getPublicUrl(cover),
+                onSwipe: moveMedia,
+              );
+            },
+          )),
+          if (gallery.length > 1)
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton(tooltip: 'Tệp trước', onPressed: photoIndex == 0 ? null : () => moveMedia(-1),
+                icon: const Icon(Icons.chevron_left)),
+              Text('${photoIndex + 1}/${gallery.length}'),
+              IconButton(tooltip: 'Tệp tiếp theo', onPressed: photoIndex == gallery.length - 1 ? null : () => moveMedia(1),
+                icon: const Icon(Icons.chevron_right)),
+            ]),
+        ]),
       ),
     );
     final sellerCard = InkWell(

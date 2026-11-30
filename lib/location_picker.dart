@@ -636,7 +636,7 @@ List<String> searchMarketAreaLabels(String query) {
   final normalized = _searchKey(query);
   if (normalized.isEmpty) return const [];
   return marketAreasByProvince.entries.expand((entry) => entry.value)
-      .where((area) => _searchKey(displayMarketArea(area)).contains(normalized) ||
+      .where((area) => _searchKey(displayMarketArea(area).replaceAll(' · ', ' ')).contains(normalized.replaceAll(' · ', ' ')) ||
           _searchKey(area).contains(normalized)).take(25).toList();
 }
 
@@ -667,5 +667,5 @@ String displayMarketArea(String label, {bool short = false}) {
   final unit = stripPrefix(parts.first);
   if (short) return unit;
   final province = parts.length > 1 ? parts.last : marketProvince(label);
-  return province == null ? unit : '$unit ${stripPrefix(province)}';
+  return province == null ? unit : '$unit · ${stripPrefix(province)}';
 }

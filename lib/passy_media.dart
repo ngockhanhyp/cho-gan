@@ -2,37 +2,12 @@ part of 'cloud_app.dart';
 
 typedef PassyMediaFile = ({Uint8List bytes, String mime});
 
-Future<PassyMediaFile?> pickPassyMedia({
-  bool camera = false,
-  bool video = false,
-}) async {
-  Uint8List? bytes;
-  if (camera) {
-    bytes = await capturePassyPhoto();
-  } else {
-    final picker = ImagePicker();
-    final file = video
-        ? await picker.pickVideo(source: ImageSource.gallery)
-        : await picker.pickImage(
-            source: ImageSource.gallery,
-            maxWidth: 1600,
-            imageQuality: 82,
-          );
-    if (file != null) {
-      if (await file.length() > (video ? 20 : 5) * 1024 * 1024) {
-        throw const FormatException('Tệp vượt quá dung lượng cho phép.');
-      }
-      bytes = await file.readAsBytes();
-    }
-  }
+Future<PassyMediaFile?> capturePassyMedia() async {
+  final bytes = await capturePassyPhoto();
   if (bytes == null) return null;
-  final mime = video ? _passyVideoMime(bytes) : _listingImageMime(bytes);
-  if (mime == null || bytes.length > (video ? 20 : 5) * 1024 * 1024) {
-    throw FormatException(
-      video
-          ? 'Chọn video MP4 hoặc WebM tối đa 20 MB.'
-          : 'Chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.',
-    );
+  final mime = _listingImageMime(bytes);
+  if (mime == null || bytes.length > 5 * 1024 * 1024) {
+    throw const FormatException('Chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.');
   }
   return (bytes: bytes, mime: mime);
 }
@@ -76,4 +51,39 @@ Future<void> openPassyMedia(
   } catch (_) {
     if (context.mounted) notice(context, 'Chưa mở được tệp.');
   }
+}
+
+Future<({List<PassyMediaFile> files, bool skipped})> pickMixedPassyMedia({
+  required int limit,
+  bool imagesOnly = false,
+}) async {
+  final picker = ImagePicker();
+  final chosen = imagesOnly
+      ? await picker.pickMultiImage(
+          limit: limit,
+          maxWidth: 1600,
+          imageQuality: 82,
+        )
+      : await picker.pickMultipleMedia(
+          limit: limit,
+          maxWidth: 1600,
+          imageQuality: 82,
+        );
+  final accepted = <PassyMediaFile>[];
+  var skipped = false;
+  for (final file in chosen.take(limit)) {
+    if (await file.length() > 20 * 1024 * 1024) {
+      skipped = true;
+      continue;
+    }
+    final bytes = await file.readAsBytes();
+    final image = _listingImageMime(bytes);
+    final mime = image ?? (imagesOnly ? null : _passyVideoMime(bytes));
+    if (mime == null || (image != null && bytes.length > 5 * 1024 * 1024)) {
+      skipped = true;
+      continue;
+    }
+    accepted.add((bytes: bytes, mime: mime));
+  }
+  return (files: accepted, skipped: skipped);
 }

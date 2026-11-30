@@ -35,7 +35,10 @@
       return resource.href;
     };
     node.style.width = node.style.height = '100%';
-    if (preview) node.style.pointerEvents = 'none';
+    if (preview) {
+      node.style.pointerEvents = 'none';
+      node.classList.add('passy-goong-preview');
+    }
     const map = new sdk.Map({
       container: node,
       style: authenticate('https://tiles.goong.io/assets/goong_map_web.json'),

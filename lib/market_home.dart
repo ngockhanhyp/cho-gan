@@ -299,27 +299,23 @@ extension MarketHome on _Home {
     return Card(
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Material(
-            color: Colors.white,
-            child: InkWell(
-              onTap: () => openMapMenu(wide),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                child: Row(children: [
-                  const Icon(Icons.place_outlined, size: 18, color: brand),
-                  const SizedBox(width: 7),
-                  Expanded(child: Text(displayMarketArea(marketMapLabel, short: true),
-                    maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  const Icon(Icons.keyboard_arrow_down, size: 19),
-                ]),
+      child: SizedBox(height: wide ? 178 : 165,
+        child: Stack(fit: StackFit.expand, children: [
+          IgnorePointer(child: mapView(true)),
+          Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+              child: FilledButton.tonalIcon(
+                onPressed: () => openMapMenu(wide),
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black87),
+                icon: const Icon(Icons.place_outlined, size: 18, color: brand),
+                label: Text('${displayMarketArea(marketMapLabel, short: true)} ▾',
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
           ),
-          SizedBox(height: wide ? 150 : 135, child: IgnorePointer(child: mapView(true))),
-        ],
+        ]),
       ),
     );
   }
