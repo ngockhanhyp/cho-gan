@@ -323,7 +323,7 @@ extension MarketHome on _Home {
           Align(
             alignment: Alignment.bottomRight,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 27),
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 7),
               child: TextButton.icon(
                 onPressed: () => openMapMenu(wide),
                 style: TextButton.styleFrom(
