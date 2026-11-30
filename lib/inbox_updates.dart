@@ -218,18 +218,39 @@ class _InboxNotificationButton extends State<InboxNotificationButton> {
 extension FirstVisitLocation on _Home {
   Future<void> requestFirstVisitLocation() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final scope = Uri.base.path.startsWith('/test/') ? 'test' : 'main';
-      final key = 'passy.first_location.$scope';
-      if (!mounted || prefs.getBool(key) == true) return;
-      await prefs.setBool(key, true);
       if (!mounted) return;
       final fix = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(timeLimit: Duration(seconds: 18)),
       );
-      if (mounted) firstVisitPosition = LatLng(fix.latitude, fix.longitude);
+      if (!mounted) return;
+      setState(() {
+        firstVisitPosition = LatLng(fix.latitude, fix.longitude);
+        nearbyPreviewRows = null;
+      });
+      unawaited(refreshNearbyPreview());
+      final label = await suggestedMarketArea(fix.latitude, fix.longitude);
+      if (mounted && label != null) setState(() => firstVisitArea = label);
     } catch (_) {
       // Visitors can continue nationwide and request location from the map later.
+    }
+  }
+
+  Future<void> refreshNearbyPreview() async {
+    final version = ++nearbyPreviewVersion;
+    final point = firstVisitPosition ?? defaultAccountPlace(db.auth.currentUser)?.location.point;
+    if (point == null) {
+      if (mounted && nearbyPreviewRows != null) setState(() => nearbyPreviewRows = null);
+      return;
+    }
+    try {
+      final result = await db.rpc('nearby_market_listings', params: {
+        'lat': point.latitude, 'lng': point.longitude, 'km': 10,
+      });
+      if (mounted && version == nearbyPreviewVersion) {
+        setState(() => nearbyPreviewRows = List<Map<String, dynamic>>.from(result as List));
+      }
+    } catch (_) {
+      if (mounted && version == nearbyPreviewVersion) setState(() => nearbyPreviewRows = null);
     }
   }
 }

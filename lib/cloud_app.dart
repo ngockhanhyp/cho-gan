@@ -42,6 +42,7 @@ part 'community.dart';
 part 'listing_edit.dart';
 part 'market_map.dart';
 part 'consignment.dart';
+part 'consignment_workflow.dart';
 part 'market_home.dart';
 part 'account_places.dart';
 part 'passy_media.dart';
@@ -504,6 +505,9 @@ class _Home extends State<Home> {
 
   final categories = categoryIcons.keys.toList();
   LatLng? firstVisitPosition;
+  String? firstVisitArea;
+  List<Map<String, dynamic>>? nearbyPreviewRows;
+  int nearbyPreviewVersion = 0;
   LatLng? marketAreaPoint;
   @override
   void initState() {
@@ -554,6 +558,7 @@ class _Home extends State<Home> {
 
   Future<void> refresh() async {
     final version = ++refreshVersion;
+    unawaited(refreshNearbyPreview());
     final currentArea = area;
     final expanded = wholeProvince;
     try {
@@ -897,7 +902,7 @@ class _Home extends State<Home> {
     ),
   );
 
-  List<Map<String, dynamic>> visibleMarketRows({bool acrossAreas = false}) => refineMarketRows(listings
+  List<Map<String, dynamic>> visibleMarketRows({bool acrossAreas = false, List<Map<String, dynamic>>? source}) => refineMarketRows((source ?? listings)
         .where(
           (x) =>
               (acrossAreas || marketIncludesListing(area, x['area'] as String, wholeProvince: wholeProvince)) &&
@@ -1818,6 +1823,10 @@ class _Home extends State<Home> {
                   if (mounted) await refreshStaff();
                 }, count: staff.pendingConsignments),
               if (staff.owner)
+                menu(Icons.warehouse_outlined, 'Điểm tiếp nhận ký gửi', () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const ConsignmentWarehousesPage()));
+                }),
+              if (staff.owner)
                 menu(Icons.dashboard_outlined, 'Quản trị Passy', () async {
                   await Navigator.pushNamed(context, '/admin');
                   if (mounted) await refreshStaff();
@@ -2698,22 +2707,11 @@ class _Compose extends State<Compose> {
   }
 
   Future<void> changePickup() async {
-    final places = savedAccountPlaces(db.auth.currentUser);
-    final choice = await showModalBottomSheet<String>(context: context, builder: (sheet) => SafeArea(
-      child: ListView(shrinkWrap: true, children: [
-        for (final item in places)
-          ListTile(leading: const Icon(Icons.place_outlined),
-            title: Text(item.label), subtitle: Text(displayMarketArea(item.location.area)), onTap: () => Navigator.pop(sheet, item.id)),
-        ListTile(leading: const Icon(Icons.add_location_alt_outlined),
-          title: const Text('Chọn địa điểm khác trên bản đồ'), onTap: () => Navigator.pop(sheet, 'new')),
-      ]),
-    ));
-    if (!mounted || choice == null) return;
-    final saved = places.where((item) => item.id == choice).firstOrNull;
-    final place = saved?.location ?? await selectAccountPlace(context, title: 'Chọn địa điểm giao dịch',
+    final selection = await pickListingPlace(context,
       currentArea: listingArea.isEmpty ? widget.area : listingArea, initial: pickupPoint);
+    final place = selection?.location;
     if (!mounted || place == null) return;
-    setState(() { pickupPoint = place.point; listingArea = place.area; pickupSource = saved?.label ?? 'Địa điểm khác'; });
+    setState(() { pickupPoint = place.point; listingArea = place.area; pickupSource = selection!.label; });
   }
 
   Future<void> _checkListingFields() async {

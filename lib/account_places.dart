@@ -132,3 +132,38 @@ class _AddressLabelDialogState extends State<AddressLabelDialog> {
     ],
   );
 }
+
+Future<SavedPlace?> pickListingPlace(
+  BuildContext context, {required String currentArea, LatLng? initial}
+) async {
+  final places = savedAccountPlaces(db.auth.currentUser);
+  final defaultId = defaultAccountPlace(db.auth.currentUser)?.id;
+  final choice = await showModalBottomSheet<int>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(child: ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * .65),
+      child: ListView(shrinkWrap: true, children: [
+        if (places.isNotEmpty) const ListTile(title: Text('Địa chỉ đã lưu')),
+        for (final (index, place) in places.indexed)
+          ListTile(
+            leading: const Icon(Icons.place_outlined),
+            title: Text(place.label),
+            subtitle: Text(displayMarketArea(place.location.area)),
+            trailing: place.id == defaultId ? const Text('Mặc định') : null,
+            onTap: () => Navigator.pop(sheet, index),
+          ),
+        ListTile(
+          leading: const Icon(Icons.add_location_alt_outlined),
+          title: const Text('Chọn địa điểm khác trên bản đồ'),
+          onTap: () => Navigator.pop(sheet, -1),
+        ),
+      ]),
+    )),
+  );
+  if (choice == null || !context.mounted) return null;
+  if (choice >= 0) return places[choice];
+  final point = await selectAccountPlace(context, title: 'Chọn địa điểm giao dịch',
+    currentArea: currentArea, initial: initial);
+  return point == null ? null : (id: '', label: 'Địa điểm khác', location: point);
+}
