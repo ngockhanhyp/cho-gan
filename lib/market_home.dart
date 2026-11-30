@@ -300,12 +300,12 @@ extension MarketHome on _Home {
       margin: EdgeInsets.zero, clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => openMapMenu(wide),
-        child: SizedBox(height: wide ? 92 : 68, child: Stack(
+        child: SizedBox(height: wide ? 178 : 165, child: Stack(
           fit: StackFit.expand,
           children: [
             IgnorePointer(child: mapView(true)),
-            Align(alignment: Alignment.centerLeft,
-              child: Padding(padding: const EdgeInsets.only(left: 10),
+            Align(alignment: Alignment.bottomLeft,
+              child: Padding(padding: const EdgeInsets.only(left: 10, bottom: 9),
                 child: Material(color: Colors.white, borderRadius: BorderRadius.circular(18),
                   child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [

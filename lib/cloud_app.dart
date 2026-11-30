@@ -796,8 +796,15 @@ class _Home extends State<Home> {
       icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: Icon(icon)),
     );
 
-  Widget storyShortcut() => headerIcon(
-    label: 'Câu chuyện Passy', icon: Icons.auto_awesome_outlined, action: showPassyStory,
+  Widget storyShortcut() => TextButton.icon(
+    onPressed: showPassyStory,
+    style: TextButton.styleFrom(
+      backgroundColor: const Color(0xFFF7E5E9),
+      foregroundColor: const Color(0xFF482329),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+    ),
+    icon: const Icon(Icons.auto_awesome_outlined, size: 17),
+    label: const PassyText('Câu chuyện Passy', style: TextStyle(fontWeight: FontWeight.w700)),
   );
 
   Widget header(bool wide) => Container(
@@ -825,7 +832,9 @@ class _Home extends State<Home> {
                         action: () => go(2), selected: page == 2, count: inboxUpdates.unreadCount),
                       headerIcon(label: db.auth.currentUser == null ? 'Đăng nhập' : 'Của tôi',
                         icon: Icons.person_outline, action: () => go(3), selected: page == 3),
-                      headerIcon(label: 'Đăng tin', icon: Icons.add_circle_outline, action: compose),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(onPressed: compose, icon: const Icon(Icons.add, size: 20),
+                        label: const PassyText('Đăng tin')),
                     ]
                   : [
                       logo(size: 30),
@@ -2553,7 +2562,7 @@ class _Compose extends State<Compose> {
   String category = 'Gia dụng';
   String condition = 'Đã qua sử dụng - tốt';
   String transactionMode = 'Bán';
-  final photos = <({Uint8List bytes, String mime})>[];
+  final photos = <({Uint8List bytes, String mime, bool captured})>[];
   bool picking = false;
   static const galleryLimit = 10;
   bool enhancedListings = false;
@@ -2646,7 +2655,7 @@ class _Compose extends State<Compose> {
           notice(context, 'Ảnh chụp vượt giới hạn 5 MB hoặc sai định dạng.');
           return;
         }
-        setState(() => photos.add((bytes: bytes, mime: mime)));
+        setState(() => photos.add((bytes: bytes, mime: mime, captured: kIsWeb)));
         return;
       }
       final picker = ImagePicker();
@@ -2666,7 +2675,7 @@ class _Compose extends State<Compose> {
           imageQuality: 80,
         );
       }
-      final selected = <({Uint8List bytes, String mime})>[];
+      final selected = <({Uint8List bytes, String mime, bool captured})>[];
       var skipped = false;
       for (final file in files.take(photoLimit - photos.length)) {
         final bytes = await file.readAsBytes();
@@ -2675,7 +2684,7 @@ class _Compose extends State<Compose> {
           skipped = true;
           continue;
         }
-        selected.add((bytes: bytes, mime: mime));
+        selected.add((bytes: bytes, mime: mime, captured: false));
       }
       if (!mounted) return;
       setState(() => photos.addAll(selected));
@@ -2833,7 +2842,18 @@ class _Compose extends State<Compose> {
                                 ),
                               ),
                             ),
-                            if (index == 0)
+                            if (photo.captured)
+                              const Positioned(
+                                left: 3, right: 3, bottom: 3,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(color: Colors.black87,
+                                    borderRadius: BorderRadius.all(Radius.circular(5))),
+                                  child: Padding(padding: EdgeInsets.all(3), child: Text('Chụp trong Passy',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700))),
+                                ),
+                              ),
+                            if (index == 0 && !photo.captured)
                               const Positioned(
                                 bottom: 6,
                                 left: 6,
