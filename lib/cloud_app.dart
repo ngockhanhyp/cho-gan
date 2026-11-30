@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
@@ -2696,7 +2697,8 @@ class _Compose extends State<Compose> {
           'image/webp' => 'webp',
           _ => 'jpg',
         };
-        final path = '$uid/$stamp-$index.$extension';
+        final origin = photo.captured ? '-passy-capture' : '';
+        final path = '$uid/$stamp-$index$origin.$extension';
         await db.storage.from('listing-images').uploadBinary(
           path,
           photo.bytes,
@@ -2836,18 +2838,7 @@ class _Compose extends State<Compose> {
                                 ),
                               ),
                             ),
-                            if (photo.captured)
-                              const Positioned(
-                                left: 3, right: 3, bottom: 3,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(color: Colors.black87,
-                                    borderRadius: BorderRadius.all(Radius.circular(5))),
-                                  child: Padding(padding: EdgeInsets.all(3), child: Text('Chụp trong Passy',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700))),
-                                ),
-                              ),
-                            if (index == 0 && !photo.captured)
+                            if (index == 0)
                               const Positioned(
                                 bottom: 6,
                                 left: 6,
@@ -3350,6 +3341,20 @@ class _Detail extends State<Detail> {
     );
   }
 
+  Widget galleryArrow(String label, IconData icon, VoidCallback action) => Padding(
+    padding: const EdgeInsets.all(4),
+    child: IconButton(
+      tooltip: label,
+      onPressed: action,
+      icon: Icon(icon),
+      style: IconButton.styleFrom(
+        foregroundColor: Colors.white,
+        backgroundColor: Colors.black.withValues(alpha: .24),
+        hoverColor: Colors.black.withValues(alpha: .35),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext c) {
     final x = widget.item;
@@ -3375,35 +3380,68 @@ class _Detail extends State<Detail> {
         mediaPager.animateToPage(next, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
       }
     }
+    final current = gallery[photoIndex.clamp(0, gallery.length - 1).toInt()];
     final photo = ClipRRect(
       borderRadius: BorderRadius.circular(wide ? 20 : 0),
       child: AspectRatio(
         aspectRatio: 1,
-        child: Column(children: [
-          Expanded(child: PageView.builder(
-            controller: mediaPager,
-            itemCount: gallery.length,
-            onPageChanged: (index) => setState(() => photoIndex = index),
-            itemBuilder: (_, index) {
-              final slide = gallery[index];
-              if (!slide.isVideo) return ListingImage(path: slide.path, size: double.infinity);
-              if (index != photoIndex) return ListingImage(path: cover, size: double.infinity);
-              return ListingVideo(
-                key: ValueKey(slide.path),
-                url: db.storage.from('listing-videos').getPublicUrl(slide.path),
-                poster: cover.isEmpty ? '' : db.storage.from('listing-images').getPublicUrl(cover),
-                onSwipe: moveMedia,
-              );
-            },
-          )),
+        child: Stack(fit: StackFit.expand, children: [
+          ScrollConfiguration(
+            behavior: ScrollConfiguration.of(c).copyWith(dragDevices: {
+              ...ScrollConfiguration.of(c).dragDevices,
+              PointerDeviceKind.mouse,
+            }),
+            child: PageView.builder(
+              controller: mediaPager,
+              itemCount: gallery.length,
+              onPageChanged: (index) => setState(() => photoIndex = index),
+              itemBuilder: (_, index) {
+                final slide = gallery[index];
+                if (!slide.isVideo) return ListingImage(path: slide.path, size: double.infinity);
+                if (index != photoIndex) return ListingImage(path: cover, size: double.infinity);
+                return ColoredBox(color: const Color(0xFF181818),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: wide && gallery.length > 1 ? 48 : 0),
+                    child: ListingVideo(
+                      key: ValueKey(slide.path),
+                      url: db.storage.from('listing-videos').getPublicUrl(slide.path),
+                      poster: cover.isEmpty ? '' : db.storage.from('listing-images').getPublicUrl(cover),
+                      onSwipe: moveMedia,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
           if (gallery.length > 1)
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              IconButton(tooltip: 'Tệp trước', onPressed: photoIndex == 0 ? null : () => moveMedia(-1),
-                icon: const Icon(Icons.chevron_left)),
-              Text('${photoIndex + 1}/${gallery.length}'),
-              IconButton(tooltip: 'Tệp tiếp theo', onPressed: photoIndex == gallery.length - 1 ? null : () => moveMedia(1),
-                icon: const Icon(Icons.chevron_right)),
-            ]),
+            Positioned(
+              right: 10,
+              bottom: current.isVideo ? null : 10,
+              top: current.isVideo ? 10 : null,
+              child: IgnorePointer(child: DecoratedBox(
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: .9),
+                  borderRadius: BorderRadius.circular(20)),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  child: Text('${photoIndex + 1}/${gallery.length}', style: const TextStyle(fontSize: 12))),
+              )),
+            ),
+          if (!current.isVideo && current.path.contains('-passy-capture.'))
+            Positioned(left: 10, bottom: 10, child: IgnorePointer(child: DecoratedBox(
+              decoration: BoxDecoration(color: Colors.black.withValues(alpha: .38),
+                borderRadius: BorderRadius.circular(10)),
+              child: const Padding(padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.camera_alt_outlined, size: 12, color: Colors.white),
+                  SizedBox(width: 4),
+                  Text('Passy', style: TextStyle(fontSize: 10, color: Colors.white)),
+                ])),
+            ))),
+          if (wide && photoIndex > 0)
+            Align(alignment: Alignment.centerLeft, child: galleryArrow(
+              'Ảnh hoặc video trước', Icons.chevron_left, () => moveMedia(-1))),
+          if (wide && photoIndex < gallery.length - 1)
+            Align(alignment: Alignment.centerRight, child: galleryArrow(
+              'Ảnh hoặc video tiếp theo', Icons.chevron_right, () => moveMedia(1))),
         ]),
       ),
     );

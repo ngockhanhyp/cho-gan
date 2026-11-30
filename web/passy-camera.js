@@ -26,19 +26,6 @@ window.passyCapturePhoto = async () => {
         canvas.height = video.videoHeight * scale;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        // The detail gallery center-crops photos to a square.
-        const safeSide = Math.min(canvas.width, canvas.height);
-        const inset = Math.max(10, Math.round(safeSide * .045));
-        const size = Math.max(14, Math.round(safeSide * .048));
-        const right = Math.floor((canvas.width + safeSide) / 2) - inset;
-        const bottom = Math.floor((canvas.height + safeSide) / 2) - inset;
-        ctx.font = '700 ' + size + 'px sans-serif';
-        const text = 'Chụp trong Passy';
-        const width = ctx.measureText(text).width + size;
-        ctx.fillStyle = 'rgba(0,0,0,.78)';
-        ctx.fillRect(right - width, bottom - size * 1.75, width, size * 1.75);
-        ctx.fillStyle = '#fff';
-        ctx.fillText(text, right - width + size / 2, bottom - size / 2);
         picture = canvas.toDataURL('image/jpeg', .85).split(',')[1];
         dialog.close();
       };

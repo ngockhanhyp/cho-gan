@@ -20,13 +20,17 @@
     node.style.width = node.style.height = '100%';
     const map = new google.maps.Map(node, {center: {lat, lng}, zoom: hasPoint ? 15 : 5,
       streetViewControl: false, fullscreenControl: false, mapTypeControl: false});
-    const marker = new google.maps.Marker({map, position: hasPoint ? {lat, lng} : null});
+    const marker = new google.maps.Marker({map, draggable: true, position: hasPoint ? {lat, lng} : null});
+    const drag = marker.addListener('dragend', e => {
+      if (e.latLng) onPoint(e.latLng.lat(), e.latLng.lng());
+    });
     const click = map.addListener('click', e => {
       if (e.latLng) onPoint(e.latLng.lat(), e.latLng.lng());
     });
     return (latitude, longitude) => {
       if (latitude === undefined) {
         click.remove();
+        drag.remove();
         marker.setMap(null);
         return;
       }

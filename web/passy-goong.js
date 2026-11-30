@@ -80,7 +80,11 @@
 
   window.passyGoongPointMap = async (node, key, lat, lng, hasPoint, onPoint) => {
     const { sdk, map, dispose } = await createMap(node, key, lat, lng, hasPoint ? 15 : 5);
-    const marker = new sdk.Marker({color: '#ff6f32'});
+    const marker = new sdk.Marker({color: '#ff6f32', draggable: true});
+    marker.on('dragend', () => {
+      const point = marker.getLngLat();
+      onPoint(point.lat, point.lng);
+    });
     if (hasPoint) marker.setLngLat([lng, lat]).addTo(map);
     map.on('click', ({lngLat}) => onPoint(lngLat.lat, lngLat.lng));
     return (latitude, longitude) => {

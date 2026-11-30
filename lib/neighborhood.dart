@@ -162,10 +162,14 @@ class _PointPickerState extends State<_PointPicker> {
                           Marker(
                             point: point!,
                             alignment: Alignment.topCenter,
-                            child: const Icon(
-                              Icons.location_on,
-                              size: 38,
-                              color: brand,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onPanUpdate: (event) {
+                                final camera = controller.camera;
+                                final next = camera.latLngToScreenOffset(point!) + event.delta;
+                                setState(() => point = camera.screenOffsetToLatLng(next));
+                              },
+                              child: const Icon(Icons.location_on, size: 38, color: brand),
                             ),
                           ),
                         ],
@@ -182,7 +186,7 @@ class _PointPickerState extends State<_PointPicker> {
             padding: const EdgeInsets.all(12),
             child: Column(
               children: [
-                const Text('Chạm lên bản đồ để đặt hoặc chỉnh ghim.'),
+                const Text('Kéo ghim đến đúng chỗ, hoặc chạm vào điểm mới trên bản đồ.'),
                 Wrap(
                   spacing: 8,
                   children: [
