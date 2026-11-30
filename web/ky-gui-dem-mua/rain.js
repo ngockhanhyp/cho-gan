@@ -29,15 +29,16 @@
     return tile;
   }
 
-  const drops = Array.from({length: 58}, () => ({
+  const drops = Array.from({length: 108}, () => ({
     x: 608 + Math.random() * 163,
     phase: Math.random(),
-    speed: .09 + Math.random() * .27,
-    length: 4 + Math.random() * 15,
-    opacity: .08 + Math.random() * .26,
+    speed: .18 + Math.random() * .42,
+    length: 7 + Math.random() * 24,
+    opacity: .09 + Math.random() * .33,
   }));
 
   let backdrop;
+  let curtain;
   let shade;
   let page;
   let animation = 0;
@@ -67,29 +68,49 @@
     ctx.restore();
   }
 
+  // Each dip has its own depth and length. Interpolate the rise and fall
+  // instead of cutting between full brightness and darkness.
+  const lightBeats = [
+    [0, .88], [.65, .96], [1.08, .21], [1.52, .89],
+    [2.2, .94], [2.63, .12], [3.03, .8], [3.45, .33],
+    [4.05, .93], [5.08, .98], [5.67, .43], [6.15, .79],
+    [6.58, .2], [7.34, .97], [8.4, .88],
+  ];
+
+  function lampLevel(t) {
+    const phase = t % lightBeats.at(-1)[0];
+    const end = lightBeats.findIndex(([time]) => time > phase);
+    const [startTime, startLevel] = lightBeats[end - 1];
+    const [endTime, endLevel] = lightBeats[end];
+    const fraction = (phase - startTime) / (endTime - startTime);
+    const smooth = fraction * fraction * (3 - 2 * fraction);
+    return startLevel + (endLevel - startLevel) * smooth;
+  }
+
   function render(t) {
     ctx.drawImage(backdrop, 0, 0);
-    const wind = Math.sin(t * 1.88) * .76 + Math.sin(t * 2.93 + .5) * .24;
-    sway(shade, 397, 126, 530, 299, wind * .047);
+    const gust = Math.max(0, Math.sin(t * 1.24 - .44)) ** 2;
+    const wind = Math.sin(t * 1.72) * .3 + gust * .7;
+    sway(curtain, 348, 0, 502, 8, -wind * .092);
+    sway(shade, 397, 126, 530, 299, wind * .051);
 
-    // Lift the free end, then let the page settle against the binding.
-    const lift = Math.max(0, Math.sin(t * 1.66 + .15)) ** 2;
-    sway(page, 304, 330, 444, 367, lift * .093);
+    // The free end of the page catches the gust a beat after the curtain.
+    const lift = Math.max(0, Math.sin((t - .18) * 1.24 - .44)) ** 3;
+    sway(page, 304, 330, 444, 367, lift * .135);
 
-    // Blend with the photograph so both the lit surfaces and the shadows respond.
-    const pulse = .5 + Math.sin(t * 2.4 + 1) * .31 +
-      Math.sin(t * 3.8) * .13 + Math.sin(t * 6.4 + .8) * .06;
+    const pulse = lampLevel(t);
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
-    const shadow = '56, 39, 35';
-    glow(518, 234, 128, 1.1, (1 - pulse) * .49, shadow);
-    glow(505, 402, 174, .31, (1 - pulse) * .64, shadow);
-    glow(411, 365, 112, .48, (1 - pulse) * .47, shadow);
+    const shadow = '34, 28, 37';
+    glow(518, 224, 151, 1.15, (1 - pulse) * .65, shadow);
+    glow(501, 398, 204, .40, (1 - pulse) * .69, shadow);
+    glow(452, 180, 110, 1.48, (1 - pulse) * .41, shadow);
     ctx.globalCompositeOperation = 'screen';
-    const amber = '247, 143, 51';
-    glow(515 + wind * 5, 234, 130, 1.05, pulse * .39, amber);
-    glow(505 + wind * 9, 402, 178, .31, pulse * .47, amber);
-    glow(416, 363, 112, .48, pulse * .31, amber);
+    const amber = '247, 139, 48';
+    glow(515 + wind * 5, 228, 153, 1.05, pulse * .46, amber);
+    glow(505 + wind * 9, 402, 202, .36, pulse * .51, amber);
+    glow(447, 174, 111, 1.44, pulse * .24, amber);
+    glow(412, 365, 104, .46, pulse * .29, amber);
     ctx.restore();
 
     ctx.save();
@@ -108,15 +129,15 @@
     for (const drop of drops) {
       const progress = (drop.phase + t * drop.speed) % 1;
       const y = progress * 314 - 18;
-      const x = drop.x + y * .08;
-      const streak = ctx.createLinearGradient(x, y, x + 1.4, y + drop.length);
+      const x = drop.x + y * .08 + wind * 5;
+      const streak = ctx.createLinearGradient(x, y, x + 2.3, y + drop.length);
       streak.addColorStop(0, 'rgba(170, 215, 255, 0)');
       streak.addColorStop(1, `rgba(178, 223, 255, ${drop.opacity})`);
       ctx.strokeStyle = streak;
       ctx.lineWidth = .8;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + 1.4, y + drop.length);
+      ctx.lineTo(x + 2.3, y + drop.length);
       ctx.stroke();
     }
     ctx.restore();
@@ -160,6 +181,8 @@
     backdrop.width = width;
     backdrop.height = height;
     backdrop.getContext('2d').drawImage(photo, 0, 0, width, height);
+    curtain = makePatch(348, 0, 259, 189,
+      [[27, 2], [240, 2], [247, 100], [242, 147], [188, 145], [159, 158], [79, 182], [27, 167]], 12);
     // Include a margin of background so the old edges do not show through the sway.
     shade = makePatch(397, 126, 252, 182,
       [[16, 151], [58, 18], [154, 15], [211, 40], [235, 151], [218, 163], [47, 164]], 8);
