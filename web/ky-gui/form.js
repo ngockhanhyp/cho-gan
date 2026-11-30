@@ -147,7 +147,7 @@ function showStep(step, focus = true) {
   });
   back.hidden = step === 0 || step === 3;
   next.hidden = step === 3;
-  next.textContent = step === 2 ? 'Gửi thử yêu cầu →' : 'Tiếp tục →';
+  next.textContent = step === 2 ? 'Gửi thử yêu cầu' : 'Tiếp tục';
   if (focus) screens[step].querySelector('h3').focus();
 }
 

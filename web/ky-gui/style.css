@@ -104,3 +104,4 @@ footer { border-top: 1px solid var(--line); }
 .questions details:last-child { border-bottom: 1px solid var(--line); }
 .questions summary { cursor: pointer; font-weight: 700; }
 .questions details p { max-width: 64ch; margin-bottom: 0; color: var(--muted); font-size: 14px; }
+.arrow { width: 8px; height: 8px; border-top: 2px solid; border-right: 2px solid; transform: rotate(45deg); }
