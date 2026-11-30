@@ -690,6 +690,8 @@ class _Home extends State<Home> {
           )
         : page == 2
         ? inbox()
+        : page == 4
+        ? marketplaceMapTab(wide)
         : profile();
     return Scaffold(
       backgroundColor: Colors.white,
@@ -710,8 +712,8 @@ class _Home extends State<Home> {
       bottomNavigationBar: wide
           ? null
           : NavigationBar(
-              selectedIndex: page,
-              onDestinationSelected: go,
+              selectedIndex: const [0, 1, 4, 2, 3].indexOf(page),
+              onDestinationSelected: (index) => go(const [0, 1, 4, 2, 3][index]),
               backgroundColor: Colors.white,
               indicatorColor: const Color(0xFFFFE5D5),
               destinations: [
@@ -724,6 +726,11 @@ class _Home extends State<Home> {
                   icon: Icon(Icons.apartment_outlined),
                   selectedIcon: Icon(Icons.apartment),
                   label: tr('Cộng đồng'),
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.map_outlined),
+                  selectedIcon: const Icon(Icons.map),
+                  label: tr('Bản đồ'),
                 ),
                 NavigationDestination(
                   icon: Badge(isLabelVisible: inboxUpdates.unreadCount > 0, label: Text('${inboxUpdates.unreadCount}'), child: const Icon(Icons.chat_bubble_outline)),

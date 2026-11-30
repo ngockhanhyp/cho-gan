@@ -296,9 +296,6 @@ extension MarketHome on _Home {
 
     if (full) return mapView(false);
 
-    final label = browseCenter != null || area != nationwideMarket
-        ? area
-        : defaultAccountPlace(db.auth.currentUser)?.location.area ?? nationwideMarket;
     return Card(
       margin: EdgeInsets.zero, clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -314,7 +311,7 @@ extension MarketHome on _Home {
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       const Icon(Icons.place_outlined, size: 17, color: brand),
                       const SizedBox(width: 5),
-                      Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      Flexible(child: Text(marketMapLabel, maxLines: 1, overflow: TextOverflow.ellipsis)),
                       const Icon(Icons.keyboard_arrow_down, size: 18),
                     ]),
                   ),
@@ -326,7 +323,30 @@ extension MarketHome on _Home {
     );
   }
 
-  Future<void> openMapMenu(bool wide) async {
+  String get marketMapLabel => browseCenter != null || area != nationwideMarket
+      ? area
+      : defaultAccountPlace(db.auth.currentUser)?.location.area ?? nationwideMarket;
+
+  Widget marketplaceMapTab(bool wide) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: OutlinedButton.icon(
+            onPressed: () => openMapMenu(wide, showFullShortcut: false),
+            icon: const Icon(Icons.place_outlined, size: 18),
+            label: Text('$marketMapLabel ▾'),
+          ),
+        ),
+      ),
+      Expanded(child: nearbyMap(
+        visibleMarketRows(acrossAreas: browseCenter != null), wide: wide, full: true)),
+    ],
+  );
+
+  Future<void> openMapMenu(bool wide, {bool showFullShortcut = true}) async {
     var query = '';
     var locating = false;
     final result = await showModalBottomSheet<({String? area, LatLng? point, bool full})>(
@@ -365,7 +385,7 @@ extension MarketHome on _Home {
                 for (final item in savedAccountPlaces(db.auth.currentUser))
                   ListTile(title: Text(item.label), subtitle: Text(item.location.area),
                     onTap: () => Navigator.pop(sheet, (area: item.location.area, point: item.location.point, full: false))),
-                ListTile(title: const Text('Mở bản đồ'), onTap: () => Navigator.pop(sheet, (area: null, point: null, full: true))),
+                if (showFullShortcut) ListTile(title: const Text('Mở bản đồ'), onTap: () => Navigator.pop(sheet, (area: null, point: null, full: true))),
               ] else for (final name in searchMarketAreaLabels(query))
                 ListTile(title: Text(name), onTap: () => Navigator.pop(sheet, (area: name, point: null, full: false))),
             ])),
