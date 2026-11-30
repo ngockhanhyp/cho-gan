@@ -203,7 +203,7 @@ extension MarketHome on _Home {
                   value: onlyAvailable, onChanged: (value) => update(() => onlyAvailable = value)),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  secondary: Image.asset('assets/brand/passy_handled.png', width: 26, height: 18),
+                  secondary: passyHandledMark(),
                   title: const Text('Chỉ xem tin do Passy xử lý'),
                   value: onlyPassyHandled,
                   onChanged: (value) => update(() => onlyPassyHandled = value),

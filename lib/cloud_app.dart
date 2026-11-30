@@ -1784,6 +1784,13 @@ class _Home extends State<Home> {
   }
 }
 
+Widget passyHandledMark() => SvgPicture.asset(
+  'assets/brand/passy_handled.svg',
+  width: 30,
+  height: 20,
+  semanticsLabel: 'Xử lý bởi Passy',
+);
+
 class MarketplaceListingTitle extends StatelessWidget {
   const MarketplaceListingTitle(
     this.listing, {
@@ -1808,14 +1815,11 @@ class MarketplaceListingTitle extends StatelessWidget {
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Padding(
-            padding: const EdgeInsetsDirectional.only(end: 4),
+            padding: const EdgeInsetsDirectional.only(end: 5),
             child: Tooltip(
               message: 'Xử lý bởi Passy',
-              child: Image.asset(
-                'assets/brand/passy_handled.png',
-                width: 26,
-                height: 18,
-              ),
+              excludeFromSemantics: true,
+              child: passyHandledMark(),
             ),
           ),
         ),
