@@ -449,6 +449,7 @@ class _Home extends State<Home> {
   int refreshVersion = 0;
   String transactionFilter = 'Tất cả';
   bool availableOnly = false;
+  bool passyHandledOnly = false;
   String marketSort = 'default';
   final feedScroll = ScrollController();
   final resultsRow = GlobalKey();
@@ -1211,8 +1212,8 @@ class _Home extends State<Home> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        listing['title'] ?? '',
+                      MarketplaceListingTitle(
+                        listing,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
@@ -1317,8 +1318,8 @@ class _Home extends State<Home> {
             ),
           ),
           const SizedBox(height: 10),
-          Text(
-            x['title'] ?? '',
+          MarketplaceListingTitle(
+            x,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 15, height: 1.35),
@@ -1779,6 +1780,50 @@ class _Home extends State<Home> {
           style: TextStyle(color: muted, height: 1.6, fontSize: 13),
         ),
       ],
+    );
+  }
+}
+
+class MarketplaceListingTitle extends StatelessWidget {
+  const MarketplaceListingTitle(
+    this.listing, {
+    this.maxLines,
+    this.overflow,
+    this.style,
+  });
+
+  final Map<String, dynamic> listing;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = listing['title'] as String? ?? '';
+    if (listing['handled_by_passy'] != true) {
+      return Text(title, maxLines: maxLines, overflow: overflow, style: style);
+    }
+    return Text.rich(
+      TextSpan(children: [
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(end: 4),
+            child: Tooltip(
+              message: 'Xử lý bởi Passy',
+              child: Image.asset(
+                'assets/brand/passy_handled.png',
+                width: 26,
+                height: 18,
+              ),
+            ),
+          ),
+        ),
+        TextSpan(text: title),
+      ]),
+      maxLines: maxLines,
+      overflow: overflow,
+      style: style,
     );
   }
 }
@@ -3426,7 +3471,9 @@ class _Detail extends State<Detail> {
               )),
             ),
           if (!current.isVideo && current.path.contains('-passy-capture.'))
-            Positioned(left: 10, bottom: 10, child: IgnorePointer(child: DecoratedBox(
+            Positioned(left: 10, bottom: 10, child: Tooltip(
+              message: 'Ảnh chụp bằng Passy',
+              child: DecoratedBox(
               decoration: BoxDecoration(color: Colors.black.withValues(alpha: .38),
                 borderRadius: BorderRadius.circular(10)),
               child: const Padding(padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
@@ -3487,8 +3534,8 @@ class _Detail extends State<Detail> {
       children: [
         Row(children: [StatusBadge(x['status']), const Spacer()]),
         const SizedBox(height: 10),
-        Text(
-          x['title'] ?? '',
+        MarketplaceListingTitle(
+          x,
           style: TextStyle(fontSize: wide ? 28 : 22, fontWeight: FontWeight.w800, height: 1.3),
         ),
         const SizedBox(height: 6),
