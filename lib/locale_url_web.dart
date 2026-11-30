@@ -12,15 +12,18 @@ void updateLocaleUrl(String code) {
 void reloadPassyHome() {
   final current = Uri.parse(web.window.location.href);
   final preview = current.path.startsWith('/test/');
-  final target = current.replace(
+  final target = Uri(
+    scheme: current.scheme,
+    host: current.host,
+    port: current.hasPort ? current.port : null,
     path: preview ? '/test/' : '/',
     queryParameters: {
       'app': '1',
       if (current.queryParameters['lang'] case final code?) 'lang': code,
     },
-    fragment: '',
   );
-  if (target.toString() == web.window.location.href) {
+  if (current.path == target.path && current.query == target.query) {
+    if (current.hasFragment) web.window.history.replaceState(null, '', target.toString());
     web.window.location.reload();
   } else {
     web.window.location.assign(target.toString());
