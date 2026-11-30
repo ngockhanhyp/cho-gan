@@ -1784,10 +1784,10 @@ class _Home extends State<Home> {
   }
 }
 
-Widget passyHandledMark() => SvgPicture.asset(
+Widget passyHandledMark({double height = 20}) => SvgPicture.asset(
   'assets/brand/passy_handled.svg',
-  width: 30,
-  height: 20,
+  width: height * 1.5,
+  height: height,
   semanticsLabel: 'Xử lý bởi Passy',
 );
 
@@ -1810,16 +1810,18 @@ class MarketplaceListingTitle extends StatelessWidget {
     if (listing['handled_by_passy'] != true) {
       return Text(title, maxLines: maxLines, overflow: overflow, style: style);
     }
+    final titleSize = style?.fontSize ?? DefaultTextStyle.of(context).style.fontSize ?? 16;
+    final badgeHeight = titleSize * 1.25;
     return Text.rich(
       TextSpan(children: [
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
           child: Padding(
-            padding: const EdgeInsetsDirectional.only(end: 5),
+            padding: EdgeInsetsDirectional.only(end: badgeHeight / 4),
             child: Tooltip(
               message: 'Xử lý bởi Passy',
               excludeFromSemantics: true,
-              child: passyHandledMark(),
+              child: passyHandledMark(height: badgeHeight),
             ),
           ),
         ),
