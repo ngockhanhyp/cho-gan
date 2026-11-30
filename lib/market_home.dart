@@ -321,13 +321,20 @@ extension MarketHome on _Home {
               child: Chip(label: Text('Chưa có tin được ghim trong khu vực')),
             )),
           Align(
-            alignment: Alignment.bottomLeft,
+            alignment: Alignment.bottomRight,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 28),
-              child: FilledButton.tonalIcon(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 27),
+              child: TextButton.icon(
                 onPressed: () => openMapMenu(wide),
-                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black87),
-                icon: const Icon(Icons.place_outlined, size: 18, color: brand),
+                style: TextButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: Colors.black87,
+                  minimumSize: const Size(0, 29),
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+                icon: const Icon(Icons.place_outlined, size: 14, color: brand),
                 label: Text('${displayMarketArea(marketMapLabel, short: true)} ▾',
                   maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
