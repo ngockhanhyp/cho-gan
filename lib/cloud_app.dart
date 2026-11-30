@@ -35,6 +35,7 @@ import 'place_search.dart';
 part 'neighborhood.dart';
 part 'trust.dart';
 part 'owner_console.dart';
+part 'staff_permissions.dart';
 part 'owner_data.dart';
 part 'owner_import.dart';
 part 'community.dart';
@@ -465,6 +466,42 @@ class _Home extends State<Home> {
   bool loading = true;
   String? error;
   StreamSubscription<AuthState>? auth;
+  Timer? staffTimer;
+  String? staffAccount;
+  StaffSummary staff = const StaffSummary();
+  bool staffLoaded = false;
+  int staffRequest = 0;
+
+  Future<void> refreshStaff({bool announce = false}) async {
+    final uid = db.auth.currentUser?.id;
+    final version = ++staffRequest;
+    if (staffAccount != uid) {
+      setState(() {
+        staffAccount = uid;
+        staff = const StaffSummary();
+        staffLoaded = false;
+      });
+    }
+    if (uid == null) return;
+    try {
+      final current = await StaffSummary.load();
+      if (!mounted || version != staffRequest || db.auth.currentUser?.id != uid) return;
+      final updates = [
+        if (current.reports && current.pendingReports > staff.pendingReports) 'báo cáo',
+        if (current.consignments && current.pendingConsignments > staff.pendingConsignments) 'yêu cầu ký gửi',
+      ];
+      if (announce && staffLoaded && updates.isNotEmpty) {
+        notice(context, 'Có ${updates.join(' và ')} mới cần xử lý.');
+      }
+      setState(() {
+        staff = current;
+        staffLoaded = true;
+      });
+    } catch (_) {
+      // Retain the latest counts through a temporary connection failure.
+    }
+  }
+
   final categories = categoryIcons.keys.toList();
   LatLng? firstVisitPosition;
   LatLng? marketAreaPoint;
@@ -473,6 +510,8 @@ class _Home extends State<Home> {
     super.initState();
     refresh();
     inboxUpdates.start();
+    unawaited(refreshStaff());
+    staffTimer = Timer.periodic(const Duration(seconds: 20), (_) => refreshStaff(announce: true));
     if (kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) => requestFirstVisitLocation());
     WidgetsBinding.instance.addPostFrameCallback((_) => maybeIntroducePassy());
     if (widget.authMessage != null) {
@@ -487,6 +526,7 @@ class _Home extends State<Home> {
         setState(() => browseCenter = null);
       }
       refresh();
+      unawaited(refreshStaff());
       if (state.event == AuthChangeEvent.signedIn) {
         WidgetsBinding.instance.addPostFrameCallback((_) => maybeIntroducePassy());
       }
@@ -506,6 +546,7 @@ class _Home extends State<Home> {
   @override
   void dispose() {
     auth?.cancel();
+    staffTimer?.cancel();
     inboxUpdates.dispose();
     feedScroll.dispose();
     super.dispose();
@@ -631,6 +672,7 @@ class _Home extends State<Home> {
 
   void go(int i) {
     setState(() => page = i);
+    if (i == 3) unawaited(refreshStaff());
     refresh();
   }
 
@@ -741,8 +783,8 @@ class _Home extends State<Home> {
                   label: tr('Trò chuyện'),
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person),
+                  icon: staffCountBadge(staff.total, const Icon(Icons.person_outline)),
+                  selectedIcon: staffCountBadge(staff.total, const Icon(Icons.person)),
                   label: tr('Của tôi'),
                 ),
               ],
@@ -834,7 +876,7 @@ class _Home extends State<Home> {
                       headerIcon(label: 'Trò chuyện', icon: Icons.chat_bubble_outline,
                         action: () => go(2), selected: page == 2, count: inboxUpdates.unreadCount),
                       headerIcon(label: db.auth.currentUser == null ? 'Đăng nhập' : 'Của tôi',
-                        icon: Icons.person_outline, action: () => go(3), selected: page == 3),
+                        icon: Icons.person_outline, action: () => go(3), selected: page == 3, count: staff.total),
                       const SizedBox(width: 8),
                       FilledButton.icon(onPressed: compose, icon: const Icon(Icons.add, size: 20),
                         label: const PassyText('Đăng tin')),
@@ -1619,10 +1661,12 @@ class _Home extends State<Home> {
         ],
       ),
     );
-    Widget menu(IconData icon, String text, VoidCallback onTap, {Color? color}) => ListTile(
+    Widget menu(IconData icon, String text, VoidCallback onTap, {Color? color, int count = 0}) => ListTile(
       leading: Icon(icon, color: color),
       title: PassyText(text, style: TextStyle(color: color)),
-      trailing: const Icon(Icons.chevron_right, color: Colors.black26),
+      trailing: count == 0
+          ? const Icon(Icons.chevron_right, color: Colors.black26)
+          : Badge(label: Text('$count')),
       onTap: onTap,
     );
     return PageBody(
@@ -1645,6 +1689,13 @@ class _Home extends State<Home> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         PassyText(name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                        if (staff.isStaff)
+                          Chip(
+                            avatar: const Icon(Icons.admin_panel_settings_outlined, size: 16),
+                            label: Text(staff.owner ? 'Quản trị viên cấp cao' : 'Quản trị viên được ủy quyền'),
+                            backgroundColor: brandSoft,
+                            visualDensity: VisualDensity.compact,
+                          ),
                         const SizedBox(height: 4),
                         PassyText('Khu vực đang xem · $area', style: const TextStyle(color: muted)),
                       ],
@@ -1756,16 +1807,21 @@ class _Home extends State<Home> {
             children: [
               menu(Icons.verified_user_outlined, 'Giao dịch an toàn', safetyTips),
               const Divider(),
-              menu(
-                Icons.admin_panel_settings_outlined,
-                'Quản trị báo cáo',
-                () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const ModerationPage()),
-                ),
-              ),
-              const Divider(),
-              menu(Icons.dashboard_outlined, 'Quản trị Passy', () => Navigator.pushNamed(context, '/admin')),
+              if (staff.reports)
+                menu(Icons.flag_outlined, 'Quản trị báo cáo', () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => const ModerationPage()));
+                  if (mounted) await refreshStaff();
+                }, count: staff.pendingReports),
+              if (staff.consignments)
+                menu(Icons.fact_check_outlined, 'Phê duyệt ký gửi', () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => const ConsignmentPage(staffQueue: true)));
+                  if (mounted) await refreshStaff();
+                }, count: staff.pendingConsignments),
+              if (staff.owner)
+                menu(Icons.dashboard_outlined, 'Quản trị Passy', () async {
+                  await Navigator.pushNamed(context, '/admin');
+                  if (mounted) await refreshStaff();
+                }),
               menu(Icons.logout_rounded, 'Đăng xuất', () async {
                 await db.auth.signOut();
                 refresh();

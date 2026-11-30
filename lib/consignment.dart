@@ -1,7 +1,8 @@
 part of 'cloud_app.dart';
 
 class ConsignmentPage extends StatefulWidget {
-  const ConsignmentPage({super.key});
+  const ConsignmentPage({super.key, this.staffQueue = false});
+  final bool staffQueue;
   @override
   State<ConsignmentPage> createState() => _ConsignmentPageState();
 }
@@ -19,13 +20,15 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   };
   String warehouse = 'Tòa Vinacomin, Hà Nội';
   bool staff = false;
+  bool loadingRequests = true;
+  String? requestError;
   List<Map<String, dynamic>> requests = [];
   bool busy = false;
   bool mediaEnabled = false, pickingMedia = false;
   final attachments = <PassyMediaFile>[];
 
   @override
-  void initState() { super.initState(); _loadStaff(); _checkMedia(); }
+  void initState() { super.initState(); _loadStaff(); if (!widget.staffQueue) _checkMedia(); }
 
   Future<void> _checkMedia() async {
     try {
@@ -63,13 +66,28 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   ]);
 
   Future<void> _loadStaff() async {
-    if (db.auth.currentUser == null) return;
+    final uid = db.auth.currentUser?.id;
     try {
-      final allowed = await db.rpc('is_moderator') as bool;
-      if (!mounted) return;
-      final rows = await db.from('consignment_requests').select().order('created_at', ascending: false).limit(100);
-      if (mounted) setState(() { staff = allowed; requests = rows; });
-    } catch (_) { /* Seller flow remains available if staff access is not configured. */ }
+      if (uid == null && !widget.staffQueue) return;
+      final allowed = widget.staffQueue &&
+          await db.rpc('has_passy_staff_permission', params: {'permission': 'consignments'}) == true;
+      if (widget.staffQueue && !allowed) {
+        throw const AuthException('Tài khoản chưa được cấp quyền phê duyệt ký gửi.');
+      }
+      final query = db.from('consignment_requests').select();
+      final rows = allowed
+          ? await query.order('created_at', ascending: false)
+          : await query.eq('owner_id', uid!).order('created_at', ascending: false).limit(100);
+      rows.sort((a, b) => (a['status'] == 'pending' || a['status'] == 'reviewing' ? 0 : 1)
+          .compareTo(b['status'] == 'pending' || b['status'] == 'reviewing' ? 0 : 1));
+      if (mounted && db.auth.currentUser?.id == uid) {
+        setState(() { staff = allowed; requests = rows; requestError = null; });
+      }
+    } catch (e) {
+      if (mounted) setState(() { staff = false; requests = []; requestError = friendly(e); });
+    } finally {
+      if (mounted) setState(() => loadingRequests = false);
+    }
   }
 
   Future<void> _editRequest(Map<String, dynamic> row) async {
@@ -153,8 +171,15 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const PassyText('Ký gửi tại Passy')),
+    appBar: AppBar(
+      title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : 'Ký gửi tại Passy'),
+      actions: [
+        if (widget.staffQueue)
+          IconButton(tooltip: 'Tải lại yêu cầu', onPressed: _loadStaff, icon: const Icon(Icons.refresh)),
+      ],
+    ),
     body: PageBody(maxWidth: 720, children: [
+      if (!widget.staffQueue) ...[
       PassyChapterPanel(chapter: passyChapters[1], compact: true),
       const SizedBox(height: 16),
       const Wrap(spacing: 8, runSpacing: 8, children: [
@@ -190,6 +215,9 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
         ]),
       ],
       FilledButton.icon(onPressed: busy ? null : submit, icon: const Icon(Icons.send_outlined), label: PassyText(busy ? 'Đang gửi…' : 'Gửi yêu cầu ký gửi')),
+      ],
+      if (widget.staffQueue && loadingRequests) const LinearProgressIndicator(),
+      if (widget.staffQueue && requestError != null) PassyText(requestError!),
       if (staff || requests.isNotEmpty) ...[
         const SizedBox(height: 30),
         SectionTitle(staff ? 'Yêu cầu ký gửi cần xử lý' : 'Yêu cầu của tôi'),

@@ -503,7 +503,7 @@ class _ModerationPage extends State<ModerationPage> {
 
   Future<void> load() async {
     try {
-      if (await db.rpc('is_moderator') != true) {
+      if (await db.rpc('has_passy_staff_permission', params: {'permission': 'reports'}) != true) {
         throw const AuthException('Tài khoản chưa được cấp quyền quản trị.');
       }
       final r = await db
