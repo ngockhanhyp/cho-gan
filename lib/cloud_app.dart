@@ -22,6 +22,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'location_picker.dart';
+import 'locale_url_stub.dart' if (dart.library.js_interop) 'locale_url_web.dart' show reloadPassyHome;
 import 'inbox_notifications_stub.dart' if (dart.library.js_interop) 'inbox_notifications_web.dart';
 import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
 import 'social_auth.dart';
@@ -741,7 +742,7 @@ class _Home extends State<Home> {
 
   Widget logo({double size = 34}) => InkWell(
     borderRadius: BorderRadius.circular(10),
-    onTap: () => browse('Tất cả'),
+    onTap: kIsWeb ? reloadPassyHome : () => browse('Tất cả'),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -776,16 +777,20 @@ class _Home extends State<Home> {
     ),
   );
 
-  Widget navLink(String label, int i) => TextButton(
-    onPressed: () => go(i),
-    child: PassyText(
-      label,
-      style: TextStyle(
-        fontSize: 15,
-        fontWeight: page == i ? FontWeight.w800 : FontWeight.w500,
-        color: page == i ? brand : Colors.black87,
+  Widget headerIcon({required String label, required IconData icon,
+    required VoidCallback action, bool selected = false, int count = 0}) => IconButton(
+      tooltip: tr(label),
+      onPressed: action,
+      isSelected: selected,
+      style: IconButton.styleFrom(
+        foregroundColor: selected ? brand : Colors.black87,
+        backgroundColor: selected ? brandSoft : null,
       ),
-    ),
+      icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: Icon(icon)),
+    );
+
+  Widget storyShortcut() => headerIcon(
+    label: 'Câu chuyện Passy', icon: Icons.auto_awesome_outlined, action: showPassyStory,
   );
 
   Widget header(bool wide) => Container(
@@ -808,49 +813,19 @@ class _Home extends State<Home> {
                       const SizedBox(width: 12),
                       Expanded(child: searchBox(compact: true)),
                       const SizedBox(width: 12),
-                      TextButton.icon(
-                        onPressed: showPassyStory,
-                        style: TextButton.styleFrom(
-                          backgroundColor: const Color(0xFFF7E5E9),
-                          foregroundColor: const Color(0xFF482329),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          shape: const StadiumBorder(),
-                        ),
-                        icon: const Icon(Icons.auto_awesome_outlined, size: 17),
-                        label: const PassyText('Câu chuyện Passy', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                      ),
-                      navLink(inboxUpdates.unreadCount == 0 ? 'Trò chuyện' : 'Trò chuyện (${inboxUpdates.unreadCount})', 2),
-                      navLink(
-                        db.auth.currentUser == null ? 'Đăng nhập' : 'Của tôi',
-                        3,
-                      ),
-                      const SizedBox(width: 12),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: brand,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 16,
-                          ),
-                        ),
-                        onPressed: compose,
-                        icon: const Icon(Icons.add, size: 20),
-                        label: const PassyText(
-                          'Đăng tin',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
+                      storyShortcut(),
+                      headerIcon(label: 'Trò chuyện', icon: Icons.chat_bubble_outline,
+                        action: () => go(2), selected: page == 2, count: inboxUpdates.unreadCount),
+                      headerIcon(label: db.auth.currentUser == null ? 'Đăng nhập' : 'Của tôi',
+                        icon: Icons.person_outline, action: () => go(3), selected: page == 3),
+                      headerIcon(label: 'Đăng tin', icon: Icons.add_circle_outline, action: compose),
                     ]
                   : [
                       logo(size: 30),
                       LanguagePicker(onChanged: () { if (mounted) setState(() {}); }),
                       const SizedBox(width: 8),
                       const Spacer(),
-                      IconButton(
-                        tooltip: tr('Tải lại'),
-                        onPressed: refresh,
-                        icon: const Icon(Icons.refresh),
-                      ),
+                      storyShortcut(),
                     ],
             ),
           ),
@@ -893,20 +868,6 @@ class _Home extends State<Home> {
                   children: [
                     if (!wide) ...[
                       searchBox(),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: showPassyStory,
-                          style: TextButton.styleFrom(
-                            backgroundColor: const Color(0xFFF7E5E9),
-                            foregroundColor: const Color(0xFF482329),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            shape: const StadiumBorder(),
-                          ),
-                          icon: const Icon(Icons.auto_awesome_outlined, size: 17),
-                          label: const PassyText('Câu chuyện Passy', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                        ),
-                      ),
                       const SizedBox(height: 8),
                     ],
                     if (search.isEmpty) ...[
