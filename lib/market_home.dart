@@ -297,28 +297,29 @@ extension MarketHome on _Home {
     if (full) return mapView(false);
 
     return Card(
-      margin: EdgeInsets.zero, clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => openMapMenu(wide),
-        child: SizedBox(height: wide ? 178 : 165, child: Stack(
-          fit: StackFit.expand,
-          children: [
-            IgnorePointer(child: mapView(true)),
-            Align(alignment: Alignment.bottomLeft,
-              child: Padding(padding: const EdgeInsets.only(left: 10, bottom: 9),
-                child: Material(color: Colors.white, borderRadius: BorderRadius.circular(18),
-                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.place_outlined, size: 17, color: brand),
-                      const SizedBox(width: 5),
-                      Flexible(child: Text(marketMapLabel, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      const Icon(Icons.keyboard_arrow_down, size: 18),
-                    ]),
-                  ),
-                ),
-              )),
-          ],
-        )),
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Colors.white,
+            child: InkWell(
+              onTap: () => openMapMenu(wide),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                child: Row(children: [
+                  const Icon(Icons.place_outlined, size: 18, color: brand),
+                  const SizedBox(width: 7),
+                  Expanded(child: Text(displayMarketArea(marketMapLabel, short: true),
+                    maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  const Icon(Icons.keyboard_arrow_down, size: 19),
+                ]),
+              ),
+            ),
+          ),
+          SizedBox(height: wide ? 150 : 135, child: IgnorePointer(child: mapView(true))),
+        ],
       ),
     );
   }
@@ -337,7 +338,7 @@ extension MarketHome on _Home {
           child: OutlinedButton.icon(
             onPressed: () => openMapMenu(wide, showFullShortcut: false),
             icon: const Icon(Icons.place_outlined, size: 18),
-            label: Text('$marketMapLabel ▾'),
+            label: Text('${displayMarketArea(marketMapLabel, short: true)} ▾'),
           ),
         ),
       ),
@@ -383,11 +384,11 @@ extension MarketHome on _Home {
               if (query.trim().isEmpty) ...[
                 ListTile(title: const Text('Toàn quốc'), onTap: () => Navigator.pop(sheet, (area: nationwideMarket, point: null, full: false))),
                 for (final item in savedAccountPlaces(db.auth.currentUser))
-                  ListTile(title: Text(item.label), subtitle: Text(item.location.area),
+                  ListTile(title: Text(item.label), subtitle: Text(displayMarketArea(item.location.area)),
                     onTap: () => Navigator.pop(sheet, (area: item.location.area, point: item.location.point, full: false))),
                 if (showFullShortcut) ListTile(title: const Text('Mở bản đồ'), onTap: () => Navigator.pop(sheet, (area: null, point: null, full: true))),
               ] else for (final name in searchMarketAreaLabels(query))
-                ListTile(title: Text(name), onTap: () => Navigator.pop(sheet, (area: name, point: null, full: false))),
+                ListTile(title: Text(displayMarketArea(name)), onTap: () => Navigator.pop(sheet, (area: name, point: null, full: false))),
             ])),
           ]),
         ),

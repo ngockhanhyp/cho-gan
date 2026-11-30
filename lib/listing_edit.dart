@@ -119,7 +119,7 @@ class _EditListing extends State<EditListing> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.place_outlined),
                 title: const Text('Địa điểm giao dịch'),
-                subtitle: Text(pin == null ? '$area · Chưa có ghim bản đồ' : '$area · Có ghim gần đúng'),
+                subtitle: Text(pin == null ? '${displayMarketArea(area)} · Chưa có ghim bản đồ' : '${displayMarketArea(area)} · Có ghim gần đúng'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: busy ? null : () async {
                   final selected = await selectAccountPlace(context,

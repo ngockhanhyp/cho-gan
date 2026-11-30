@@ -51,7 +51,7 @@ Future<AccountPlace?> selectAccountPlace(
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('Xác nhận phường / xã'),
-        content: Text(guess),
+        content: Text(displayMarketArea(guess)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),

@@ -776,7 +776,7 @@ class _Home extends State<Home> {
     decoration: InputDecoration(
       isDense: compact,
       prefixIcon: const Icon(Icons.search),
-      hintText: tr(browseCenter == null ? 'Tìm món đồ ở $area' : 'Tìm món đồ quanh đây'),
+      hintText: tr(browseCenter == null ? 'Tìm món đồ ở ${displayMarketArea(area)}' : 'Tìm món đồ quanh đây'),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(999),
         borderSide: BorderSide.none,
@@ -1111,7 +1111,7 @@ class _Home extends State<Home> {
                   ? 'Đồ cũ ở ${marketProvince(area)}'
                   : area == hanoiMarket
                   ? 'Đồ cũ mới đăng ở Hà Nội'
-                  : 'Đồ cũ mới đăng ở $area',
+                  : 'Đồ cũ mới đăng ở ${displayMarketArea(area)}',
               style: TextStyle(fontSize: wide ? 22 : 19, fontWeight: FontWeight.w800),
             ),
           ),
@@ -1217,7 +1217,7 @@ class _Home extends State<Home> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        [listing['area'], if(listing['distance_km'] != null) '≈ ${listing['distance_km']} km', ago(listing['created_at'])]
+                        [displayMarketArea('${listing['area'] ?? ''}'), if(listing['distance_km'] != null) '≈ ${listing['distance_km']} km', ago(listing['created_at'])]
                             .where((part) => part != null && part != '')
                             .join(' · '),
                         maxLines: 1,
@@ -1328,7 +1328,7 @@ class _Home extends State<Home> {
           ),
           const SizedBox(height: 2),
           Text(
-            [x['area'], if(x['distance_km'] != null) '≈ ${x['distance_km']} km', ago(x['created_at'])].where((s) => '${s ?? ''}'.isNotEmpty).join(' · '),
+            [displayMarketArea('${x['area'] ?? ''}'), if(x['distance_km'] != null) '≈ ${x['distance_km']} km', ago(x['created_at'])].where((s) => '${s ?? ''}'.isNotEmpty).join(' · '),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 13, color: Colors.black54),
@@ -2066,7 +2066,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
                       ListTile(
                         leading: Icon(place.id == defaultAddress ? Icons.star : Icons.place_outlined),
                         title: Text(place.label),
-                        subtitle: Text(place.id == defaultAddress ? '${place.location.area} · Mặc định' : place.location.area),
+                        subtitle: Text(place.id == defaultAddress ? '${displayMarketArea(place.location.area)} · Mặc định' : displayMarketArea(place.location.area)),
                         onTap: saving ? null : () => editAddress(place),
                         trailing: PopupMenuButton<String>(
                           enabled: !saving,
@@ -2593,7 +2593,7 @@ class _Compose extends State<Compose> {
       child: ListView(shrinkWrap: true, children: [
         for (final item in places)
           ListTile(leading: const Icon(Icons.place_outlined),
-            title: Text(item.label), subtitle: Text(item.location.area), onTap: () => Navigator.pop(sheet, item.id)),
+            title: Text(item.label), subtitle: Text(displayMarketArea(item.location.area)), onTap: () => Navigator.pop(sheet, item.id)),
         ListTile(leading: const Icon(Icons.add_location_alt_outlined),
           title: const Text('Chọn địa điểm khác trên bản đồ'), onTap: () => Navigator.pop(sheet, 'new')),
       ]),
@@ -2996,7 +2996,7 @@ class _Compose extends State<Compose> {
               label('Địa điểm giao dịch'),
               Card(child: ListTile(
                 leading: const Icon(Icons.place_outlined),
-                title: Text(pickupSource == null ? 'Chọn địa điểm giao dịch' : '$pickupSource · $listingArea'),
+                title: Text(pickupSource == null ? 'Chọn địa điểm giao dịch' : '$pickupSource · ${displayMarketArea(listingArea)}'),
                 subtitle: const Text('Tin tự hiện trên bản đồ với ghim gần đúng.'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: busy ? null : changePickup,
@@ -3425,7 +3425,7 @@ class _Detail extends State<Detail> {
                   PassyText(seller, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                   const SizedBox(height: 2),
                   PassyText(
-                    '${x['area']} · chưa xác minh khu vực',
+                    '${displayMarketArea(x['area'] as String)} · chưa xác minh khu vực',
                     style: const TextStyle(color: muted, fontSize: 13),
                   ),
                 ],
@@ -3448,7 +3448,7 @@ class _Detail extends State<Detail> {
         ),
         const SizedBox(height: 6),
         Text(
-          [tr(listingProductCategory(x)), x['area'], timeAgo(x['created_at'])]
+          [tr(listingProductCategory(x)), displayMarketArea('${x['area'] ?? ''}'), timeAgo(x['created_at'])]
               .where((s) => '${s ?? ''}'.isNotEmpty)
               .join(' · '),
           style: const TextStyle(color: muted),

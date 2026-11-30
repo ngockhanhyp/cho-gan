@@ -562,7 +562,7 @@ class _LocationPickerState extends State<_LocationPicker> {
     leading: Icon(
       suggested ? Icons.near_me_outlined : Icons.location_on_outlined,
     ),
-    title: PassyText(area),
+    title: PassyText(displayMarketArea(area)),
     trailing: area == widget.currentArea
         ? Icon(
             Icons.check_rounded,
@@ -636,7 +636,8 @@ List<String> searchMarketAreaLabels(String query) {
   final normalized = _searchKey(query);
   if (normalized.isEmpty) return const [];
   return marketAreasByProvince.entries.expand((entry) => entry.value)
-      .where((area) => _searchKey(area).contains(normalized)).take(25).toList();
+      .where((area) => _searchKey(displayMarketArea(area)).contains(normalized) ||
+          _searchKey(area).contains(normalized)).take(25).toList();
 }
 
 Future<(double, double)?> findMarketAreaCenter(String label) async {
@@ -656,4 +657,15 @@ Future<(double, double)?> findMarketAreaCenter(String label) async {
   } catch (_) {
     return null;
   }
+}
+
+String displayMarketArea(String label, {bool short = false}) {
+  if (label.isEmpty || label == nationwideMarket || label == hanoiMarket) return label;
+  final parts = label.split(' · ');
+  String stripPrefix(String value) => value.trim().replaceFirst(
+    RegExp(r'^(phường|xã|đặc khu|tỉnh|thành phố)\s+', caseSensitive: false), '');
+  final unit = stripPrefix(parts.first);
+  if (short) return unit;
+  final province = parts.length > 1 ? parts.last : marketProvince(label);
+  return province == null ? unit : '$unit ${stripPrefix(province)}';
 }
