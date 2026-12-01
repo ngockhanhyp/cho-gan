@@ -13,9 +13,9 @@
 <link rel="stylesheet" href="../ky-gui/style.css">
 <link rel="stylesheet" href="../ky-gui-nhanh/quick.css">
 <link rel="stylesheet" href="rain.css?v=6">
-<link rel="stylesheet" href="consignment.css?v=4">
+<link rel="stylesheet" href="consignment.css?v=5">
 <script src="earnings.js?v=3" defer></script>
-<script src="intake.js?v=1" defer></script>
+<script src="intake.js?v=2" defer></script>
 <script src="../ky-gui/form.js?v=live" defer></script>
 <script src="../ky-gui-nhanh/quick.js?v=policy" defer></script>
 <script src="rain.js?v=6" defer></script>
@@ -81,13 +81,13 @@
               </label>
               <div id="pickup-fields" class="full" hidden>
                 <label>Địa chỉ Passy đến lấy
-                  <input name="address" autocomplete="street-address" minlength="5" maxlength="500" placeholder="Số nhà, đường, phường/xã, tỉnh/thành" disabled>
+                  <input name="address" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pickup-options" minlength="5" maxlength="500" placeholder="Nhập địa chỉ hoặc chọn địa chỉ đã lưu" disabled>
                 </label>
-                <button id="pickup-map" type="button" class="outline">Chọn địa chỉ đã lưu hoặc ghim trên bản đồ</button>
+                <ul id="pickup-options" role="listbox" aria-label="Địa chỉ gợi ý" hidden></ul>
                 <p id="pickup-pin" class="muted" hidden></p>
               </div>
             </div>
-            <p class="muted">Phí ship hoặc lấy hàng do người gửi chi trả. Passy xác nhận phương án và phí trước khi bàn giao.</p>
+            <p class="muted" id="delivery-note">Passy sẽ xác nhận phương án và phí trước khi bàn giao. <a href="#giao-nhan">Xem phí giao nhận mẫu</a>.</p>
           </div>
           <div data-step="2" hidden>
             <h3 tabindex="-1">Kiểm tra trước khi gửi</h3>
@@ -154,6 +154,17 @@
         <p>Trước khi bạn gửi hàng, Passy sẽ xác nhận thời hạn ký gửi, lịch đối soát và phương thức thanh toán.</p>
       </details>
     </div>
+  </section>
+
+  <section id="giao-nhan" class="delivery-policy" aria-labelledby="delivery-title">
+    <h2 id="delivery-title">Giao nhận đồ ký gửi</h2>
+    <p class="muted">Mức phí dưới đây là ví dụ. Passy sẽ báo phí thực tế để bạn xác nhận trước khi bàn giao.</p>
+    <dl class="delivery-rates">
+      <div><dt>Mang đến điểm tiếp nhận</dt><dd><strong>0 ₫ phí giao nhận</strong><br>Bạn tự mang món đã được duyệt đến điểm hẹn.</dd></div>
+      <div><dt>Tự gửi qua đơn vị vận chuyển</dt><dd><strong>Theo cước đơn vị vận chuyển</strong><br>Người gửi thanh toán cước và giữ mã vận đơn.</dd></div>
+      <div><dt>Passy đến lấy</dt><dd><strong>Ví dụ 35.000 ₫/chuyến</strong><br>Minh họa cho kiện nhỏ tối đa 2 kg trong khu vực phục vụ. Kiện lớn hoặc xa báo riêng.</dd></div>
+      <div><dt>Nhận lại món chưa bán</dt><dd><strong>0 ₫ khi đến lấy</strong><br>Nếu chọn gửi trả, bạn thanh toán cước thực tế.</dd></div>
+    </dl>
   </section>
 
   <section class="buyer-feature" aria-labelledby="buyer-title">

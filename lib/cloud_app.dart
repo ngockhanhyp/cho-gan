@@ -679,6 +679,10 @@ class _Home extends State<Home> {
   }
 
   void go(int i) {
+    if (i == 2) {
+      unawaited(openInbox());
+      return;
+    }
     setState(() => page = i);
     if (i == 3) unawaited(refreshStaff());
     refresh();
@@ -741,8 +745,6 @@ class _Home extends State<Home> {
               child: const CommunitiesPage(),
             ),
           )
-        : page == 2
-        ? inbox()
         : page == 4
         ? marketplaceMapTab(wide)
         : profile();
@@ -882,7 +884,7 @@ class _Home extends State<Home> {
                       const SizedBox(width: 12),
                       storyShortcut(),
                       headerIcon(label: 'Trò chuyện', icon: Icons.chat_bubble_outline,
-                        action: () => go(2), selected: page == 2, count: inboxUpdates.unreadCount),
+                        action: () => go(2), selected: false, count: inboxUpdates.unreadCount),
                       headerIcon(label: db.auth.currentUser == null ? 'Đăng nhập' : 'Của tôi',
                         icon: Icons.person_outline, action: () => go(3), selected: page == 3, count: staff.total),
                       const SizedBox(width: 8),
@@ -1535,7 +1537,47 @@ class _Home extends State<Home> {
     },
   );
 
-  Widget inbox() {
+  bool inboxOpen = false;
+
+  Future<void> openInbox() async {
+    if (inboxOpen) return;
+    inboxOpen = true;
+    try {
+      await Navigator.push<void>(context, MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/messages'),
+        builder: (_) => StatefulBuilder(
+          builder: (routeContext, redraw) {
+            Future<void> reload() async {
+              await refresh();
+              if (routeContext.mounted) redraw(() {});
+            }
+            return Scaffold(
+              appBar: AppBar(title: const PassyText('Tin nhắn')),
+              body: inbox(
+                onLogin: () async {
+                  await login();
+                  if (routeContext.mounted) await reload();
+                },
+                onBrowse: () {
+                  Navigator.pop(routeContext);
+                  browse('Tất cả');
+                },
+                onRefresh: reload,
+              ),
+            );
+          },
+        ),
+      ));
+    } finally {
+      inboxOpen = false;
+    }
+  }
+
+  Widget inbox({
+    required VoidCallback onLogin,
+    required VoidCallback onBrowse,
+    required VoidCallback onRefresh,
+  }) {
     final uid = db.auth.currentUser?.id;
     final ordered = [...threads]..sort((a, b) => inboxUpdates.timestamp(b).compareTo(inboxUpdates.timestamp(a)));
     return PageBody(
@@ -1549,7 +1591,7 @@ class _Home extends State<Home> {
             icon: Icons.chat_bubble_outline_rounded,
             title: 'Đăng nhập để trò chuyện',
             text: 'Nhắn tin trực tiếp với hàng xóm để hỏi món đồ và hẹn gặp.',
-            action: FilledButton(onPressed: login, child: const PassyText('Đăng nhập')),
+            action: FilledButton(onPressed: onLogin, child: const PassyText('Đăng nhập')),
           )
         else if (threads.isEmpty)
           EmptyState(
@@ -1557,7 +1599,7 @@ class _Home extends State<Home> {
             title: 'Chưa có cuộc trò chuyện nào',
             text: 'Mở món đồ bạn thích và bấm “Nhắn tin hỏi mua” để bắt đầu.',
             action: OutlinedButton(
-              onPressed: () => browse('Tất cả'),
+              onPressed: onBrowse,
               child: const PassyText('Xem đồ quanh bạn'),
             ),
           )
@@ -1579,7 +1621,7 @@ class _Home extends State<Home> {
                         MaterialPageRoute(builder: (_) => Chat(thread: t, onRead: () => inboxUpdates.markRead(t['id'] as String),
                           onMeetingRead: () => inboxUpdates.markMeetingRead(t['id'] as String))),
                       );
-                      refresh();
+                      onRefresh();
                     },
                     child: Padding(
                       padding: const EdgeInsets.all(14),
@@ -1748,7 +1790,9 @@ class _Home extends State<Home> {
           const Divider(height: 1),
           menu(Icons.chat_bubble_outline, 'Tin nhắn', () => go(2)),
           const Divider(height: 1),
-          menu(Icons.inventory_2_outlined, 'Ký gửi tại Passy', () => Navigator.pushNamed(context, '/consignment')),
+          menu(Icons.inventory_2_outlined, 'Ký gửi tại Passy', () => Navigator.push(
+            context, MaterialPageRoute(builder: (_) => const ConsignmentPage(historyOnly: true)),
+          )),
         ])),
         const SizedBox(height: 32),
         SectionTitle('Tài khoản và quyền riêng tư'),

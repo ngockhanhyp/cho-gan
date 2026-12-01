@@ -103,13 +103,23 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
         throw const AuthException('Tài khoản chưa được cấp quyền phê duyệt ký gửi.');
       }
       final query = db.from('consignment_requests').select();
-      final rows = allowed
-          ? await query.order('created_at', ascending: false)
-          : await query.eq('owner_id', uid!).order('created_at', ascending: false).limit(100);
-      rows.sort((a, b) => (a['status'] == 'pending' || a['status'] == 'reviewing' ? 0 : 1)
-          .compareTo(b['status'] == 'pending' || b['status'] == 'reviewing' ? 0 : 1));
+      final scoped = allowed ? query : query.eq('owner_id', uid!);
+      final ordered = scoped.order('created_at', ascending: false).order('id');
+      final rows = <Map<String, dynamic>>[];
+      const pageSize = 250;
+      for (var offset = 0; ; offset += pageSize) {
+        final page = await ordered.range(offset, offset + pageSize - 1);
+        if (!mounted || db.auth.currentUser?.id != uid) return;
+        rows.addAll(page);
+        if (page.length < pageSize) break;
+      }
       if (mounted && db.auth.currentUser?.id == uid) {
-        setState(() { staff = allowed; requests = rows; requestError = null; });
+        setState(() {
+          if (staff != allowed) requestFilter = 'Tất cả';
+          staff = allowed;
+          requests = rows;
+          requestError = null;
+        });
       }
     } catch (e) {
       if (mounted) setState(() { staff = false; requests = []; requestError = friendly(e); });
@@ -206,6 +216,11 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
     appBar: AppBar(
       title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : widget.historyOnly ? 'Đơn ký gửi của tôi' : 'Ký gửi tại Passy'),
       actions: [
+        if (widget.historyOnly)
+          TextButton.icon(
+            onPressed: () => Navigator.pushNamed(context, '/consignment'),
+            icon: const Icon(Icons.add), label: const Text('Gửi đồ'),
+          ),
         if (widget.staffQueue || widget.historyOnly)
           IconButton(tooltip: 'Tải lại yêu cầu', onPressed: _loadStaff, icon: const Icon(Icons.refresh)),
       ],
@@ -272,12 +287,29 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       if ((widget.staffQueue || widget.historyOnly) && requestError != null) PassyText(requestError!),
       if (staff || requests.isNotEmpty || (widget.historyOnly && !loadingRequests && requestError == null)) ...[
         const SizedBox(height: 30),
-        SectionTitle(staff ? 'Yêu cầu ký gửi cần xử lý' : 'Yêu cầu của tôi'),
-        if (requests.isEmpty) const PassyText('Chưa có yêu cầu.'),
+        SectionTitle(staff ? 'Quản lý ký gửi' : 'Theo dõi đơn ký gửi'),
+        if (requests.isEmpty && !staff && !widget.historyOnly) const PassyText('Chưa có yêu cầu.'),
         ..._requestCards(),
       ],
     ]),
   );
+
+  static const _completed = {'paid', 'rejected', 'returned', 'cancelled'};
+  static const _staffStages = <String, Set<String>>{
+    'Tiếp nhận': {'pending', 'reviewing'},
+    'Chờ khách xác nhận': {'offered'},
+    'Giao nhận': {'accepted', 'return_pending'},
+    'Đang bán': {'received', 'listed'},
+    'Đối soát': {'sold'},
+    'Đã kết thúc': _completed,
+  };
+  static const _sellerStages = <String, Set<String>>{
+    'Cần xác nhận': {'offered'},
+    'Đang xử lý': {'pending', 'reviewing', 'accepted', 'received', 'listed', 'sold', 'return_pending'},
+    'Đã kết thúc': _completed,
+  };
+  String requestFilter = 'Tất cả';
+  String requestSearch = '';
 
   List<Widget> _requestCards() {
     final orders = <String, List<Map<String, dynamic>>>{};
@@ -285,27 +317,115 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       final key = '${request['owner_id']}:${request['batch_id'] ?? request['id']}';
       (orders[key] ??= []).add(request);
     }
+    final stages = staff ? _staffStages : _sellerStages;
+    final activeStages = stages[requestFilter];
+    final query = requestSearch.trim().toLowerCase();
+    final visible = orders.values.where((rows) {
+      final hasStage = activeStages == null || (activeStages == _completed
+        ? rows.every((row) => _completed.contains(row['status']))
+        : rows.any((row) => activeStages.contains(row['status'])));
+      return hasStage && (query.isEmpty || rows.any((row) => [
+        row['batch_id'] ?? row['id'], row['title'],
+        if (staff) ...[row['contact_name'], row['contact']],
+      ].any((value) => value is String && value.toLowerCase().contains(query))));
+    }).toList();
+    if (staff && requestFilter == 'Tất cả') {
+      final priority = ['pending', 'reviewing', 'accepted', 'return_pending', 'sold', 'offered', 'received', 'listed'];
+      int rank(List<Map<String, dynamic>> rows) => rows.map((r) {
+        final position = priority.indexOf(r['status'] as String);
+        return position < 0 ? priority.length : position;
+      }).reduce((a, b) => a < b ? a : b);
+      visible.sort((a, b) => rank(a).compareTo(rank(b)));
+    }
+    final paid = requests.where((r) => r['status'] == 'paid');
+    final paidAmount = paid.fold<int>(0, (total, r) => total +
+      ((r['agreed_sale_price'] as int? ?? 0) - (r['commission_amount'] as int? ?? 0)));
+    String amount(int value) => value == 0 ? '0 đ' : money(value);
+
     return [
-      for (final rows in orders.values)
-        Card(child: rows.first['batch_id'] == null ? _requestTile(rows.first) : ExpansionTile(
-          leading: const Icon(Icons.inventory_2_outlined),
-          title: Text('Đơn ${(rows.first['batch_id'] as String).substring(0, 8)} · ${rows.length} món'),
-          subtitle: Text([
-            if (staff && rows.first['contact_name'] != null) rows.first['contact_name'] as String,
-            consignmentHandoffs[rows.first['handoff_method']] ?? '',
-            timeAgo(rows.first['created_at']),
-          ].where((part) => part.isNotEmpty).join(' · ')),
-          children: [
-            for (final row in rows..sort((a, b) => (a['item_number'] as int).compareTo(b['item_number'] as int)))
-              _requestTile(row),
-          ],
-        )),
+      if (staff || widget.historyOnly) ...[
+        if (staff)
+          const PassyText('Theo dõi tiếp nhận, bàn giao, bán hàng và đối soát theo từng món.')
+        else
+          Card(
+            color: brandSoft,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                const Icon(Icons.account_balance_wallet_outlined, color: brand),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Tiền đã thanh toán'),
+                  Text(amount(paidAmount), style: Theme.of(context).textTheme.headlineSmall),
+                ])),
+                Text('${orders.length} đơn'),
+              ]),
+            ),
+          ),
+        const SizedBox(height: 14),
+        TextField(
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: staff ? 'Tìm mã đơn, món đồ, tên hoặc điện thoại' : 'Tìm mã đơn hoặc tên món',
+          ),
+          onChanged: (value) => setState(() => requestSearch = value),
+        ),
+        const SizedBox(height: 10),
+        Wrap(spacing: 7, runSpacing: 4, children: [
+          for (final name in ['Tất cả', ...stages.keys])
+            ChoiceChip(label: Text(name), selected: requestFilter == name,
+              onSelected: (_) => setState(() => requestFilter = name)),
+        ]),
+        const SizedBox(height: 12),
+        if (visible.isEmpty)
+          const PassyText('Chưa có đơn phù hợp.', style: TextStyle(color: muted)),
+      ],
+      for (final rows in visible) _orderCard(rows),
     ];
+  }
+
+  Widget _orderCard(List<Map<String, dynamic>> rows) {
+    final first = rows.first;
+    if (first['batch_id'] == null) return Card(child: _requestTile(first));
+    final statusCounts = <String, int>{};
+    for (final row in rows) {
+      final status = row['status'] as String;
+      statusCounts.update(status, (count) => count + 1, ifAbsent: () => 1);
+    }
+    final statusesLine = statusCounts.entries.map((entry) =>
+      '${entry.value} ${(statuses[entry.key] ?? entry.key).toLowerCase()}').join(' · ');
+    final method = consignmentHandoffs[first['handoff_method']];
+    final paidRows = rows.where((row) => row['status'] == 'paid');
+    final paidAmount = paidRows.fold<int>(0, (total, row) =>
+      total + (row['agreed_sale_price'] as int? ?? 0) - (row['commission_amount'] as int? ?? 0));
+    final batch = first['batch_id'] as String;
+    return Card(child: ExpansionTile(
+      key: PageStorageKey('${first['owner_id']}:$batch'),
+      leading: const Icon(Icons.inventory_2_outlined),
+      title: Text('Đơn ${batch.substring(0, 8).toUpperCase()} · ${rows.length} món'),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(statusesLine, style: const TextStyle(color: muted)),
+        Text([
+          if (staff && first['contact_name'] is String) first['contact_name'] as String,
+          if (method != null) method,
+          timeAgo(first['created_at']),
+        ].where((part) => part.isNotEmpty).join(' · ')),
+        if (paidRows.isNotEmpty) Text('Đã thanh toán ${paidAmount == 0 ? '0 đ' : money(paidAmount)}'),
+      ]),
+      children: [
+        if (staff && method != null)
+          ListTile(dense: true, leading: const Icon(Icons.local_shipping_outlined),
+            title: Text(first['pickup_address'] as String? ?? first['warehouse'] as String? ?? ''),
+            subtitle: Text(method)),
+        for (final row in rows..sort((a, b) => (a['item_number'] as int).compareTo(b['item_number'] as int)))
+          _requestTile(row),
+      ],
+    ));
   }
 
   Widget _requestTile(Map<String, dynamic> r) => ListTile(
           title: Text('${r['title']} · ${tr(statuses[r['status']] ?? '${r['status']}')}'),
-          subtitle: PassyText('Giá bán: ${r['asking_price'] == null ? 'Chưa nhập' : money(r['asking_price'])}'),
+          subtitle: PassyText('Giá bán: ${r['agreed_sale_price'] == null && r['asking_price'] == null ? 'Chưa nhập' : money(r['agreed_sale_price'] ?? r['asking_price'])}'),
           onTap: workflowEnabled
               ? () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) =>

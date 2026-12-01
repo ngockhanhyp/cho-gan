@@ -10,6 +10,14 @@
   const warehouse = document.querySelector('#warehouse-field');
   const pickup = document.querySelector('#pickup-fields');
   const pinLabel = document.querySelector('#pickup-pin');
+  const address = fields.address;
+  const options = document.querySelector('#pickup-options');
+  const deliveryNote = document.querySelector('#delivery-note');
+  const deliveryMessages = {
+    dropoff: 'Mẫu: bạn tự mang đến điểm hẹn, không phát sinh phí giao nhận.',
+    self_ship: 'Mẫu: bạn thanh toán theo cước của đơn vị vận chuyển.',
+    passy_pickup: 'Mẫu: 35.000 ₫/chuyến cho kiện nhỏ trong khu vực phục vụ. Passy sẽ báo phí thực tế.',
+  };
   const pending = new Map();
   const origin = location.origin;
   let id = 0;
@@ -17,6 +25,13 @@
   let signedIn = false;
   let loadingContact = false;
   let pin;
+  let savedPlaces = [];
+  let suggestions = [];
+  let activeOption = -1;
+  let addressRevision = 0;
+  let selectionRevision = 0;
+  let addressTimer;
+  let resolvingAddress = false;
   let currentBatch;
   let submitted = false;
 
@@ -64,6 +79,9 @@
     fields.warehouse.disabled = step !== 1 || !method || needsPickup;
     fields.address.required = needsPickup;
     fields.warehouse.required = !!method && !needsPickup;
+    deliveryNote.firstChild.textContent = (deliveryMessages[method] ??
+      'Passy sẽ xác nhận phương án và phí trước khi bàn giao.') + ' ';
+    if (!needsPickup || step !== 1) closeAddresses();
   }
 
   function fillContact(result) {
@@ -72,11 +90,8 @@
     if (!fields.customer.value) fields.customer.value = result.name ?? '';
     if (!fields.phone.value) fields.phone.value = result.phone ?? '';
     if (!fields.email.value) fields.email.value = result.email ?? '';
-    pin ??= result.savedPlace;
-    if (pin) {
-      pinLabel.textContent = `Vị trí đã ghim: ${pin.label}`;
-      pinLabel.hidden = false;
-    }
+    savedPlaces = result.savedPlaces ?? [];
+    if (document.activeElement === address) updateAddresses();
     const selected = fields.warehouse.value;
     fields.warehouse.replaceChildren(new Option('Chọn điểm tiếp nhận', ''));
     for (const point of result.warehouses ?? []) {
@@ -109,21 +124,113 @@
 
   login.addEventListener('click', () => loadContact(true));
   fields.handoff.addEventListener('change', toggleDelivery);
-  const mapButton = document.querySelector('#pickup-map');
-  mapButton.addEventListener('click', async () => {
-    mapButton.disabled = true;
-    try {
-      const chosen = await request('address');
-      if (typeof chosen.lat !== 'number') return;
-      pin = chosen;
-      pinLabel.textContent = `Vị trí đã ghim: ${pin.label}`;
-      pinLabel.hidden = false;
-    } catch (error) {
-      pinLabel.textContent = error.message;
-      pinLabel.hidden = false;
-    } finally {
-      mapButton.disabled = false;
+  function closeAddresses() {
+    clearTimeout(addressTimer);
+    addressRevision += 1;
+    suggestions = [];
+    drawOptions();
+  }
+
+  function drawOptions() {
+    activeOption = -1;
+    address.removeAttribute('aria-activedescendant');
+    options.replaceChildren(...suggestions.map((place, index) => {
+      const option = document.createElement('li');
+      option.id = `pickup-option-${index}`;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      option.textContent = place.name ? `${place.name} · ${place.label}${place.default ? ' · Mặc định' : ''}` : place.label;
+      option.addEventListener('pointerdown', event => event.preventDefault());
+      option.addEventListener('click', () => chooseAddress(place));
+      return option;
+    }));
+    options.hidden = suggestions.length === 0;
+    address.setAttribute('aria-expanded', String(!options.hidden));
+  }
+
+  function updateAddresses() {
+    clearTimeout(addressTimer);
+    const version = ++addressRevision;
+    const query = address.value.trim().toLowerCase();
+    const saved = savedPlaces.filter(place => `${place.name} ${place.label}`.toLowerCase().includes(query));
+    suggestions = saved;
+    drawOptions();
+    if (!signedIn || query.length < 2) return;
+    addressTimer = setTimeout(async () => {
+      try {
+        const data = await request('address-search', {query: address.value.trim()});
+        if (version !== addressRevision) return;
+        suggestions = [...saved, ...(data.matches ?? [])];
+        drawOptions();
+      } catch {
+        // Keep the matches already shown and let the user type the full address.
+      }
+    }, 300);
+  }
+
+  async function chooseAddress(place) {
+    const version = ++selectionRevision;
+    address.value = place.label;
+    closeAddresses();
+    pin = typeof place.lat === 'number' ? place : undefined;
+    pinLabel.textContent = place.name
+      ? 'Đã chọn địa chỉ đã lưu. Kiểm tra và bổ sung số nhà, tên đường nếu cần.'
+      : 'Đã chọn gợi ý. Bổ sung số nhà, tên đường nếu cần.';
+    pinLabel.hidden = false;
+    if (!place.id) {
+      resolvingAddress = false;
+      if (step === 1 && signedIn) next.disabled = false;
+      return;
     }
+    resolvingAddress = true;
+    next.disabled = true;
+    try {
+      const point = await request('address-details', {placeId: place.id});
+      if (version === selectionRevision && address.value === place.label && typeof point.lat === 'number') pin = point;
+    } catch {
+      // The address text is sufficient to submit even when coordinates are unavailable.
+    } finally {
+      if (version === selectionRevision) {
+        resolvingAddress = false;
+        if (step === 1 && signedIn) next.disabled = false;
+      }
+    }
+  }
+
+  address.addEventListener('focus', updateAddresses);
+  address.addEventListener('input', () => {
+    selectionRevision += 1;
+    resolvingAddress = false;
+    if (step === 1 && signedIn) next.disabled = false;
+    pin = undefined;
+    pinLabel.hidden = true;
+    updateAddresses();
+  });
+  address.addEventListener('blur', closeAddresses);
+  address.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !options.hidden) {
+      event.preventDefault();
+      closeAddresses();
+    }
+    if (options.hidden) {
+      if (event.key === 'ArrowDown') updateAddresses();
+      return;
+    }
+    if (event.key === 'Enter' && activeOption >= 0) {
+      event.preventDefault();
+      chooseAddress(suggestions[activeOption]);
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    if (activeOption >= 0) options.children[activeOption].setAttribute('aria-selected', 'false');
+    const direction = event.key === 'ArrowDown' ? 1 : -1;
+    activeOption = activeOption < 0 && direction < 0
+      ? suggestions.length - 1 : (activeOption + direction + suggestions.length) % suggestions.length;
+    const option = options.children[activeOption];
+    option.setAttribute('aria-selected', 'true');
+    address.setAttribute('aria-activedescendant', option.id);
+    option.scrollIntoView({block: 'nearest'});
   });
   document.querySelector('#live-history').addEventListener('click', () => {
     request('history').catch(error => {
@@ -146,7 +253,7 @@
       step = value;
       toggleDelivery();
       if (step === 1 && !signedIn) loadContact();
-      else next.disabled = false;
+      else next.disabled = value === 1 && resolvingAddress;
     },
     contactReady: () => signedIn,
     reviewDetails() {

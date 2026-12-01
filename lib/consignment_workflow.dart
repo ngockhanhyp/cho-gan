@@ -197,6 +197,8 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
       if (widget.staff) ...?staffActions[status],
       if (own) ...?memberActions[status],
     };
+    final primary = actions.where((action) =>
+        action != 'cancelled' && action != 'rejected' && action != 'return_pending').firstOrNull;
     return Scaffold(
       appBar: AppBar(title: const Text('Chi tiết yêu cầu ký gửi')),
       body: PageBody(maxWidth: 680, children: [
@@ -234,8 +236,12 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
           ],
         ],
         const SizedBox(height: 16),
+        if (actions.isNotEmpty) const SectionTitle('Bước tiếp theo'),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final action in actions)
+          if (primary != null)
+            FilledButton(onPressed: busy ? null : () => advance(primary),
+              child: Text(actionLabels[primary]!)),
+          for (final action in actions.where((action) => action != primary))
             OutlinedButton(onPressed: busy ? null : () => advance(action),
               child: Text(actionLabels[action]!)),
         ]),

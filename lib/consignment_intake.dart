@@ -21,20 +21,36 @@ class ConsignmentLandingPage extends StatefulWidget {
 
 class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
   bool busy = false;
+  String placeToken = newPlaceSearchToken();
 
   Future<Map<String, dynamic>> _message(Map<String, dynamic> message) async {
     try {
       switch (message['type']) {
         case 'contact':
           return await _contact(login: message['login'] == true);
-        case 'address':
+        case 'address-search':
           if (db.auth.currentUser == null) throw const AuthException('Cần đăng nhập.');
-          final place = await pickListingPlace(context, currentArea: nationwideMarket);
-          return {
-            if (place != null) 'label': displayMarketArea(place.location.area),
-            if (place != null) 'lat': place.location.point.latitude,
-            if (place != null) 'lng': place.location.point.longitude,
-          };
+          final query = (message['query'] as String? ?? '').trim();
+          if (query.length < 2 || query.length > 250) return {'matches': []};
+          try {
+            final results = await findPlaceSuggestions(query, token: placeToken);
+            if (results.isNotEmpty) return {
+              'matches': [for (final place in results) {'id': place.id, 'label': place.label}],
+            };
+          } catch (_) {
+            // Saved places and manual entry remain available if the provider fails.
+          }
+          return {'matches': [
+            for (final area in searchMarketAreaLabels(query).take(5))
+              {'label': displayMarketArea(area)},
+          ]};
+        case 'address-details':
+          if (db.auth.currentUser == null) throw const AuthException('Cần đăng nhập.');
+          final id = message['placeId'] as String? ?? '';
+          if (!RegExp(r'^[A-Za-z0-9_-]{1,250}$').hasMatch(id)) return {};
+          final point = await resolvePlaceSuggestion(id, token: placeToken);
+          placeToken = newPlaceSearchToken();
+          return {'lat': point.lat, 'lng': point.lng};
         case 'history':
           if (db.auth.currentUser == null) {
             await Navigator.push(context, MaterialPageRoute(builder: (_) => const Login()));
@@ -72,7 +88,8 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
     final profile = await db.from('profiles').select('name').eq('id', user.id).maybeSingle();
     final points = await db.from('consignment_warehouses')
         .select('id,name,address').eq('active', true).order('name');
-    final saved = defaultAccountPlace(user)?.location;
+    final places = savedAccountPlaces(user);
+    final defaultId = defaultAccountPlace(user)?.id;
     final details = user.userMetadata ?? {};
     if (!mounted || db.auth.currentUser?.id != user.id) return {'signedIn': false};
     return {
@@ -81,10 +98,16 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
       'phone': details['passy_contact_phone'] ?? user.phone ?? '',
       'email': user.email ?? '',
       'warehouses': points,
-      if (saved != null) 'savedPlace': {
-        'label': displayMarketArea(saved.area),
-        'lat': saved.point.latitude, 'lng': saved.point.longitude,
-      },
+      'savedPlaces': [
+        for (final place in places)
+          {
+            'name': place.label,
+            'label': displayMarketArea(place.location.area),
+            'lat': place.location.point.latitude,
+            'lng': place.location.point.longitude,
+            'default': place.id == defaultId,
+          },
+      ],
     };
   }
 
