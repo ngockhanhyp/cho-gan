@@ -159,6 +159,19 @@ function showStep(step, focus = true) {
 
 document.querySelector('#add').addEventListener('click', () => addItem(true));
 document.querySelector('#edit').addEventListener('click', () => showStep(0));
+document.querySelector('#new-consignment')?.addEventListener('click', () => {
+  for (const photos of items.values()) {
+    for (const photo of photos) URL.revokeObjectURL(photo.url);
+  }
+  items.clear();
+  itemList.replaceChildren();
+  form.reset();
+  document.querySelector('#review').replaceChildren();
+  for (const field of form.querySelectorAll('input, textarea, select')) field.setCustomValidity('');
+  live?.reset();
+  showStep(0, false);
+  addItem(true);
+});
 back.addEventListener('click', () => showStep(currentStep - 1));
 form.addEventListener('input', (event) => {
   event.target.setCustomValidity?.('');

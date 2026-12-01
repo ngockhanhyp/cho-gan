@@ -7,7 +7,7 @@
     if (price === 0) return 0;
     if (price < 60000) return 18000;
     if (price <= 130000) return 28000;
-    return Math.round(price / 4);
+    return Math.min(450000, Math.round(price / 4));
   }
 
   document.querySelector('#request').addEventListener('consignment:prices', ({detail}) => {

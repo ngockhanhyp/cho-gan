@@ -198,9 +198,9 @@
 
   toggle.addEventListener('click', () => {
     paused = !paused;
-    const label = paused ? 'Tiếp tục chuyển động' : 'Tạm dừng chuyển động';
+    const label = paused ? 'Bật chuyển động' : 'Tắt chuyển động';
     toggle.toggleAttribute('data-paused', paused);
-    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('aria-pressed', String(paused));
     toggle.title = label;
     sync();
   });

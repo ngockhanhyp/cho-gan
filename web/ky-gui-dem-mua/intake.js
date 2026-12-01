@@ -1,4 +1,9 @@
 (() => {
+  const deliveryPolicy = document.querySelector('#giao-nhan');
+  for (const link of document.querySelectorAll('a[href="#giao-nhan"]')) {
+    link.addEventListener('click', () => { deliveryPolicy.open = true; });
+  }
+  if (location.hash === '#giao-nhan') deliveryPolicy.open = true;
   if (window.parent === window || new URLSearchParams(location.search).get('form') !== 'live') return;
 
   const form = document.querySelector('#request');
@@ -6,6 +11,8 @@
   const next = document.querySelector('#next');
   const contactState = document.querySelector('#live-contact-state');
   const submitState = document.querySelector('#live-submit-state');
+  const submitFeedback = document.querySelector('#live-submit-feedback');
+  const submitProgress = document.querySelector('#live-submit-progress');
   const login = document.querySelector('#live-login');
   const warehouse = document.querySelector('#warehouse-field');
   const pickup = document.querySelector('#pickup-fields');
@@ -34,16 +41,27 @@
   let resolvingAddress = false;
   let currentBatch;
   let submitted = false;
+  let submitting = false;
 
-  function request(type, details = {}) {
+  function request(type, details = {}, onProgress) {
     return new Promise((resolve, reject) => {
       const messageId = ++id;
-      const timer = setTimeout(() => {
-        pending.delete(messageId);
-        reject(new Error('Chưa nhận được phản hồi. Hãy thử lại.'));
-      }, type === 'submit' ? 180000 : 300000);
+      const timeout = type === 'submit' ? 180000 : type.endsWith('-submit') ? 5000 : 300000;
+      function startTimer() {
+        return setTimeout(() => {
+          pending.delete(messageId);
+          reject(new Error('Chưa nhận được phản hồi. Hãy thử lại.'));
+        }, timeout);
+      }
+      let timer = startTimer();
       pending.set(messageId, message => {
         clearTimeout(timer);
+        if (message.progress) {
+          timer = startTimer();
+          onProgress?.(message.progress);
+          return;
+        }
+        pending.delete(messageId);
         if (message.error) reject(new Error(message.error));
         else resolve(message);
       });
@@ -57,7 +75,6 @@
     try { message = JSON.parse(event.data); } catch { return; }
     if (message?.channel !== 'passy-consignment' || !pending.has(message.id)) return;
     const resolve = pending.get(message.id);
-    pending.delete(message.id);
     resolve(message);
   });
 
@@ -65,6 +82,7 @@
   document.querySelector('.preview-note').hidden = true;
   document.querySelector('#edit').hidden = true;
   document.querySelector('#live-history').hidden = false;
+  document.querySelector('#new-consignment').hidden = false;
   document.querySelector('#consignment-done-title').textContent = 'Passy đã nhận yêu cầu';
   document.querySelector('#consignment-done-copy').textContent =
     'Bạn có thể theo dõi từng món và xác nhận đề xuất của Passy trong Đơn của tôi.';
@@ -238,6 +256,29 @@
     });
   });
 
+  function warnBeforeUnload(event) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+
+  document.addEventListener('click', event => {
+    if (!submitting || !event.target.closest('a[target="_top"]')) return;
+    event.preventDefault();
+    submitState.textContent = 'Hãy đợi Passy xác nhận đơn trước khi rời trang.';
+    submitFeedback.scrollIntoView({block: 'nearest'});
+  });
+
+  function showUploadProgress({sent, total}) {
+    if (total > sent) {
+      submitProgress.max = total;
+      submitProgress.value = sent;
+      submitState.textContent = `Đã tải ${sent}/${total} ảnh. Hãy giữ trang mở.`;
+    } else {
+      submitProgress.removeAttribute('value');
+      submitState.textContent = 'Đang xác nhận đơn ký gửi…';
+    }
+  }
+
   function encodePhoto(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -256,15 +297,29 @@
       else next.disabled = value === 1 && resolvingAddress;
     },
     contactReady: () => signedIn,
+    reset() {
+      currentBatch = undefined;
+      submitted = false;
+      signedIn = false;
+      pin = undefined;
+      pinLabel.hidden = true;
+      submitFeedback.hidden = true;
+    },
     reviewDetails() {
       return [fields.email.value.trim(), fields.handoff.value === 'passy_pickup'
         ? fields.address.value.trim() : fields.warehouse.selectedOptions[0]?.textContent];
     },
     async submit(items) {
       if (submitted) return true;
-      submitState.textContent = 'Đang gửi yêu cầu và tải ảnh…';
-      submitState.hidden = false;
+      submitting = true;
+      submitFeedback.hidden = false;
+      submitProgress.hidden = false;
+      submitProgress.removeAttribute('value');
+      submitState.textContent = 'Đang chuẩn bị gửi yêu cầu. Hãy giữ trang mở.';
+      window.addEventListener('beforeunload', warnBeforeUnload);
+      let releasePreparation = true;
       try {
+        await request('prepare-submit');
         let totalBytes = 0;
         for (const photos of items.values()) {
           for (const photo of photos) totalBytes += photo.file.size;
@@ -286,13 +341,19 @@
           name: fields.customer.value, phone: fields.phone.value, email: fields.email.value,
           warehouse: method === 'passy_pickup' ? null : fields.warehouse.value,
           ...(method === 'passy_pickup' ? {address: fields.address.value, lat: pin?.lat, lng: pin?.lng} : {}),
-        });
+        }, showUploadProgress);
+        releasePreparation = false;
         submitted = result.batch === currentBatch;
         if (!submitted) throw new Error('Chưa xác nhận được đơn. Hãy thử lại.');
         return true;
       } catch (error) {
+        submitProgress.hidden = true;
         submitState.textContent = error.message;
         return false;
+      } finally {
+        if (releasePreparation) request('release-submit').catch(() => {});
+        submitting = false;
+        window.removeEventListener('beforeunload', warnBeforeUnload);
       }
     },
   };

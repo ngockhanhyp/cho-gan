@@ -134,6 +134,8 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
 
   Future<void> _editRequest(Map<String, dynamic> row) async {
     var status = '${row['status']}';
+    String? commissionError;
+    int? amount(String s) => s.trim().isEmpty ? null : int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), ''));
     final sale = TextEditingController(text: '${row['agreed_sale_price'] ?? ''}');
     final commission = TextEditingController(text: '${row['commission_amount'] ?? ''}');
     final note = TextEditingController(text: '${row['staff_note'] ?? ''}');
@@ -146,14 +148,30 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(value: status, decoration:  InputDecoration(labelText: tr('Trạng thái')), items: statuses.entries.map((entry) => DropdownMenuItem(value: entry.key, child: PassyText(entry.value))).toList(), onChanged: (v) { if (v != null) refresh(() => status = v); }),
         TextField(controller: sale, keyboardType: TextInputType.number, decoration:  InputDecoration(labelText: tr('Giá bán đã thống nhất (đ)'))),
-        TextField(controller: commission, keyboardType: TextInputType.number, decoration:  InputDecoration(labelText: tr('Hoa hồng đã thống nhất (đ)'))),
+        TextField(
+          controller: commission,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: tr('Hoa hồng đã thống nhất (đ)'), errorText: commissionError),
+          onChanged: (_) {
+            if (commissionError != null) refresh(() => commissionError = null);
+          },
+        ),
         TextField(controller: note, maxLines: 3, decoration:  InputDecoration(labelText: tr('Ghi chú trao đổi'))),
       ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const PassyText('Hủy')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const PassyText('Lưu'))],
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const PassyText('Hủy')),
+        FilledButton(onPressed: () {
+          final fee = amount(commission.text);
+          if (fee != null && fee > consignmentCommissionCap && fee != row['commission_amount']) {
+            refresh(() => commissionError = 'Tối đa 450.000 đ mỗi sản phẩm');
+            return;
+          }
+          Navigator.pop(c, true);
+        }, child: const PassyText('Lưu')),
+      ],
     )));
     if (values == true) {
       try {
-        int? amount(String s) => s.trim().isEmpty ? null : int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), ''));
         await db.from('consignment_requests').update({'status': status, 'agreed_sale_price': amount(sale.text), 'commission_amount': amount(commission.text), 'staff_note': note.text.trim().isEmpty ? null : note.text.trim()}).eq('id', row['id']);
         await _loadStaff();
       } catch (e) { if (mounted) notice(context, friendly(e)); }
@@ -405,7 +423,9 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
     final batch = first['batch_id'] as String;
     return Card(child: ExpansionTile(
       key: PageStorageKey('${first['owner_id']}:$batch'),
-      leading: const Icon(Icons.inventory_2_outlined),
+      leading: _ConsignmentThumbnail(
+        path: rows.map(_consignmentThumbnailPath).whereType<String>().firstOrNull,
+      ),
       title: Text('Đơn ${batch.substring(0, 8).toUpperCase()} · ${rows.length} món'),
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(statusesLine, style: const TextStyle(color: muted)),
@@ -428,6 +448,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   }
 
   Widget _requestTile(Map<String, dynamic> r) => ListTile(
+          leading: _ConsignmentThumbnail(path: _consignmentThumbnailPath(r)),
           title: Text('${r['title']} · ${tr(statuses[r['status']] ?? '${r['status']}')}'),
           subtitle: PassyText('Giá bán: ${r['agreed_sale_price'] == null && r['asking_price'] == null ? 'Chưa nhập' : money(r['agreed_sale_price'] ?? r['asking_price'])}'),
           onTap: workflowEnabled
@@ -451,4 +472,59 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
           ),
           trailing: Icon(staff ? Icons.edit_outlined : Icons.chevron_right),
         );
+}
+
+
+String? _consignmentThumbnailPath(Map<String, dynamic> item) =>
+    ((item['media_paths'] as List?) ?? const []).whereType<String>().where(
+      (path) => RegExp(r'\.(jpg|jpeg|png|webp)$', caseSensitive: false).hasMatch(path),
+    ).firstOrNull;
+
+class _ConsignmentThumbnail extends StatefulWidget {
+  const _ConsignmentThumbnail({required this.path});
+
+  final String? path;
+
+  @override
+  State<_ConsignmentThumbnail> createState() => _ConsignmentThumbnailState();
+}
+
+class _ConsignmentThumbnailState extends State<_ConsignmentThumbnail> {
+  late Future<String>? imageUrl = _signImage();
+
+  Future<String>? _signImage() {
+    final path = widget.path;
+    return path == null ? null : db.storage.from('consignment-media').createSignedUrl(path, 120);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ConsignmentThumbnail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) imageUrl = _signImage();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const placeholder = ColoredBox(
+      color: soft,
+      child: Center(child: Icon(Icons.inventory_2_outlined, color: muted, size: 22)),
+    );
+    return ExcludeSemantics(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox.square(
+          dimension: 46,
+          child: FutureBuilder<String>(
+            future: imageUrl,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done ||
+                  !snapshot.hasData) return placeholder;
+              return Image.network(snapshot.requireData, fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => placeholder);
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }

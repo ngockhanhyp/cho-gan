@@ -314,9 +314,10 @@ class _ConsignmentActionFormState extends State<_ConsignmentActionForm> {
             const SizedBox(height: 8),
             TextFormField(controller: fee, keyboardType: TextInputType.number,
               inputFormatters: const [MarketPriceFormatter()],
-              decoration: const InputDecoration(labelText: 'Phí ký gửi (đ)'),
+              decoration: const InputDecoration(labelText: 'Phí ký gửi (đ)', helperText: 'Tối đa 450.000 đ mỗi sản phẩm'),
               validator: (input) {
                 final amount = parseMarketPrice(input ?? '');
+                if (amount != null && amount > consignmentCommissionCap) return 'Tối đa 450.000 đ mỗi sản phẩm';
                 return amount == null || amount > (parseMarketPrice(price.text) ?? 0) ? 'Nhập phí hợp lệ, có thể là 0 đ' : null;
               }),
             const SizedBox(height: 8),

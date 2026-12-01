@@ -1,0 +1,984 @@
+part of 'cloud_app.dart';
+
+class Chat extends StatefulWidget {
+  const Chat({
+    super.key,
+    required this.thread,
+    this.onRead,
+    this.onMeetingRead,
+    this.draft = '',
+  }) : preview = false;
+
+  const Chat.preview({super.key})
+    : preview = true,
+      thread = const {
+        'id': 'preview',
+        'buyer_id': 'preview-self',
+        'listings': {'title': 'Đèn bàn gỗ', 'price': 350000},
+      },
+      onRead = null,
+      onMeetingRead = null,
+      draft = '';
+
+  final Map<String, dynamic> thread;
+  final VoidCallback? onRead, onMeetingRead;
+  final String draft;
+  final bool preview;
+
+  @override
+  State<Chat> createState() => _Chat();
+}
+
+class _Chat extends State<Chat> {
+  static const _imageBody = '📷 Hình ảnh';
+  static const _reactionOptions = {
+    '👍': 'Thích',
+    '❤️': 'Yêu thích',
+    '😂': 'Vui',
+    '😮': 'Ngạc nhiên',
+    '😢': 'Buồn',
+    '🙏': 'Cảm ơn',
+  };
+  static const _composerEmojis = [
+    '🙂',
+    '👋',
+    '👍',
+    '❤️',
+    '😂',
+    '🙏',
+    '🎉',
+    '📍',
+    '✅',
+    '✨',
+  ];
+  late final input = TextEditingController(text: widget.draft);
+  final focus = FocusNode();
+  final imageFutures = <String, Future<Uint8List>>{};
+  final previewImages = <String, Uint8List>{};
+  List<Map<String, dynamic>> messages = [];
+  Map<String, Map<String, dynamic>> quoted = {};
+  Map<String, dynamic>? replyingTo;
+  PassyMediaFile? pendingImage;
+  Timer? timer;
+  bool sending = false;
+  bool fetching = false;
+  bool picking = false;
+  bool showSuggestions = true;
+  bool? enhanced;
+  String? error;
+  int revision = 0;
+
+  String? get actor =>
+      widget.preview ? 'preview-self' : db.auth.currentUser?.id;
+  String get threadId => widget.thread['id'] as String;
+  bool get hasExtras => enhanced == true;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.preview) {
+      enhanced = true;
+      messages = [
+        {
+          'id': 'preview-handover',
+          'sender_id': 'preview-other',
+          'body': 'Đèn vẫn sáng tốt. Bạn muốn ghé xem lúc nào?',
+          'created_at': DateTime.now()
+              .subtract(const Duration(minutes: 2))
+              .toIso8601String(),
+        },
+        {
+          'id': 'preview-greeting',
+          'sender_id': 'preview-self',
+          'body': 'Chào bạn! Đèn còn dùng tốt không?',
+          'created_at': DateTime.now()
+              .subtract(const Duration(minutes: 4))
+              .toIso8601String(),
+        },
+      ];
+      return;
+    }
+    unawaited(load());
+    timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (ModalRoute.of(context)?.isCurrent ?? false) unawaited(load());
+    });
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    focus.dispose();
+    input.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    if (fetching || widget.preview || actor == null) return;
+    fetching = true;
+    final version = revision;
+    final account = actor;
+    try {
+      final rows = await _loadRows();
+      final ids = rows.map((row) => row['id']).toSet();
+      final missing = rows
+          .map((row) => row['reply_to_id'])
+          .whereType<String>()
+          .where((id) => !ids.contains(id) && !quoted.containsKey(id))
+          .toSet();
+      final earlier = missing.isEmpty
+          ? <Map<String, dynamic>>[]
+          : await db
+                .from('messages')
+                .select('id,sender_id,body,image_path')
+                .eq('conversation_id', threadId)
+                .inFilter('id', missing.toList());
+      if (!mounted || version != revision || account != actor) return;
+      setState(() {
+        messages = rows;
+        quoted = {
+          for (final row in rows)
+            if (row['reply_to_id'] is String &&
+                quoted.containsKey(row['reply_to_id']))
+              row['reply_to_id'] as String: quoted[row['reply_to_id']]!,
+          for (final row in earlier) row['id'] as String: row,
+        };
+        error = null;
+      });
+      if (ModalRoute.of(context)?.isCurrent ?? false) widget.onRead?.call();
+    } catch (e) {
+      if (mounted && account == actor && version == revision) {
+        setState(() => error = friendly(e));
+      }
+    } finally {
+      fetching = false;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _loadRows() async {
+    final extras = enhanced != false;
+    try {
+      final rows = await db
+          .from('messages')
+          .select(
+            extras
+                ? 'id,sender_id,body,created_at,reply_to_id,image_path,message_reactions(emoji,user_id)'
+                : 'id,sender_id,body,created_at',
+          )
+          .eq('conversation_id', threadId)
+          .order('created_at', ascending: false)
+          .order('id', ascending: false)
+          .limit(100);
+      enhanced = extras;
+      return rows;
+    } on PostgrestException catch (e) {
+      if (enhanced != null ||
+          !const {'42703', 'PGRST200', 'PGRST204'}.contains(e.code))
+        rethrow;
+      enhanced = false;
+      return _loadRows();
+    }
+  }
+
+  String _messageId() {
+    final random = Random.secure();
+    String hex(int length) => List.generate(
+      length,
+      (_) => random.nextInt(16).toRadixString(16),
+    ).join();
+    final variant = (8 + random.nextInt(4)).toRadixString(16);
+    return '${hex(8)}-${hex(4)}-4${hex(3)}-$variant${hex(3)}-${hex(12)}';
+  }
+
+  Future<void> send() async {
+    final raw = input.text.trim();
+    final media = pendingImage;
+    final account = actor;
+    if (sending ||
+        account == null ||
+        (raw.isEmpty && media == null) ||
+        raw.length > 2000)
+      return;
+    final id = _messageId();
+    final reply = replyingTo;
+    final path = media == null
+        ? null
+        : '$threadId/$account/$id.${media.mime.split('/').last}';
+    final body = raw.isEmpty ? _imageBody : raw;
+    final row = <String, dynamic>{
+      'id': id,
+      'conversation_id': threadId,
+      'sender_id': account,
+      'body': body,
+      'admin_notice_shown': true,
+      if (reply != null) 'reply_to_id': reply['id'],
+      if (path != null) 'image_path': path,
+    };
+    setState(() => sending = true);
+    var uploaded = false;
+    try {
+      if (widget.preview) {
+        if (path != null) previewImages[path] = media!.bytes;
+        _finishSend(
+          {...row, 'created_at': DateTime.now().toIso8601String()},
+          raw,
+          reply,
+          media,
+        );
+        return;
+      }
+      if (path != null) {
+        await db.storage
+            .from('chat-attachments')
+            .uploadBinary(
+              path,
+              media!.bytes,
+              fileOptions: FileOptions(contentType: media.mime),
+            );
+        uploaded = true;
+      }
+      if (actor != account)
+        throw const AuthException('Tài khoản đăng nhập đã thay đổi.');
+      final saved = await db.from('messages').insert(row).select().single();
+      if (mounted && actor == account) _finishSend(saved, raw, reply, media);
+    } catch (e) {
+      if (!widget.preview && actor == account) {
+        // A response can fail after a successful insert. Read by ID before
+        // treating the upload as an unused draft.
+        try {
+          final saved = await db
+              .from('messages')
+              .select()
+              .eq('conversation_id', threadId)
+              .eq('id', id)
+              .maybeSingle();
+          if (saved != null) {
+            if (mounted && actor == account)
+              _finishSend(saved, raw, reply, media);
+            return;
+          }
+          if (uploaded && path != null && e is PostgrestException) {
+            await db.storage.from('chat-attachments').remove([path]);
+          }
+        } catch (_) {
+          // Keep the photo if the status of the message is uncertain.
+        }
+      }
+      if (mounted) notice(context, friendly(e));
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  void _finishSend(
+    Map<String, dynamic> row,
+    String raw,
+    Map<String, dynamic>? reply,
+    PassyMediaFile? media,
+  ) {
+    revision++;
+    if (input.text.trim() == raw) input.clear();
+    setState(() {
+      messages = [
+        row,
+        ...messages.where((existing) => existing['id'] != row['id']),
+      ];
+      if (identical(replyingTo, reply)) replyingTo = null;
+      if (pendingImage == media) pendingImage = null;
+      showSuggestions = false;
+      error = null;
+    });
+  }
+
+  Future<void> _pickImage() async {
+    if (picking || sending || !hasExtras) return;
+    setState(() => picking = true);
+    try {
+      final selection = await pickMixedPassyMedia(limit: 1, imagesOnly: true);
+      if (!mounted) return;
+      if (selection.files.isNotEmpty) {
+        setState(() => pendingImage = selection.files.first);
+      } else if (selection.skipped) {
+        notice(context, 'Chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.');
+      }
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  List<Map<String, dynamic>> _reactions(Map<String, dynamic> message) =>
+      (message['message_reactions'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+
+  Future<void> _react(Map<String, dynamic> message) async {
+    final account = actor;
+    if (!hasExtras || account == null) return;
+    final myReaction = _reactions(message)
+        .where((row) => row['user_id'] == account)
+        .firstOrNull;
+    final emoji = await _emojiPicker(
+      _reactionOptions.keys.toList(),
+      labels: _reactionOptions,
+    );
+    if (!mounted || actor != account || emoji == null) return;
+    final remove = myReaction?['emoji'] == emoji;
+    final id = message['id'] as String;
+    try {
+      if (!widget.preview) {
+        final table = db.from('message_reactions');
+        if (remove) {
+          await table.delete().eq('message_id', id).eq('user_id', account);
+        } else {
+          await table.upsert({
+            'message_id': id,
+            'user_id': account,
+            'emoji': emoji,
+          }, onConflict: 'message_id,user_id');
+        }
+      }
+      if (!mounted || actor != account) return;
+      revision++;
+      setState(() {
+        messages = [
+          for (final row in messages)
+            if (row['id'] == id)
+              {
+                ...row,
+                'message_reactions': [
+                  ..._reactions(row)
+                      .where((reaction) => reaction['user_id'] != account),
+                  if (!remove) {'user_id': account, 'emoji': emoji},
+                ],
+              }
+            else
+              row,
+        ];
+      });
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    }
+  }
+
+  Future<String?> _emojiPicker(
+    List<String> emojis, {
+    Map<String, String>? labels,
+  }) {
+    focus.unfocus();
+    return showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                labels == null ? 'Chọn emoji' : 'Bày tỏ cảm xúc',
+                style: Theme.of(sheet).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                children: [
+                  for (final emoji in emojis)
+                    IconButton(
+                      tooltip: labels?[emoji] ?? emoji,
+                      onPressed: () => Navigator.pop(sheet, emoji),
+                      icon: Text(emoji, style: const TextStyle(fontSize: 25)),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _insertAtCursor(String value) {
+    final current = input.value;
+    final start = current.selection.isValid
+        ? current.selection.start
+        : current.text.length;
+    final end = current.selection.isValid ? current.selection.end : start;
+    final text = current.text.replaceRange(start, end, value);
+    if (text.length > 2000) return;
+    input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: start + value.length),
+    );
+    focus.requestFocus();
+  }
+
+  String _quote(Map<String, dynamic> message) {
+    if (message['image_path'] != null && message['body'] == _imageBody)
+      return 'Hình ảnh';
+    return message['body'] as String? ?? '';
+  }
+
+  Future<void> _report(Map<String, dynamic> message) async {
+    final account = actor;
+    if (!hasExtras || account == null || message['sender_id'] == account)
+      return;
+    const reasons = [
+      'Nghi ngờ lừa đảo',
+      'Tin nhắn quấy rối',
+      'Nội dung không phù hợp',
+    ];
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: const Text('Báo cáo tin nhắn'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              _quote(message),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          for (final value in reasons)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, value),
+              child: Text(value),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Hủy'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || actor != account || reason == null) return;
+    try {
+      if (!widget.preview) {
+        await db.from('reports').insert({
+          'reporter_id': account,
+          'listing_id': widget.thread['listing_id'],
+          'message_id': message['id'],
+          'reason': reason,
+        });
+      }
+      if (mounted)
+        notice(
+          context,
+          widget.preview
+              ? 'Đã ghi nhận báo cáo trong bản thử.'
+              : 'Đã gửi báo cáo tin nhắn.',
+        );
+    } on PostgrestException catch (e) {
+      if (mounted)
+        notice(
+          context,
+          e.code == '23505' ? 'Bạn đã báo cáo tin nhắn này.' : friendly(e),
+        );
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    }
+  }
+
+  void _messageAction(String action, Map<String, dynamic> message) {
+    switch (action) {
+      case 'reply':
+        setState(() => replyingTo = message);
+        focus.requestFocus();
+      case 'reaction':
+        unawaited(_react(message));
+      case 'copy':
+        unawaited(Clipboard.setData(ClipboardData(text: _quote(message))));
+        notice(context, 'Đã sao chép tin nhắn.');
+      case 'report':
+        unawaited(_report(message));
+    }
+  }
+
+  Future<Uint8List> _image(String path) => imageFutures.putIfAbsent(
+    path,
+    () => widget.preview
+        ? Future.value(previewImages[path]!)
+        : db.storage.from('chat-attachments').download(path),
+  );
+
+  Widget _attachment(String path, bool mine) => FutureBuilder<Uint8List>(
+    future: _image(path),
+    builder: (context, result) {
+      if (result.hasError) {
+        return TextButton.icon(
+          onPressed: () => setState(() => imageFutures.remove(path)),
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Tải lại ảnh'),
+        );
+      }
+      if (!result.hasData) {
+        return const SizedBox(
+          width: 190,
+          height: 120,
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+      final bytes = result.requireData;
+      return InkWell(
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (dialog) => Dialog(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(dialog).height * .85,
+              ),
+              child: InteractiveViewer(
+                child: Image.memory(
+                  bytes,
+                  fit: BoxFit.contain,
+                  semanticLabel: 'Ảnh tin nhắn',
+                ),
+              ),
+            ),
+          ),
+        ),
+        borderRadius: BorderRadius.circular(12),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.memory(
+            bytes,
+            width: 235,
+            fit: BoxFit.contain,
+            semanticLabel: 'Mở ảnh tin nhắn',
+            errorBuilder: (_, _, _) => Text(
+              'Ảnh không hợp lệ',
+              style: TextStyle(color: mine ? Colors.white : ink),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _messageTile(Map<String, dynamic> message, double maxWidth) {
+    final mine = message['sender_id'] == actor;
+    final body = message['body'] as String? ?? '';
+    final attachment = message['image_path'] as String?;
+    final reply = message['reply_to_id'];
+    final prior =
+        messages.where((row) => row['id'] == reply).firstOrNull ??
+        quoted[reply];
+    final reactions = <String, int>{};
+    for (final reaction in _reactions(message)) {
+      final emoji = reaction['emoji'] as String? ?? '';
+      if (emoji.isNotEmpty)
+        reactions.update(emoji, (count) => count + 1, ifAbsent: () => 1);
+    }
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          crossAxisAlignment: mine
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            Container(
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: mine ? brandSoft : soft,
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(16),
+                  topRight: const Radius.circular(16),
+                  bottomLeft: Radius.circular(mine ? 16 : 4),
+                  bottomRight: Radius.circular(mine ? 4 : 16),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (reply != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 7),
+                      padding: const EdgeInsets.all(7),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          left: BorderSide(color: brand, width: 2),
+                        ),
+                        color: Colors.white54,
+                      ),
+                      child: Text(
+                        prior == null ? 'Tin nhắn trước đó' : _quote(prior),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ),
+                  if (attachment != null) _attachment(attachment, false),
+                  if (body.isNotEmpty &&
+                      (attachment == null || body != _imageBody))
+                    Padding(
+                      padding: EdgeInsets.only(top: attachment == null ? 0 : 7),
+                      child: Text(
+                        body,
+                        style: const TextStyle(
+                          color: ink,
+                          fontSize: 15,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (reactions.isNotEmpty)
+              Wrap(
+                spacing: 4,
+                children: [
+                  for (final entry in reactions.entries)
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text('${entry.key} ${entry.value}'),
+                      onPressed: () => unawaited(_react(message)),
+                    ),
+                ],
+              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(width: 4),
+                Text(
+                  timeAgo(message['created_at']),
+                  style: const TextStyle(color: muted, fontSize: 11),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Thao tác tin nhắn',
+                  icon: const Icon(Icons.more_horiz, size: 17, color: muted),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minHeight: 32,
+                    minWidth: 36,
+                  ),
+                  onSelected: (action) => _messageAction(action, message),
+                  itemBuilder: (_) => [
+                    if (hasExtras)
+                      const PopupMenuItem(
+                        value: 'reply',
+                        child: Text('Trả lời'),
+                      ),
+                    if (hasExtras)
+                      const PopupMenuItem(
+                        value: 'reaction',
+                        child: Text('Bày tỏ cảm xúc'),
+                      ),
+                    const PopupMenuItem(value: 'copy', child: Text('Sao chép')),
+                    if (hasExtras && !mine)
+                      const PopupMenuItem(
+                        value: 'report',
+                        child: Text('Báo cáo tin nhắn'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _listingHeader() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: line)),
+    ),
+    child: Row(
+      children: [
+        SizedBox(
+          width: 44,
+          height: 44,
+          child: widget.preview
+              ? const Icon(Icons.light_outlined, color: brand)
+              : ListingImage(
+                  path: widget.thread['listings']?['image_path'] ?? '',
+                  size: 44,
+                ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.thread['listings']?['title'] ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                money(widget.thread['listings']?['price'] ?? 0),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+        ),
+        if (!widget.preview)
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => MeetingPage(
+                  thread: widget.thread,
+                  onRead: widget.onMeetingRead,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.event_available_outlined, size: 17),
+            label: const PassyText('Hẹn gặp'),
+          ),
+      ],
+    ),
+  );
+
+  bool _desktopKeys(BuildContext context) =>
+      switch (Theme.of(context).platform) {
+        TargetPlatform.macOS ||
+        TargetPlatform.windows ||
+        TargetPlatform.linux => true,
+        _ => false,
+      };
+
+  KeyEventResult _composerKey(KeyEvent event) {
+    if (!_desktopKeys(context) ||
+        event is! KeyDownEvent ||
+        (event.logicalKey != LogicalKeyboardKey.enter &&
+            event.logicalKey != LogicalKeyboardKey.numpadEnter) ||
+        HardwareKeyboard.instance.isShiftPressed ||
+        (input.value.composing.isValid && !input.value.composing.isCollapsed)) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(send());
+    return KeyEventResult.handled;
+  }
+
+  Widget _composer() {
+    final buyer = widget.thread['buyer_id'] == actor;
+    final suggestions = buyer
+        ? [
+            'Món này còn không bạn?',
+            'Mình có thể xem thêm ảnh không?',
+            'Mình có thể ghé lúc nào?',
+          ]
+        : [
+            'Món này vẫn còn bạn nhé.',
+            'Bạn muốn xem thêm ảnh phần nào?',
+            'Bạn tiện gặp vào lúc nào?',
+          ];
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: line)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (showSuggestions)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final suggestion in suggestions)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ActionChip(
+                          label: Text(suggestion),
+                          onPressed: () {
+                            _insertAtCursor(suggestion);
+                            setState(() => showSuggestions = false);
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            if (replyingTo case final reply?)
+              Row(
+                children: [
+                  const Icon(Icons.reply, size: 17, color: muted),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      'Trả lời: ${_quote(reply)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: muted, fontSize: 13),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Bỏ trả lời',
+                    icon: const Icon(Icons.close),
+                    onPressed: sending
+                        ? null
+                        : () => setState(() => replyingTo = null),
+                  ),
+                ],
+              ),
+            if (pendingImage case final image?)
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(
+                      image.bytes,
+                      width: 54,
+                      height: 54,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  const Expanded(child: Text('Ảnh đính kèm')),
+                  IconButton(
+                    tooltip: 'Bỏ ảnh đính kèm',
+                    icon: const Icon(Icons.close),
+                    onPressed: sending
+                        ? null
+                        : () => setState(() => pendingImage = null),
+                  ),
+                ],
+              ),
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Tin nhắn gợi ý',
+                  icon: const Icon(Icons.lightbulb_outline),
+                  onPressed: () =>
+                      setState(() => showSuggestions = !showSuggestions),
+                ),
+                IconButton(
+                  tooltip: 'Chèn emoji',
+                  icon: const Icon(Icons.emoji_emotions_outlined),
+                  onPressed: () async {
+                    final chosen = await _emojiPicker(_composerEmojis);
+                    if (mounted && chosen != null) _insertAtCursor(chosen);
+                  },
+                ),
+                if (hasExtras)
+                  IconButton(
+                    tooltip: 'Đính kèm ảnh',
+                    icon: const Icon(Icons.image_outlined),
+                    onPressed: picking || sending ? null : _pickImage,
+                  ),
+                Expanded(
+                  child: Focus(
+                    onKeyEvent: (_, event) => _composerKey(event),
+                    child: TextField(
+                      controller: input,
+                      focusNode: focus,
+                      maxLength: 2000,
+                      maxLines: 4,
+                      minLines: 1,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: _desktopKeys(context)
+                          ? TextInputAction.newline
+                          : TextInputAction.send,
+                      onSubmitted: (_) {
+                        if (!_desktopKeys(context)) unawaited(send());
+                      },
+                      decoration: const InputDecoration(
+                        hintText: 'Nhập tin nhắn…',
+                        counterText: '',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                IconButton.filled(
+                  tooltip: 'Gửi tin nhắn',
+                  onPressed: sending ? null : send,
+                  icon: sending
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.send_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _desktopKeys(context)
+                  ? 'Enter để gửi · Shift+Enter để xuống dòng'
+                  : '',
+              style: const TextStyle(fontSize: 11, color: muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: PassyText(widget.preview ? 'Trò chuyện thử' : 'Trò chuyện'),
+    ),
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 820),
+        child: Column(
+          children: [
+            _listingHeader(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+              child: PassyText(
+                widget.preview ? 'Dữ liệu mẫu chỉ lưu trong màn thử này.' : 'Passy có thể xem tin nhắn để hỗ trợ giao dịch và xử lý báo cáo.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, color: muted),
+              ),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: PassyText(
+                  error!,
+                  style: const TextStyle(color: Color(0xFFC62828)),
+                ),
+              ),
+            Expanded(
+              child: messages.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(22),
+                        child: PassyText(
+                          'Hỏi tình trạng món đồ và hẹn giờ gặp. Đừng chuyển khoản trước khi xem hàng.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: muted, height: 1.5),
+                        ),
+                      ),
+                    )
+                  : LayoutBuilder(
+                      builder: (_, box) => ListView.builder(
+                        reverse: true,
+                        padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                        itemCount: messages.length,
+                        itemBuilder: (_, index) => _messageTile(
+                          messages[index],
+                          box.maxWidth.clamp(0, 500).toDouble() * .80,
+                        ),
+                      ),
+                    ),
+            ),
+            _composer(),
+          ],
+        ),
+      ),
+    ),
+  );
+}

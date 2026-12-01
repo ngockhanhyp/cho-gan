@@ -13,7 +13,7 @@ function updateEstimate() {
     return;
   }
   const sale = examplePrice.valueAsNumber;
-  const fee = Math.round(sale / 5);
+  const fee = Math.min(450000, Math.round(sale / 5));
   exampleFee.textContent = exampleCurrency.format(fee);
   exampleNet.textContent = exampleCurrency.format(sale - fee);
 }

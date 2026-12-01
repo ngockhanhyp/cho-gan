@@ -6,10 +6,13 @@ const consignmentHandoffs = {
   'dropoff': 'Mang đến điểm tiếp nhận',
 };
 
+const consignmentCommissionCap = 450000;
+
 int consignmentCommission(int price) {
   if (price < 60000) return 18000;
   if (price <= 130000) return 28000;
-  return (price / 4).round();
+  final fee = (price / 4).round();
+  return fee > consignmentCommissionCap ? consignmentCommissionCap : fee;
 }
 
 class ConsignmentLandingPage extends StatefulWidget {
@@ -21,9 +24,12 @@ class ConsignmentLandingPage extends StatefulWidget {
 
 class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
   bool busy = false;
+  bool preparing = false;
+  Timer? preparationTimer;
+  bool get protectingSubmission => busy || preparing;
   String placeToken = newPlaceSearchToken();
 
-  Future<Map<String, dynamic>> _message(Map<String, dynamic> message) async {
+  Future<Map<String, dynamic>> _message(Map<String, dynamic> message, void Function(int, int) reportProgress) async {
     try {
       switch (message['type']) {
         case 'contact':
@@ -52,6 +58,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
           placeToken = newPlaceSearchToken();
           return {'lat': point.lat, 'lng': point.lng};
         case 'history':
+          if (protectingSubmission) throw const AuthException('Yêu cầu đang được gửi.');
           if (db.auth.currentUser == null) {
             await Navigator.push(context, MaterialPageRoute(builder: (_) => const Login()));
           }
@@ -61,13 +68,27 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
             ));
           }
           return {};
+        case 'prepare-submit':
+          if (db.auth.currentUser == null) throw const AuthException('Hãy đăng nhập trước khi gửi yêu cầu.');
+          if (protectingSubmission) throw const AuthException('Passy đang tiếp nhận đơn này.');
+          if (mounted) {
+            setState(() => preparing = true);
+            preparationTimer = Timer(const Duration(minutes: 1), _releasePreparation);
+          }
+          return {};
+        case 'release-submit':
+          _releasePreparation();
+          return {};
         case 'submit':
           if (busy) throw const AuthException('Passy đang tiếp nhận đơn này.');
-          busy = true;
+          if (!mounted) throw const AuthException('Trang ký gửi đã đóng.');
+          preparationTimer?.cancel();
+          preparationTimer = null;
+          setState(() { preparing = false; busy = true; });
           try {
-            return {'batch': await _submit(message)};
+            return {'batch': await _submit(message, reportProgress)};
           } finally {
-            busy = false;
+            if (mounted) setState(() => busy = false);
           }
         default:
           return {'error': 'Thao tác ký gửi không hợp lệ.'};
@@ -77,6 +98,18 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
     } catch (e) {
       return {'error': friendly(e)};
     }
+  }
+
+  void _releasePreparation() {
+    preparationTimer?.cancel();
+    preparationTimer = null;
+    if (mounted && preparing) setState(() => preparing = false);
+  }
+
+  @override
+  void dispose() {
+    preparationTimer?.cancel();
+    super.dispose();
   }
 
   Future<Map<String, dynamic>> _contact({required bool login}) async {
@@ -111,7 +144,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
     };
   }
 
-  Future<String> _submit(Map<String, dynamic> message) async {
+  Future<String> _submit(Map<String, dynamic> message, void Function(int, int) reportProgress) async {
     final user = db.auth.currentUser;
     if (user == null) throw const AuthException('Hãy đăng nhập trước khi gửi yêu cầu.');
     final uid = user.id;
@@ -171,6 +204,8 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
 
     final store = db.storage.from('consignment-media');
     final uploaded = <String>[];
+    final totalPhotos = photos.fold<int>(0, (total, item) => total + item.length);
+    reportProgress(0, totalPhotos);
     var rpcStarted = false;
     void checkAccount() {
       if (db.auth.currentUser?.id != uid) throw const AuthException('Tài khoản đăng nhập đã thay đổi.');
@@ -186,6 +221,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
           await store.uploadBinary(path, photo.bytes, fileOptions: FileOptions(contentType: photo.mime));
           paths.add(path);
           uploaded.add(path);
+          reportProgress(uploaded.length, totalPhotos);
         }
         payload[index]['media_paths'] = paths;
       }
@@ -216,18 +252,29 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
   @override
   Widget build(BuildContext context) {
     if (!kIsWeb) return const ConsignmentPage();
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Ký gửi tại Passy'),
-        actions: [
-          TextButton.icon(
-            icon: const Icon(Icons.inventory_2_outlined),
-            label: const Text('Đơn của tôi'),
-            onPressed: () => _message({'type': 'history'}),
-          ),
-        ],
+    return PopScope(
+      canPop: !protectingSubmission,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && protectingSubmission) {
+          notice(context, 'Đang gửi yêu cầu ký gửi. Hãy đợi Passy xác nhận trước khi rời trang.');
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Ký gửi tại Passy'),
+          bottom: protectingSubmission
+              ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3))
+              : null,
+          actions: [
+            TextButton.icon(
+              icon: const Icon(Icons.inventory_2_outlined),
+              label: const Text('Đơn của tôi'),
+              onPressed: protectingSubmission ? null : () => _message({'type': 'history'}, (_, _) {}),
+            ),
+          ],
+        ),
+        body: consignmentFrame(_message, protectingSubmission: protectingSubmission),
       ),
-      body: consignmentFrame(_message),
     );
   }
 }
