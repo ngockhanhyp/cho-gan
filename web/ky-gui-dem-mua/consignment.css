@@ -83,3 +83,6 @@
   .buyer-feature img { width: 100%; object-position: center 43%; }
   .buyer-feature::before { background: linear-gradient(0deg, #211d25f5 7%, #211d25de 35%, #211d251f 90%); }
 }
+#live-contact-state, #live-submit-state { color: var(--muted); font-size: 14px; }
+#live-login { margin-bottom: 14px; }
+#pickup-map { margin-top: 9px; }

@@ -172,7 +172,7 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
   Future<void> advance(String next) async {
     final response = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => _ConsignmentActionForm(status: next, label: actionLabels[next]!),
+      builder: (_) => _ConsignmentActionForm(status: next, label: actionLabels[next]!, proposedPrice: row['agreed_sale_price'] as int? ?? row['asking_price'] as int?),
     );
     if (!mounted || response == null || busy) return;
     setState(() => busy = true);
@@ -205,9 +205,22 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
         Text(label(status), style: const TextStyle(color: brand, fontWeight: FontWeight.bold)),
         const SizedBox(height: 12),
         Text(row['description']),
-        ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.warehouse_outlined),
-          title: const Text('Điểm bàn giao'), subtitle: Text(row['warehouse'])),
-        if (widget.staff && row['contact'] != null) SelectableText('Liên hệ: ${row['contact']}'),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(row['handoff_method'] == 'passy_pickup' ? Icons.local_shipping_outlined : Icons.warehouse_outlined),
+          title: Text(consignmentHandoffs[row['handoff_method']] ?? 'Điểm bàn giao'),
+          subtitle: Text(row['pickup_address'] as String? ?? row['warehouse'] as String),
+        ),
+        if (row['pickup_lat'] is num && row['pickup_lng'] is num)
+          TextButton.icon(
+            onPressed: () => launchUrl(Uri.https('www.google.com', '/maps/search/', {
+              'api': '1', 'query': "${row['pickup_lat']},${row['pickup_lng']}",
+            }), mode: LaunchMode.externalApplication),
+            icon: const Icon(Icons.map_outlined), label: const Text('Xem vị trí lấy đồ'),
+          ),
+        if ((widget.staff || own) && row['contact'] != null)
+          SelectableText([row['contact_name'], row['contact'], row['contact_email']]
+            .whereType<String>().join(' · ')),
         Wrap(spacing: 8, children: [
           for (final (index, path) in ((row['media_paths'] as List?) ?? const []).whereType<String>().indexed)
             TextButton(onPressed: () => openPassyMedia(context, 'consignment-media', path, private: true),
@@ -251,8 +264,9 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
 }
 
 class _ConsignmentActionForm extends StatefulWidget {
-  const _ConsignmentActionForm({required this.status, required this.label});
+  const _ConsignmentActionForm({required this.status, required this.label, this.proposedPrice});
   final String status, label;
+  final int? proposedPrice;
 
   @override
   State<_ConsignmentActionForm> createState() => _ConsignmentActionFormState();
@@ -261,8 +275,9 @@ class _ConsignmentActionForm extends StatefulWidget {
 class _ConsignmentActionFormState extends State<_ConsignmentActionForm> {
   final form = GlobalKey<FormState>();
   final note = TextEditingController();
-  final price = TextEditingController();
-  final fee = TextEditingController();
+  late final price = TextEditingController(text: widget.proposedPrice?.toString() ?? '');
+  late final fee = TextEditingController(text: widget.proposedPrice == null
+      ? '' : consignmentCommission(widget.proposedPrice!).toString());
 
   @override
   void dispose() {
@@ -285,6 +300,10 @@ class _ConsignmentActionFormState extends State<_ConsignmentActionForm> {
             TextFormField(controller: price, keyboardType: TextInputType.number,
               inputFormatters: const [MarketPriceFormatter()],
               decoration: const InputDecoration(labelText: 'Giá bán đề xuất (đ)'),
+              onChanged: (value) {
+                final sale = parseMarketPrice(value);
+                fee.text = sale == null ? '' : consignmentCommission(sale).toString();
+              },
               validator: (input) => (parseMarketPrice(input ?? '') ?? 0) <= 0 ? 'Nhập giá bán' : null),
             const SizedBox(height: 8),
             TextFormField(controller: fee, keyboardType: TextInputType.number,
@@ -299,7 +318,7 @@ class _ConsignmentActionFormState extends State<_ConsignmentActionForm> {
           TextFormField(controller: note, maxLength: 500, maxLines: 3,
             decoration: InputDecoration(labelText: 'Ghi chú ${noteRequired ? 'bắt buộc' : '(không bắt buộc)'}',
               hintText: switch (widget.status) {
-                'offered' => 'Cách và thời gian bàn giao tại kho',
+                'offered' => 'Cách và thời gian bàn giao hoặc lấy đồ',
                 'received' => 'Tình trạng, phụ kiện và người nhận',
                 'paid' => 'Ngày thanh toán và mã đối soát nếu có',
                 'return_pending' => 'Thời gian, địa điểm trả đồ',

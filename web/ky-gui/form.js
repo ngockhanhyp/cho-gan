@@ -1,4 +1,5 @@
 const form = document.querySelector('#request');
+const live = window.passyConsignment;
 const itemList = document.querySelector('#items');
 const template = document.querySelector('#item-template');
 const screens = [...form.querySelectorAll('[data-step]')];
@@ -36,6 +37,7 @@ function labelItems() {
     remove.hidden = items.size === 1;
     remove.setAttribute('aria-label', `Xóa ${label.toLowerCase()}`);
   });
+  document.querySelector('#add').disabled = !!live && items.size >= live.itemLimit;
   updateSummary();
 }
 
@@ -66,6 +68,7 @@ function showPhotos(item) {
 }
 
 function addItem(focus = false) {
+  if (live && items.size >= live.itemLimit) return;
   const item = template.content.firstElementChild.cloneNode(true);
   const picker = item.querySelector('[type=file]');
   const feedback = item.querySelector('.photo-feedback');
@@ -83,7 +86,7 @@ function addItem(focus = false) {
         skipped += 1;
         continue;
       }
-      photos.push({name: file.name, url: URL.createObjectURL(file)});
+      photos.push({file, name: file.name, url: URL.createObjectURL(file)});
     }
     picker.value = '';
     feedback.hidden = skipped === 0;
@@ -130,7 +133,8 @@ function renderReview() {
   }
   const contact = document.createElement('p');
   const {customer, phone, handoff} = form.elements;
-  contact.textContent = [customer.value.trim(), phone.value.trim(), handoff.value].join(' · ');
+  contact.textContent = [customer.value.trim(), phone.value.trim(), handoff.selectedOptions[0]?.textContent,
+    ...(live?.reviewDetails() ?? [])].filter(Boolean).join(' · ');
   review.append(contact);
 }
 
@@ -148,7 +152,8 @@ function showStep(step, focus = true) {
   });
   back.hidden = step === 0 || step === 3;
   next.hidden = step === 3;
-  next.textContent = step === 2 ? 'Gửi thử yêu cầu' : 'Tiếp tục';
+  next.textContent = step === 2 ? (live ? 'Gửi yêu cầu ký gửi' : 'Gửi thử yêu cầu') : 'Tiếp tục';
+  live?.showStep(step);
   if (focus) screens[step].querySelector('h3').focus();
 }
 
@@ -159,10 +164,11 @@ form.addEventListener('input', (event) => {
   event.target.setCustomValidity?.('');
   updateSummary();
 });
-form.addEventListener('submit', (event) => {
+form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (currentStep === 3) return;
+  if (currentStep === 3 || next.disabled) return;
   for (const control of screens[currentStep].querySelectorAll('input[required], textarea[required]')) {
+    if (control.disabled) continue;
     if (!control.value.trim()) {
       control.setCustomValidity('Vui lòng điền thông tin.');
       control.reportValidity();
@@ -177,7 +183,30 @@ form.addEventListener('submit', (event) => {
       return;
     }
   }
-  if (currentStep === 1) renderReview();
+  if (currentStep === 0 && live) {
+    for (const item of items.keys()) {
+      const title = item.querySelector('[name=item-name]');
+      const condition = item.querySelector('[name=condition]');
+      const invalid = title.value.trim().length < 3 ? title : condition.value.trim().length < 10 ? condition : null;
+      if (invalid) {
+        invalid.setCustomValidity('Nhập tên món ít nhất 3 ký tự và tình trạng ít nhất 10 ký tự.');
+        invalid.reportValidity();
+        return;
+      }
+    }
+  }
+  if (currentStep === 1) {
+    if (live && !live.contactReady()) return;
+    renderReview();
+  }
+  if (currentStep === 2 && live) {
+    back.disabled = true;
+    next.disabled = true;
+    const submitted = await live.submit(items);
+    back.disabled = false;
+    next.disabled = false;
+    if (!submitted) return;
+  }
   showStep(currentStep + 1);
 });
 

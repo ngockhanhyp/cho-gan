@@ -1,0 +1,210 @@
+part of 'cloud_app.dart';
+
+const consignmentHandoffs = {
+  'self_ship': 'Tự gửi hàng',
+  'passy_pickup': 'Passy đến lấy',
+  'dropoff': 'Mang đến điểm tiếp nhận',
+};
+
+int consignmentCommission(int price) {
+  if (price < 60000) return 18000;
+  if (price <= 130000) return 28000;
+  return (price / 4).round();
+}
+
+class ConsignmentLandingPage extends StatefulWidget {
+  const ConsignmentLandingPage({super.key});
+
+  @override
+  State<ConsignmentLandingPage> createState() => _ConsignmentLandingPageState();
+}
+
+class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
+  bool busy = false;
+
+  Future<Map<String, dynamic>> _message(Map<String, dynamic> message) async {
+    try {
+      switch (message['type']) {
+        case 'contact':
+          return await _contact(login: message['login'] == true);
+        case 'address':
+          if (db.auth.currentUser == null) throw const AuthException('Cần đăng nhập.');
+          final place = await pickListingPlace(context, currentArea: nationwideMarket);
+          return {
+            if (place != null) 'label': displayMarketArea(place.location.area),
+            if (place != null) 'lat': place.location.point.latitude,
+            if (place != null) 'lng': place.location.point.longitude,
+          };
+        case 'history':
+          if (db.auth.currentUser == null) {
+            await Navigator.push(context, MaterialPageRoute(builder: (_) => const Login()));
+          }
+          if (mounted && db.auth.currentUser != null) {
+            await Navigator.push(context, MaterialPageRoute(
+              builder: (_) => const ConsignmentPage(historyOnly: true),
+            ));
+          }
+          return {};
+        case 'submit':
+          if (busy) throw const AuthException('Passy đang tiếp nhận đơn này.');
+          busy = true;
+          try {
+            return {'batch': await _submit(message)};
+          } finally {
+            busy = false;
+          }
+        default:
+          return {'error': 'Thao tác ký gửi không hợp lệ.'};
+      }
+    } on FormatException catch (e) {
+      return {'error': e.message};
+    } catch (e) {
+      return {'error': friendly(e)};
+    }
+  }
+
+  Future<Map<String, dynamic>> _contact({required bool login}) async {
+    if (login && db.auth.currentUser == null) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const Login()));
+    }
+    final user = db.auth.currentUser;
+    if (user == null || !mounted) return {'signedIn': false};
+    final profile = await db.from('profiles').select('name').eq('id', user.id).maybeSingle();
+    final points = await db.from('consignment_warehouses')
+        .select('id,name,address').eq('active', true).order('name');
+    final saved = defaultAccountPlace(user)?.location;
+    final details = user.userMetadata ?? {};
+    if (!mounted || db.auth.currentUser?.id != user.id) return {'signedIn': false};
+    return {
+      'signedIn': true,
+      'name': profile?['name'] ?? details['name'] ?? details['full_name'] ?? '',
+      'phone': details['passy_contact_phone'] ?? user.phone ?? '',
+      'email': user.email ?? '',
+      'warehouses': points,
+      if (saved != null) 'savedPlace': {
+        'label': displayMarketArea(saved.area),
+        'lat': saved.point.latitude, 'lng': saved.point.longitude,
+      },
+    };
+  }
+
+  Future<String> _submit(Map<String, dynamic> message) async {
+    final user = db.auth.currentUser;
+    if (user == null) throw const AuthException('Hãy đăng nhập trước khi gửi yêu cầu.');
+    final uid = user.id;
+    final batch = message['batch'];
+    final items = message['items'];
+    if (batch is! String ||
+        !RegExp(r'^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$').hasMatch(batch) ||
+        items is! List || items.isEmpty || items.length > 20) {
+      throw const FormatException('Mỗi đơn nhận từ 1 đến 20 món.');
+    }
+
+    Future<bool> exists() async => (await db.from('consignment_requests')
+        .select('id').eq('owner_id', uid).eq('batch_id', batch).limit(1)).isNotEmpty;
+    if (await exists()) return batch;
+    final warehouse = message['warehouse'];
+    final method = message['method'];
+    final name = (message['name'] as String? ?? '').trim();
+    final phone = (message['phone'] as String? ?? '').replaceAll(RegExp(r'[ .()-]'), '');
+    final email = (message['email'] as String? ?? '').trim();
+    final address = (message['address'] as String? ?? '').trim();
+    if (name.isEmpty || name.length > 160 ||
+        !RegExp(r'^\+?[0-9]{8,15}$').hasMatch(phone) ||
+        email.length > 254 || !consignmentHandoffs.containsKey(method) ||
+        (method == 'passy_pickup' ? address.length < 5 || address.length > 500 : warehouse == null)) {
+      throw const FormatException('Kiểm tra thông tin liên hệ và địa chỉ bàn giao.');
+    }
+
+    final payload = <Map<String, dynamic>>[];
+    final photos = <List<PassyMediaFile>>[];
+    var size = 0;
+    for (final item in items) {
+      if (item is! Map<String, dynamic>) throw const FormatException('Thông tin món không hợp lệ.');
+      final title = (item['title'] as String? ?? '').trim();
+      final description = (item['description'] as String? ?? '').trim();
+      final price = item['price'];
+      final files = item['photos'];
+      if (title.length < 3 || title.length > 160 ||
+          description.length < 10 || description.length > 3000 ||
+          price is! int || price < 1 || price > 999999999999 ||
+          files is! List || files.length > 5) {
+        throw const FormatException('Kiểm tra tên, tình trạng, giá bán và ảnh của từng món.');
+      }
+      final selected = <PassyMediaFile>[];
+      for (final raw in files) {
+        if (raw is! String) throw const FormatException('Ảnh không hợp lệ.');
+        final bytes = base64Decode(raw);
+        final mime = _listingImageMime(bytes);
+        size += bytes.length;
+        if (mime == null || bytes.length > 5 * 1024 * 1024 || size > 30 * 1024 * 1024) {
+          throw const FormatException('Dùng ảnh JPG, PNG hoặc WebP, tối đa 5 MB mỗi ảnh và 30 MB mỗi đơn.');
+        }
+        selected.add((bytes: bytes, mime: mime));
+      }
+      photos.add(selected);
+      payload.add({'title': title, 'description': description, 'price': price});
+    }
+
+    final store = db.storage.from('consignment-media');
+    final uploaded = <String>[];
+    var rpcStarted = false;
+    void checkAccount() {
+      if (db.auth.currentUser?.id != uid) throw const AuthException('Tài khoản đăng nhập đã thay đổi.');
+    }
+    try {
+      for (final (index, selected) in photos.indexed) {
+        final paths = <String>[];
+        for (final (photoIndex, photo) in selected.indexed) {
+          checkAccount();
+          final suffix = photo.mime.split('/').last;
+          final nonce = DateTime.now().microsecondsSinceEpoch;
+          final path = '$uid/$batch-${index + 1}-${photoIndex + 1}-$nonce.$suffix';
+          await store.uploadBinary(path, photo.bytes, fileOptions: FileOptions(contentType: photo.mime));
+          paths.add(path);
+          uploaded.add(path);
+        }
+        payload[index]['media_paths'] = paths;
+      }
+      checkAccount();
+      rpcStarted = true;
+      await db.rpc('submit_consignment_batch', params: {
+        'submission_id': batch, 'items': payload, 'name': name, 'phone': phone,
+        'email': email, 'method': method, 'destination_id': warehouse,
+        'address': address, 'latitude': message['lat'], 'longitude': message['lng'],
+      });
+      return batch;
+    } catch (error) {
+      var disposable = !rpcStarted || error is PostgrestException;
+      if (rpcStarted && db.auth.currentUser?.id == uid) {
+        try {
+          if (await exists()) return batch;
+        } catch (_) {
+          disposable = false;
+        }
+      }
+      if (disposable && uploaded.isNotEmpty && db.auth.currentUser?.id == uid) {
+        try { await store.remove(uploaded); } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!kIsWeb) return const ConsignmentPage();
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Ký gửi tại Passy'),
+        actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.inventory_2_outlined),
+            label: const Text('Đơn của tôi'),
+            onPressed: () => _message({'type': 'history'}),
+          ),
+        ],
+      ),
+      body: consignmentFrame(_message),
+    );
+  }
+}

@@ -1,8 +1,9 @@
 part of 'cloud_app.dart';
 
 class ConsignmentPage extends StatefulWidget {
-  const ConsignmentPage({super.key, this.staffQueue = false});
+  const ConsignmentPage({super.key, this.staffQueue = false, this.historyOnly = false});
   final bool staffQueue;
+  final bool historyOnly;
   @override
   State<ConsignmentPage> createState() => _ConsignmentPageState();
 }
@@ -15,7 +16,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   static const statuses = {
     'pending': 'Chờ tiếp nhận', 'reviewing': 'Đang xem xét',
     'offered': 'Chờ bạn xác nhận giá và phí',
-    'accepted': 'Chờ bàn giao tại kho', 'received': 'Kho đã nhận đồ',
+    'accepted': 'Chờ bàn giao', 'received': 'Kho đã nhận đồ',
     'listed': 'Đang bán', 'sold': 'Đã bán', 'paid': 'Đã thanh toán',
     'rejected': 'Không nhận', 'return_pending': 'Chờ trả đồ',
     'returned': 'Đã trả lại', 'cancelled': 'Người gửi đã hủy',
@@ -35,7 +36,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   final attachments = <PassyMediaFile>[];
 
   @override
-  void initState() { super.initState(); _loadStaff(); _loadWarehouses(); if (!widget.staffQueue) _checkMedia(); }
+  void initState() { super.initState(); _loadStaff(); _loadWarehouses(); if (!widget.staffQueue && !widget.historyOnly) _checkMedia(); }
 
   Future<void> _loadWarehouses() async {
     try {
@@ -203,14 +204,14 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : 'Ký gửi tại Passy'),
+      title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : widget.historyOnly ? 'Đơn ký gửi của tôi' : 'Ký gửi tại Passy'),
       actions: [
-        if (widget.staffQueue)
+        if (widget.staffQueue || widget.historyOnly)
           IconButton(tooltip: 'Tải lại yêu cầu', onPressed: _loadStaff, icon: const Icon(Icons.refresh)),
       ],
     ),
     body: PageBody(maxWidth: 720, children: [
-      if (!widget.staffQueue) ...[
+      if (!widget.staffQueue && !widget.historyOnly) ...[
       PassyChapterPanel(chapter: passyChapters[1], compact: true),
       const SizedBox(height: 16),
       const Wrap(spacing: 8, runSpacing: 8, children: [
@@ -267,16 +268,44 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       ],
       FilledButton.icon(onPressed: busy || warehouseLoading || warehouseError || (workflowEnabled && warehouseId == null) ? null : submit, icon: const Icon(Icons.send_outlined), label: PassyText(busy ? 'Đang gửi…' : 'Gửi yêu cầu ký gửi')),
       ],
-      if (widget.staffQueue && loadingRequests) const LinearProgressIndicator(),
-      if (widget.staffQueue && requestError != null) PassyText(requestError!),
-      if (staff || requests.isNotEmpty) ...[
+      if ((widget.staffQueue || widget.historyOnly) && loadingRequests) const LinearProgressIndicator(),
+      if ((widget.staffQueue || widget.historyOnly) && requestError != null) PassyText(requestError!),
+      if (staff || requests.isNotEmpty || (widget.historyOnly && !loadingRequests && requestError == null)) ...[
         const SizedBox(height: 30),
         SectionTitle(staff ? 'Yêu cầu ký gửi cần xử lý' : 'Yêu cầu của tôi'),
         if (requests.isEmpty) const PassyText('Chưa có yêu cầu.'),
-        ...requests.map((r) => Card(child: ListTile(
+        ..._requestCards(),
+      ],
+    ]),
+  );
+
+  List<Widget> _requestCards() {
+    final orders = <String, List<Map<String, dynamic>>>{};
+    for (final request in requests) {
+      final key = '${request['owner_id']}:${request['batch_id'] ?? request['id']}';
+      (orders[key] ??= []).add(request);
+    }
+    return [
+      for (final rows in orders.values)
+        Card(child: rows.first['batch_id'] == null ? _requestTile(rows.first) : ExpansionTile(
+          leading: const Icon(Icons.inventory_2_outlined),
+          title: Text('Đơn ${(rows.first['batch_id'] as String).substring(0, 8)} · ${rows.length} món'),
+          subtitle: Text([
+            if (staff && rows.first['contact_name'] != null) rows.first['contact_name'] as String,
+            consignmentHandoffs[rows.first['handoff_method']] ?? '',
+            timeAgo(rows.first['created_at']),
+          ].where((part) => part.isNotEmpty).join(' · ')),
+          children: [
+            for (final row in rows..sort((a, b) => (a['item_number'] as int).compareTo(b['item_number'] as int)))
+              _requestTile(row),
+          ],
+        )),
+    ];
+  }
+
+  Widget _requestTile(Map<String, dynamic> r) => ListTile(
           title: Text('${r['title']} · ${tr(statuses[r['status']] ?? '${r['status']}')}'),
-          subtitle: PassyText('${r['warehouse']}\nGiá mong muốn: ${r['asking_price'] == null ? 'Chưa nhập' : money(r['asking_price'])}'),
-          isThreeLine: true,
+          subtitle: PassyText('Giá bán: ${r['asking_price'] == null ? 'Chưa nhập' : money(r['asking_price'])}'),
           onTap: workflowEnabled
               ? () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) =>
@@ -297,8 +326,5 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
             ),
           ),
           trailing: Icon(staff ? Icons.edit_outlined : Icons.chevron_right),
-        ))),
-      ],
-    ]),
-  );
+        );
 }

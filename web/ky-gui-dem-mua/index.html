@@ -13,9 +13,10 @@
 <link rel="stylesheet" href="../ky-gui/style.css">
 <link rel="stylesheet" href="../ky-gui-nhanh/quick.css">
 <link rel="stylesheet" href="rain.css?v=5">
-<link rel="stylesheet" href="consignment.css?v=3">
+<link rel="stylesheet" href="consignment.css?v=4">
 <script src="earnings.js?v=3" defer></script>
-<script src="../ky-gui/form.js?v=earnings" defer></script>
+<script src="intake.js?v=1" defer></script>
+<script src="../ky-gui/form.js?v=live" defer></script>
 <script src="../ky-gui-nhanh/quick.js?v=policy" defer></script>
 <script src="rain.js?v=5" defer></script>
 </head>
@@ -59,28 +60,45 @@
           </div>
           <div data-step="1" hidden>
             <h3 tabindex="-1">Thông tin liên hệ</h3>
+            <p id="live-contact-state" role="status" hidden></p>
+            <button id="live-login" type="button" class="outline" hidden>Đăng nhập tài khoản Passy</button>
             <div class="fields">
               <label>Họ và tên <input name="customer" autocomplete="name" required maxlength="160"></label>
               <label>Số điện thoại <input name="phone" type="tel" autocomplete="tel" minlength="8" maxlength="18" required></label>
+              <label class="full" data-live hidden>Email liên hệ
+                <input name="email" type="email" autocomplete="email" maxlength="254" disabled>
+              </label>
               <label class="full">Cách gửi hàng dự kiến
                 <select name="handoff" required>
                   <option value="">Chọn cách gửi hàng</option>
-                  <option>Tôi tự đặt ship</option>
-                  <option>Tôi muốn Passy đến lấy</option>
-                  <option>Tôi tự mang đến cửa hàng</option>
+                  <option value="self_ship">Tôi tự đặt ship</option>
+                  <option value="passy_pickup">Tôi muốn Passy đến lấy</option>
+                  <option value="dropoff">Tôi tự mang đến cửa hàng</option>
                 </select>
               </label>
+              <label id="warehouse-field" class="full" hidden>Điểm tiếp nhận
+                <select name="warehouse" disabled></select>
+              </label>
+              <div id="pickup-fields" class="full" hidden>
+                <label>Địa chỉ Passy đến lấy
+                  <input name="address" autocomplete="street-address" minlength="5" maxlength="500" placeholder="Số nhà, đường, phường/xã, tỉnh/thành" disabled>
+                </label>
+                <button id="pickup-map" type="button" class="outline">Chọn địa chỉ đã lưu hoặc ghim trên bản đồ</button>
+                <p id="pickup-pin" class="muted" hidden></p>
+              </div>
             </div>
             <p class="muted">Phí ship hoặc lấy hàng do người gửi chi trả. Passy xác nhận phương án và phí trước khi bàn giao.</p>
           </div>
           <div data-step="2" hidden>
             <h3 tabindex="-1">Kiểm tra trước khi gửi</h3>
             <div id="review"></div>
+            <p id="live-submit-state" role="status" hidden></p>
             <p class="muted review-policy"><a href="#chinh-sach">Xem chính sách ký gửi</a></p>
           </div>
           <div data-step="3" hidden>
-            <h3 tabindex="-1">Bạn đã hoàn tất bản thử</h3>
-            <p>Trong luồng thật, Passy sẽ xem từng món và gửi đề xuất để bạn xác nhận trước khi gửi hàng.</p>
+            <h3 id="consignment-done-title" tabindex="-1">Bạn đã hoàn tất bản thử</h3>
+            <p id="consignment-done-copy">Trong luồng thật, Passy sẽ xem từng món và gửi đề xuất để bạn xác nhận trước khi gửi hàng.</p>
+            <button class="button" type="button" id="live-history" hidden>Xem đơn của tôi</button>
             <button class="outline" type="button" id="edit">Quay lại chỉnh sửa</button>
           </div>
           <div class="actions">
