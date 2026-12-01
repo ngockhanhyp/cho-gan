@@ -54,6 +54,7 @@ class _Chat extends State<Chat> {
   late final input = TextEditingController(text: widget.draft);
   final focus = FocusNode();
   final imageFutures = <String, Future<Uint8List>>{};
+  final reactingMessages = <String>{};
   final previewImages = <String, Uint8List>{};
   List<Map<String, dynamic>> messages = [];
   Map<String, Map<String, dynamic>> quoted = {};
@@ -63,7 +64,7 @@ class _Chat extends State<Chat> {
   bool sending = false;
   bool fetching = false;
   bool picking = false;
-  bool showSuggestions = true;
+  Object? selectedMessage;
   bool? enhanced;
   String? error;
   int revision = 0;
@@ -284,7 +285,6 @@ class _Chat extends State<Chat> {
       ];
       if (identical(replyingTo, reply)) replyingTo = null;
       if (pendingImage == media) pendingImage = null;
-      showSuggestions = false;
       error = null;
     });
   }
@@ -312,19 +312,21 @@ class _Chat extends State<Chat> {
           .whereType<Map<String, dynamic>>()
           .toList();
 
-  Future<void> _react(Map<String, dynamic> message) async {
+  Future<void> _react(Map<String, dynamic> message, [String? choice]) async {
     final account = actor;
     if (!hasExtras || account == null) return;
-    final myReaction = _reactions(message)
-        .where((row) => row['user_id'] == account)
-        .firstOrNull;
-    final emoji = await _emojiPicker(
-      _reactionOptions.keys.toList(),
-      labels: _reactionOptions,
-    );
+    final emoji =
+        choice ??
+        await _emojiPicker(
+          _reactionOptions.keys.toList(),
+          labels: _reactionOptions,
+        );
     if (!mounted || actor != account || emoji == null) return;
-    final remove = myReaction?['emoji'] == emoji;
     final id = message['id'] as String;
+    if (!reactingMessages.add(id)) return;
+    final latest = messages.where((row) => row['id'] == id).firstOrNull;
+    final remove = _reactions(latest ?? message)
+        .any((row) => row['user_id'] == account && row['emoji'] == emoji);
     try {
       if (!widget.preview) {
         final table = db.from('message_reactions');
@@ -358,6 +360,8 @@ class _Chat extends State<Chat> {
       });
     } catch (e) {
       if (mounted) notice(context, friendly(e));
+    } finally {
+      reactingMessages.remove(id);
     }
   }
 
@@ -571,116 +575,149 @@ class _Chat extends State<Chat> {
       if (emoji.isNotEmpty)
         reactions.update(emoji, (count) => count + 1, ifAbsent: () => 1);
     }
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(
-          crossAxisAlignment: mine
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: mine ? brandSoft : soft,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(16),
-                  topRight: const Radius.circular(16),
-                  bottomLeft: Radius.circular(mine ? 16 : 4),
-                  bottomRight: Radius.circular(mine ? 4 : 16),
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (reply != null)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 7),
-                      padding: const EdgeInsets.all(7),
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          left: BorderSide(color: brand, width: 2),
-                        ),
-                        color: Colors.white54,
-                      ),
-                      child: Text(
-                        prior == null ? 'Tin nhắn trước đó' : _quote(prior),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: muted, fontSize: 12),
-                      ),
-                    ),
-                  if (attachment != null) _attachment(attachment, false),
-                  if (body.isNotEmpty &&
-                      (attachment == null || body != _imageBody))
-                    Padding(
-                      padding: EdgeInsets.only(top: attachment == null ? 0 : 7),
-                      child: Text(
-                        body,
-                        style: const TextStyle(
-                          color: ink,
-                          fontSize: 15,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (reactions.isNotEmpty)
-              Wrap(
-                spacing: 4,
-                children: [
-                  for (final entry in reactions.entries)
-                    ActionChip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text('${entry.key} ${entry.value}'),
-                      onPressed: () => unawaited(_react(message)),
-                    ),
-                ],
-              ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(width: 4),
-                Text(
-                  timeAgo(message['created_at']),
-                  style: const TextStyle(color: muted, fontSize: 11),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'Thao tác tin nhắn',
-                  icon: const Icon(Icons.more_horiz, size: 17, color: muted),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minHeight: 32,
-                    minWidth: 36,
+    final id = message['id'];
+    final selected = selectedMessage == id;
+    final sentAt = DateTime.tryParse('${message['created_at']}')?.toLocal();
+    final clock = sentAt == null
+        ? null
+        : MaterialLocalizations.of(context).formatTimeOfDay(
+            TimeOfDay.fromDateTime(sentAt),
+            alwaysUse24HourFormat: true,
+          );
+    final hasBody =
+        body.isNotEmpty && (attachment == null || body != _imageBody);
+    void select() => setState(() => selectedMessage = selected ? null : id);
+    final actions = SizedBox(
+      width: 40,
+      child: selected
+          ? PopupMenuButton<String>(
+              tooltip: 'Thao tác tin nhắn',
+              icon: const Icon(Icons.more_horiz, size: 20, color: muted),
+              onSelected: (action) => _messageAction(action, message),
+              itemBuilder: (_) => [
+                if (hasExtras)
+                  const PopupMenuItem(value: 'reply', child: Text('Trả lời')),
+                if (hasExtras)
+                  const PopupMenuItem(
+                    value: 'reaction',
+                    child: Text('Bày tỏ cảm xúc'),
                   ),
-                  onSelected: (action) => _messageAction(action, message),
-                  itemBuilder: (_) => [
-                    if (hasExtras)
-                      const PopupMenuItem(
-                        value: 'reply',
-                        child: Text('Trả lời'),
-                      ),
-                    if (hasExtras)
-                      const PopupMenuItem(
-                        value: 'reaction',
-                        child: Text('Bày tỏ cảm xúc'),
-                      ),
-                    const PopupMenuItem(value: 'copy', child: Text('Sao chép')),
-                    if (hasExtras && !mine)
-                      const PopupMenuItem(
-                        value: 'report',
-                        child: Text('Báo cáo tin nhắn'),
-                      ),
-                  ],
-                ),
+                const PopupMenuItem(value: 'copy', child: Text('Sao chép')),
+                if (hasExtras && !mine)
+                  const PopupMenuItem(
+                    value: 'report',
+                    child: Text('Báo cáo tin nhắn'),
+                  ),
               ],
+            )
+          : null,
+    );
+    final radius = BorderRadius.circular(13);
+    final bubble = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.bottomRight,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(bottom: hasExtras ? 11 : 0),
+            child: Material(
+              color: mine ? brandSoft : soft,
+              borderRadius: radius,
+              child: InkWell(
+                borderRadius: radius,
+                onTap: select,
+                onLongPress: select,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(11, 7, 11, hasExtras ? 13 : 7),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (reply != null)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 5),
+                          padding: const EdgeInsets.all(6),
+                          decoration: const BoxDecoration(
+                            border: Border(
+                              left: BorderSide(color: brand, width: 2),
+                            ),
+                            color: Colors.white54,
+                          ),
+                          child: Text(
+                            prior == null ? 'Tin nhắn trước đó' : _quote(prior),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: muted, fontSize: 12),
+                          ),
+                        ),
+                      if (attachment != null) _attachment(attachment, false),
+                      if (hasBody || clock != null)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: attachment == null ? 0 : 4,
+                          ),
+                          child: Wrap(
+                            spacing: 9,
+                            alignment: WrapAlignment.end,
+                            crossAxisAlignment: WrapCrossAlignment.end,
+                            children: [
+                              if (hasBody)
+                                Text(
+                                  body,
+                                  style: const TextStyle(
+                                    color: ink,
+                                    fontSize: 15,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              if (clock != null)
+                                Tooltip(
+                                  message: MaterialLocalizations.of(context)
+                                      .formatMediumDate(sentAt!),
+                                  child: Text(
+                                    clock,
+                                    style: const TextStyle(
+                                      color: muted,
+                                      fontSize: 10,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ],
+          ),
+          if (hasExtras)
+            Positioned(
+              bottom: 0,
+              right: 3,
+              child: _ChatReactionButton(
+                reactions: reactions,
+                active: _reactions(
+                  message,
+                ).any((row) => row['user_id'] == actor && row['emoji'] == '❤️'),
+                onChoose: (emoji) => unawaited(_react(message, emoji)),
+                onPicker: () => unawaited(_react(message)),
+                options: _reactionOptions,
+              ),
+            ),
+        ],
+      ),
+    );
+    return Padding(
+      key: ValueKey(id),
+      padding: EdgeInsets.only(bottom: 5),
+      child: Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: mine ? [actions, bubble] : [bubble, actions],
         ),
       ),
     );
@@ -784,25 +821,25 @@ class _Chat extends State<Chat> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (showSuggestions)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final suggestion in suggestions)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ActionChip(
-                          label: Text(suggestion),
-                          onPressed: () {
-                            _insertAtCursor(suggestion);
-                            setState(() => showSuggestions = false);
-                          },
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final suggestion in suggestions)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          suggestion,
+                          style: const TextStyle(fontSize: 12),
                         ),
+                        onPressed: () => _insertAtCursor(suggestion),
                       ),
-                  ],
-                ),
+                    ),
+                ],
               ),
+            ),
             if (replyingTo case final reply?)
               Row(
                 children: [
@@ -850,20 +887,6 @@ class _Chat extends State<Chat> {
               ),
             Row(
               children: [
-                IconButton(
-                  tooltip: 'Tin nhắn gợi ý',
-                  icon: const Icon(Icons.lightbulb_outline),
-                  onPressed: () =>
-                      setState(() => showSuggestions = !showSuggestions),
-                ),
-                IconButton(
-                  tooltip: 'Chèn emoji',
-                  icon: const Icon(Icons.emoji_emotions_outlined),
-                  onPressed: () async {
-                    final chosen = await _emojiPicker(_composerEmojis);
-                    if (mounted && chosen != null) _insertAtCursor(chosen);
-                  },
-                ),
                 if (hasExtras)
                   IconButton(
                     tooltip: 'Đính kèm ảnh',
@@ -886,10 +909,22 @@ class _Chat extends State<Chat> {
                       onSubmitted: (_) {
                         if (!_desktopKeys(context)) unawaited(send());
                       },
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
+                        suffixIcon: IconButton(
+                          tooltip: 'Chèn emoji',
+                          icon: const Icon(
+                            Icons.emoji_emotions_outlined,
+                            size: 19,
+                          ),
+                          onPressed: () async {
+                            final chosen = await _emojiPicker(_composerEmojis);
+                            if (mounted && chosen != null)
+                              _insertAtCursor(chosen);
+                          },
+                        ),
                         hintText: 'Nhập tin nhắn…',
                         counterText: '',
-                        contentPadding: EdgeInsets.symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 8,
                         ),
@@ -910,13 +945,6 @@ class _Chat extends State<Chat> {
                       : const Icon(Icons.send_rounded),
                 ),
               ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _desktopKeys(context)
-                  ? 'Enter để gửi · Shift+Enter để xuống dòng'
-                  : '',
-              style: const TextStyle(fontSize: 11, color: muted),
             ),
           ],
         ),
@@ -977,6 +1005,143 @@ class _Chat extends State<Chat> {
             ),
             _composer(),
           ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _ChatReactionButton extends StatefulWidget {
+  const _ChatReactionButton({
+    required this.reactions,
+    required this.active,
+    required this.onChoose,
+    required this.onPicker,
+    required this.options,
+  });
+
+  final Map<String, int> reactions;
+  final bool active;
+  final ValueChanged<String> onChoose;
+  final VoidCallback onPicker;
+  final Map<String, String> options;
+
+  @override
+  State<_ChatReactionButton> createState() => _ChatReactionButtonState();
+}
+
+class _ChatReactionButtonState extends State<_ChatReactionButton> {
+  final portal = OverlayPortalController();
+  Timer? leave;
+
+  void _show() {
+    leave?.cancel();
+    portal.show();
+  }
+
+  void _scheduleHide() {
+    leave?.cancel();
+    leave = Timer(const Duration(milliseconds: 180), portal.hide);
+  }
+
+  @override
+  void dispose() {
+    leave?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal.overlayChildLayoutBuilder(
+    controller: portal,
+    overlayChildBuilder: (context, info) {
+      final origin = info.childPaintTransform.getTranslation();
+      final width = (widget.options.length * 36.0 + 8).clamp(
+        0.0,
+        (info.overlaySize.width - 8).clamp(0.0, double.infinity),
+      );
+      final left = (origin.x + info.childSize.width - width).clamp(
+        4.0,
+        (info.overlaySize.width - width - 4).clamp(4.0, double.infinity),
+      );
+      return Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: origin.y < 52
+                ? origin.y + info.childSize.height
+                : origin.y - 40,
+            width: width,
+            height: 40,
+            child: MouseRegion(
+              onEnter: (_) => leave?.cancel(),
+              onExit: (_) => _scheduleHide(),
+              child: Material(
+                color: Colors.white,
+                elevation: 4,
+                borderRadius: BorderRadius.circular(24),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    children: [
+                      for (final option in widget.options.entries)
+                        Expanded(
+                          child: IconButton(
+                            tooltip: option.value,
+                            padding: EdgeInsets.zero,
+                            icon: Text(
+                              option.key,
+                              style: const TextStyle(fontSize: 19),
+                            ),
+                            onPressed: () {
+                              portal.hide();
+                              widget.onChoose(option.key);
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+    child: MouseRegion(
+      onEnter: (_) => _show(),
+      onExit: (_) => _scheduleHide(),
+      child: Semantics(
+        button: true,
+        label: 'Thả tim',
+        selected: widget.active,
+        child: Material(
+          color: Colors.white,
+          shape: const StadiumBorder(side: BorderSide(color: line)),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: () {
+              portal.hide();
+              widget.onChoose('❤️');
+            },
+            onLongPress: () {
+              portal.hide();
+              widget.onPicker();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: widget.reactions.isEmpty
+                  ? const Icon(Icons.favorite_border, size: 13, color: muted)
+                  : Text(
+                      widget.reactions.entries
+                          .map(
+                            (entry) =>
+                                '${entry.key}${entry.value > 1 ? ' ${entry.value}' : ''}',
+                          )
+                          .join(' '),
+                      style: const TextStyle(fontSize: 11),
+                    ),
+            ),
+          ),
         ),
       ),
     ),
