@@ -122,8 +122,8 @@ class _EditListing extends State<EditListing> {
                 subtitle: Text(pin == null ? '${displayMarketArea(area)} · Chưa có ghim bản đồ' : '${displayMarketArea(area)} · Có ghim gần đúng'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: busy ? null : () async {
-                  final selected = await selectAccountPlace(context,
-                    title: 'Đổi địa điểm giao dịch', currentArea: area, initial: pin);
+                  final choice = await pickListingPlace(context, currentArea: area, initial: pin);
+                  final selected = choice?.location;
                   if (mounted && selected != null) setState(() {
                     area = selected.area;
                     pin = selected.point;

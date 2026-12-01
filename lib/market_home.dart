@@ -115,7 +115,12 @@ extension MarketHome on _Home {
       elevation: pinned ? 2 : 0,
       surfaceTintColor: Colors.transparent,
       child: SizedBox(height: 54, child: Row(children: [
-        Expanded(child: ListView(scrollDirection: Axis.horizontal,
+        Expanded(child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {
+            ...ScrollConfiguration.of(context).dragDevices,
+            PointerDeviceKind.mouse,
+          }),
+          child: ListView(scrollDirection: Axis.horizontal,
           children: [
             for (final name in categories)
               Padding(padding: const EdgeInsets.only(right: 6),
@@ -128,7 +133,7 @@ extension MarketHome on _Home {
                   onSelected: (_) => setState(() => category = name),
                 ))),
           ],
-        )),
+        ))),
         const SizedBox(width: 6),
         OutlinedButton.icon(
           onPressed: openMarketFilters,
@@ -251,14 +256,19 @@ extension MarketHome on _Home {
   }
 
   Widget nearbyMap(List<Map<String, dynamic>> visibleListings, {required bool wide, bool full = false}) {
-    final publicListings = visibleListings.where(
+    final initialMapCenter = firstVisitPosition ?? defaultAccountPlace(db.auth.currentUser)?.location.point;
+    final useInitialPosition = !full && browseCenter == null && area == nationwideMarket;
+    final mapRows = useInitialPosition && initialMapCenter != null && nearbyPreviewRows != null
+        ? visibleMarketRows(source: nearbyPreviewRows)
+        : visibleListings;
+    final publicListings = mapRows.where(
       (row) => row['status'] == 'available',
     );
     final areaCenter = nearbyCenters[marketDistrict(area)];
     final allPins = _groupListingPins(publicListings);
     final center =
         browseCenter ??
-        (area == nationwideMarket ? (defaultAccountPlace(db.auth.currentUser)?.location.point ?? firstVisitPosition) : null) ??
+        (area == nationwideMarket ? initialMapCenter : null) ??
         marketAreaPoint ??
         areaCenter ??
         (allPins.isEmpty
@@ -394,7 +404,9 @@ extension MarketHome on _Home {
 
   String get marketMapLabel => browseCenter != null || area != nationwideMarket
       ? area
-      : defaultAccountPlace(db.auth.currentUser)?.location.area ?? nationwideMarket;
+      : firstVisitPosition != null
+          ? firstVisitArea ?? 'Vị trí hiện tại'
+          : defaultAccountPlace(db.auth.currentUser)?.location.area ?? nationwideMarket;
 
   Widget marketplaceMapTab(bool wide) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,

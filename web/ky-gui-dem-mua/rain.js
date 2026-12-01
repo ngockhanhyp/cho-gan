@@ -198,7 +198,10 @@
 
   toggle.addEventListener('click', () => {
     paused = !paused;
-    toggle.textContent = paused ? 'Tiếp tục chuyển động' : 'Tạm dừng chuyển động';
+    const label = paused ? 'Tiếp tục chuyển động' : 'Tạm dừng chuyển động';
+    toggle.toggleAttribute('data-paused', paused);
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
     sync();
   });
   motion.addEventListener('change', sync);
