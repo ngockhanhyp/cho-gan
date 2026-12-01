@@ -1,7 +1,6 @@
 (() => {
   const money = new Intl.NumberFormat('vi-VN', {style: 'currency', currency: 'VND'});
   const orderNet = document.querySelector('#order-net');
-  const orderFee = document.querySelector('#order-fee');
   const priceNote = document.querySelector('#price-note');
 
   function feeFor(price) {
@@ -18,6 +17,5 @@
     const fee = fees.reduce((sum, amount) => sum + amount, 0);
     priceNote.hidden = !needsReview;
     orderNet.textContent = needsReview ? '—' : money.format(total - fee);
-    orderFee.textContent = needsReview ? '—' : money.format(fee);
   });
 })();

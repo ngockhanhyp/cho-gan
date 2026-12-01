@@ -13,8 +13,8 @@
 <link rel="stylesheet" href="../ky-gui/style.css">
 <link rel="stylesheet" href="../ky-gui-nhanh/quick.css">
 <link rel="stylesheet" href="rain.css?v=5">
-<link rel="stylesheet" href="consignment.css?v=2">
-<script src="earnings.js?v=2" defer></script>
+<link rel="stylesheet" href="consignment.css?v=3">
+<script src="earnings.js?v=3" defer></script>
 <script src="../ky-gui/form.js?v=earnings" defer></script>
 <script src="../ky-gui-nhanh/quick.js?v=policy" defer></script>
 <script src="rain.js?v=5" defer></script>
@@ -22,7 +22,7 @@
 <body>
 <header class="masthead"><div class="nav shell">
   <a class="brand" href="../?app=1" aria-label="Về chợ Passy">passy<span>.</span></a>
-  <nav aria-label="Ký gửi"><a href="#chinh-sach">Chính sách</a><a class="button small" href="#dang-ky">Đăng ký ký gửi</a></nav>
+  <nav aria-label="Ký gửi"><a class="button small" href="#dang-ky">Đăng ký ký gửi</a></nav>
 </div></header>
 <main>
   <section class="opening" aria-labelledby="opening-title">
@@ -43,7 +43,7 @@
   <section id="dang-ky" class="registration" aria-labelledby="form-title">
     <div class="section-heading">
       <h2 id="form-title">Chọn đồ ký gửi</h2>
-      <p>Thêm ảnh, mô tả tình trạng và nhập giá bán cho từng món. Passy sẽ trao đổi để bạn xác nhận giá và phí trước khi bàn giao.</p>
+      <p>Thêm ảnh, mô tả tình trạng và nhập giá bán cho từng món. Passy sẽ liên hệ để chốt thông tin trước khi bạn bàn giao.</p>
     </div>
     <p class="preview-note">Bản thử · Thông tin bạn nhập ở đây sẽ không được gửi đi.</p>
     <form id="request">
@@ -76,6 +76,7 @@
           <div data-step="2" hidden>
             <h3 tabindex="-1">Kiểm tra trước khi gửi</h3>
             <div id="review"></div>
+            <p class="muted review-policy"><a href="#chinh-sach">Xem chính sách ký gửi</a></p>
           </div>
           <div data-step="3" hidden>
             <h3 tabindex="-1">Bạn đã hoàn tất bản thử</h3>
@@ -94,28 +95,28 @@
           <dl class="receipt-lines">
             <div><dt>Số món</dt><dd id="count">1 món</dd></div>
             <div><dt>Tổng giá bán</dt><dd id="total">0 ₫</dd></div>
-            <div><dt>Hoa hồng dự kiến</dt><dd id="order-fee">0 ₫</dd></div>
           </dl>
-          <p class="receipt-note">Tính hoa hồng theo từng món, chưa gồm phí vận chuyển nếu có.</p>
+          <p class="receipt-note">Số tiền này chưa gồm phí vận chuyển nếu có.</p>
           <p id="price-note" class="receipt-note" hidden>Món có giá bán thấp hơn mức hoa hồng cần được Passy trao đổi riêng. Số tiền nhận của đơn sẽ được xác nhận sau.</p>
-          <a href="#chinh-sach">Xem chính sách ký gửi</a>
         </aside>
       </div>
     </form>
   </section>
 
-  <section id="chinh-sach" class="policy-band" aria-labelledby="policy-title">
-    <div class="policy-intro">
-      <h2 id="policy-title">Phí theo từng món bán được</h2>
-      <p>Passy chỉ thu hoa hồng khi bán được món đồ. Món chưa bán được sẽ được hẹn trả. Nếu bạn chọn gửi trả qua đơn vị vận chuyển, bạn chịu phí ship.</p>
-    </div>
-    <table class="fee-table">
-      <thead><tr><th scope="col">Giá bán thực tế</th><th scope="col">Hoa hồng Passy</th><th scope="col">Ví dụ bạn nhận</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">Dưới 60.000 ₫</th><td>18.000 ₫</td><td><strong>32.000 ₫</strong><small>khi bán 50.000 ₫</small></td></tr>
-        <tr><th scope="row">60.000–130.000 ₫</th><td>28.000 ₫</td><td><strong>72.000 ₫</strong><small>khi bán 100.000 ₫</small></td></tr>
-        <tr><th scope="row">Trên 130.000 ₫</th><td>25%</td><td><strong>150.000 ₫</strong><small>khi bán 200.000 ₫</small></td></tr>
-      </tbody>
+  <section class="after-form" aria-labelledby="next-title">
+    <h2 id="next-title">Từ tay bạn đến tay người cần</h2>
+    <ol class="handover">
+      <li><strong>Chốt giá cùng Passy</strong><p>Passy xem ảnh và tình trạng từng món, rồi gửi giá và phí để bạn xác nhận.</p></li>
+      <li><strong>Đưa món đồ lên kệ</strong><p>Sau khi kiểm tra, Passy trưng bày tại cửa hàng và đăng bán online để người mua dễ tìm thấy.</p></li>
+      <li><strong>Nhận tiền khi bán được</strong><p>Passy đối soát từng món. Đồ còn lại khi hết thời hạn ký gửi sẽ được hẹn trả.</p></li>
+    </ol>
+  </section>
+
+  <section id="chinh-sach" class="policy">
+    <div><p class="eyebrow">CHÍNH SÁCH THAM KHẢO</p><h2>Phí theo từng món bán được</h2><p>Món chưa bán được sẽ được trả lại mà không mất phí ký gửi. Nếu muốn gửi trả qua đơn vị vận chuyển, bạn chịu phí ship.</p></div>
+    <table>
+      <thead><tr><th scope="col">Giá bán thực tế</th><th scope="col">Hoa hồng Passy</th></tr></thead>
+      <tbody><tr><td>Dưới 60.000 ₫</td><td>18.000 ₫</td></tr><tr><td>60.000–130.000 ₫</td><td>28.000 ₫</td></tr><tr><td>Trên 130.000 ₫</td><td>25%</td></tr></tbody>
     </table>
   </section>
 
@@ -135,15 +136,6 @@
         <p>Trước khi bạn gửi hàng, Passy sẽ xác nhận thời hạn ký gửi, lịch đối soát và phương thức thanh toán.</p>
       </details>
     </div>
-  </section>
-
-  <section class="after-form" aria-labelledby="next-title">
-    <h2 id="next-title">Từ tay bạn đến tay người cần</h2>
-    <ol class="handover">
-      <li><strong>Chốt giá cùng Passy</strong><p>Passy xem ảnh và tình trạng từng món, rồi gửi giá và phí để bạn xác nhận.</p></li>
-      <li><strong>Đưa món đồ lên kệ</strong><p>Sau khi kiểm tra, Passy trưng bày tại cửa hàng và đăng bán online để người mua dễ tìm thấy.</p></li>
-      <li><strong>Nhận tiền khi bán được</strong><p>Passy đối soát từng món. Đồ còn lại khi hết thời hạn ký gửi sẽ được hẹn trả.</p></li>
-    </ol>
   </section>
 
   <section class="buyer-feature" aria-labelledby="buyer-title">
