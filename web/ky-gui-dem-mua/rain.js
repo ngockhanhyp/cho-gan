@@ -7,15 +7,20 @@
   if (!ctx) return;
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const { width, height } = canvas;
+  // Keep the source pixels in the canvas, using half-size coordinates for the artwork.
+  const scale = 2;
+  const width = canvas.width / scale;
+  const height = canvas.height / scale;
+  ctx.scale(scale, scale);
 
   // Coordinates refer to the original photograph scaled to 768 × 512.
   function makePatch(x, y, w, h, points, blur) {
     const tile = document.createElement('canvas');
-    tile.width = w;
-    tile.height = h;
+    tile.width = w * scale;
+    tile.height = h * scale;
     const paint = tile.getContext('2d');
-    paint.filter = `blur(${blur}px)`;
+    paint.scale(scale, scale);
+    paint.filter = `blur(${blur * scale}px)`;
     paint.beginPath();
     points.forEach(([px, py], index) => {
       if (index === 0) paint.moveTo(px, py);
@@ -25,7 +30,7 @@
     paint.fill();
     paint.filter = 'none';
     paint.globalCompositeOperation = 'source-in';
-    paint.drawImage(photo, x * 2, y * 2, w * 2, h * 2, 0, 0, w, h);
+    paint.drawImage(photo, x * scale, y * scale, w * scale, h * scale, 0, 0, w, h);
     return tile;
   }
 
@@ -37,7 +42,6 @@
     opacity: .09 + Math.random() * .33,
   }));
 
-  let backdrop;
   let curtain;
   let page;
   let animation = 0;
@@ -50,7 +54,7 @@
     ctx.save();
     ctx.translate(hingeX, hingeY);
     ctx.rotate(angle);
-    ctx.drawImage(tile, x - hingeX, y - hingeY);
+    ctx.drawImage(tile, x - hingeX, y - hingeY, tile.width / scale, tile.height / scale);
     ctx.restore();
   }
 
@@ -66,19 +70,21 @@
     // Leave the attachment at the top still. Folds lower down react later
     // and travel farther as the gust moves through the cloth.
     const band = 4;
-    for (let y = 0; y < curtain.height; y += band) {
-      const depth = (y + band / 2) / curtain.height;
+    const curtainWidth = curtain.width / scale;
+    const curtainHeight = curtain.height / scale;
+    for (let y = 0; y < curtainHeight; y += band) {
+      const depth = (y + band / 2) / curtainHeight;
       const ripple = Math.sin(t * 3.25 - depth * 6);
       const drift = depth ** 1.5 * (gust * 15 + ripple * (2 + gust * 3));
-      const rows = Math.min(band, curtain.height - y);
-      ctx.drawImage(curtain, 0, y, curtain.width, rows,
-        curtainX + drift, y, curtain.width, rows);
+      const rows = Math.min(band, curtainHeight - y);
+      ctx.drawImage(curtain, 0, y * scale, curtain.width, rows * scale,
+        curtainX + drift, y, curtainWidth, rows);
     }
 
     // Composite the original lamp above the moving cloth at fixed coordinates.
     ctx.save();
     ctx.clip(lampSilhouette);
-    ctx.drawImage(backdrop, 0, 0);
+    ctx.drawImage(photo, 0, 0, width, height);
     ctx.restore();
   }
 
@@ -115,7 +121,7 @@
   }
 
   function render(t) {
-    ctx.drawImage(backdrop, 0, 0);
+    ctx.drawImage(photo, 0, 0, width, height);
     const gust = Math.max(0, Math.sin(t * 1.24 - .44)) ** 2;
     const wind = Math.sin(t * 1.72) * .3 + gust * .7;
     drawCurtain(t, gust);
@@ -128,15 +134,15 @@
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
     const shadow = '34, 28, 37';
-    glow(518, 224, 151, 1.15, (1 - pulse) * .65, shadow);
-    glow(501, 398, 204, .40, (1 - pulse) * .69, shadow);
-    glow(452, 180, 110, 1.48, (1 - pulse) * .41, shadow);
+    glow(518, 224, 151, 1.15, (1 - pulse) * .49, shadow);
+    glow(501, 398, 204, .40, (1 - pulse) * .53, shadow);
+    glow(452, 180, 110, 1.48, (1 - pulse) * .30, shadow);
     ctx.globalCompositeOperation = 'screen';
     const amber = '247, 139, 48';
-    glow(515, 228, 153, 1.05, pulse * .46, amber);
-    glow(505 + wind * 9, 402, 202, .36, pulse * .51, amber);
-    glow(447, 174, 111, 1.44, pulse * .24, amber);
-    glow(412, 365, 104, .46, pulse * .29, amber);
+    glow(515, 228, 153, 1.05, pulse * .18, amber);
+    glow(505 + wind * 9, 402, 202, .36, pulse * .23, amber);
+    glow(447, 174, 111, 1.44, pulse * .10, amber);
+    glow(412, 365, 104, .46, pulse * .12, amber);
     ctx.restore();
 
     ctx.save();
@@ -203,10 +209,6 @@
   }).observe(scene);
 
   photo.decode().then(() => {
-    backdrop = document.createElement('canvas');
-    backdrop.width = width;
-    backdrop.height = height;
-    backdrop.getContext('2d').drawImage(photo, 0, 0, width, height);
     curtain = makePatch(curtainX, 0, 163, 286,
       [[22, -12], [140, -12], [133, 139], [104, 146],
         [75, 151], [58, 175], [37, 246], [15, 271], [12, 164]], 8);

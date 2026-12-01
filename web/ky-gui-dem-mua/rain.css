@@ -6,11 +6,12 @@
   border-radius: 0;
   display: grid;
   align-items: center;
-  min-height: clamp(480px, 69svh, 780px);
+  min-height: clamp(520px, 74svh, 870px);
 }
 .opening > .shell { width: 100%; }
 .opening-copy { max-width: 57%; padding: 55px 0 76px; }
-.opening h1 { font-size: clamp(44px, 6.7vw, 102px); }
+.opening h1 { font-size: clamp(44px, 6.7vw, 102px); line-height: 1.02; letter-spacing: -.045em; }
+.opening h1 em { color: var(--gold); }
 .opening-copy p:not(.eyebrow) { font-size: 16px; margin-block: 20px; }
 .lamp { inset: 0; }
 .lamp img, .lamp canvas {
@@ -23,7 +24,7 @@
   object-position: 50% 57%;
 }
 .lamp img { animation: none; }
-.lamp::after { background: linear-gradient(90deg, #080e21e8, #0b142687 39%, transparent 74%); }
+.lamp::after { background: linear-gradient(90deg, #080e21ee 3%, #101932b0 37%, #10193210 70%); }
 .motion-toggle {
   position: absolute;
   right: clamp(16px, 5vw, 65px);
@@ -49,7 +50,7 @@
   .opening-copy { max-width: 100%; padding: 32px 0 65px; }
   .opening h1 { font-size: clamp(39px, 10.5vw, 62px); }
   .opening-copy p:not(.eyebrow) { font-size: 14px; margin-block: 14px; }
-  .lamp img, .lamp canvas { object-position: 71% 50%; }
-  .lamp::after { background: linear-gradient(0deg, #080e21fa 4%, #0b1426c2 42%, #0b142620 92%); }
+  .lamp img, .lamp canvas { object-position: 69% 50%; }
+  .lamp::after { background: linear-gradient(0deg, #080e21fa 8%, #101932c0 40%, #10193215 76%); }
   .after-form ol { grid-template-columns: 1fr; gap: 8px; }
 }
