@@ -357,8 +357,15 @@ extension MarketHome on _Home {
                     ),
                 ],
               ),
-              const SimpleAttributionWidget(
-                source: Text('OpenStreetMap contributors'),
+              const Align(
+                alignment: Alignment.bottomRight,
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: Padding(
+                    padding: EdgeInsets.all(3),
+                    child: Text('© OpenStreetMap contributors', style: TextStyle(fontSize: 10)),
+                  ),
+                ),
               ),
             ],
           );

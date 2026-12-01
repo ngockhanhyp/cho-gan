@@ -224,13 +224,14 @@ class _PassyStoryCarouselState extends State<PassyStoryCarousel> {
     builder: (context, box) {
       final desktop = box.maxWidth >= 640;
       final scaled = MediaQuery.textScalerOf(context).scale(16) / 16;
+      final height = (desktop ? 340.0 : 421.0) + (scaled - 1).clamp(0, 4) * 350;
       return SizedBox(
-        height: (desktop ? 340.0 : 421.0) + (scaled - 1).clamp(0, 4) * 350,
+        height: height,
         child: PageView.builder(
           controller: controller,
           itemBuilder: (context, page) {
             final index = (page - initialPage) % passyChapters.length;
-            return PassyChapterPanel(
+            final panel = PassyChapterPanel(
               chapter: index == 0 ? marketplaceOpening : passyChapters[index],
               action: index == 0 ? widget.onPost : () => widget.onAction(index),
               secondary: index == 0
@@ -239,6 +240,12 @@ class _PassyStoryCarouselState extends State<PassyStoryCarousel> {
                       child: const PassyText('Xem đồ quanh bạn'),
                     )
                   : null,
+            );
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: height),
+                child: panel,
+              ),
             );
           },
         ),
@@ -270,11 +277,12 @@ class _PassyStoryTourState extends State<PassyStoryTour> {
           children: [
             Row(
               children: [
-                PassyText(
-                  'Chào mừng đến Passy  ·  ${index + 1}/${passyChapters.length}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                Expanded(
+                  child: PassyText(
+                    'Chào mừng đến Passy  ·  ${index + 1}/${passyChapters.length}',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
-                const Spacer(),
                 IconButton(
                   tooltip: tr('Bỏ qua'),
                   onPressed: () => Navigator.pop(context),
