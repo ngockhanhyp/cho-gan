@@ -33,30 +33,32 @@ extension _AccountHub on _Home {
       if (mounted) await refresh();
     }
 
-    void openOrders() => Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const ConsignmentPage(historyOnly: true),
-      ),
-    );
-
-    Future<void> openListings({required bool own, String? status}) async {
+    Future<void> openListings({
+      required bool own,
+      String? status,
+      bool donation = false,
+    }) async {
       await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => _AccountListingsPage(
-            title: own ? 'Tin của tôi' : 'Món đã lưu',
-            items: own ? mine : saved,
+            title: own
+                ? (donation ? 'Quyên góp' : 'Tin của tôi')
+                : 'Món đã lưu',
+            items: own
+                ? mine.where((item) => listingIsGift(item) == donation).toList()
+                : saved,
             own: own,
             initialStatus: status,
-            onPost: own ? compose : null,
+            onPost: own ? () => compose(donation: donation) : null,
             reload: () async {
               await refresh();
               if (!mounted || db.auth.currentUser?.id != user.id) return [];
               return listings
                   .where(
                     (item) => own
-                        ? item['owner_id'] == user.id
+                        ? item['owner_id'] == user.id &&
+                              listingIsGift(item) == donation
                         : favorites.contains(item['id']),
                   )
                   .toList();
@@ -67,95 +69,90 @@ extension _AccountHub on _Home {
       if (mounted) await refresh();
     }
 
+    const sections = [
+      (Icons.sell_outlined, 'Tin của tôi'),
+      (Icons.inventory_2_outlined, 'Ký gửi'),
+      (Icons.volunteer_activism_outlined, 'Quyên góp'),
+      (Icons.groups_outlined, 'Cộng đồng'),
+    ];
+    final donation = accountSection == 2;
+    final recent = mine
+        .where((item) => listingIsGift(item) == donation)
+        .take(4)
+        .toList();
     final main = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SectionTitle('Quản lý của tôi'),
         LayoutBuilder(
           builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 560 ? 3 : 2;
-            final width = (constraints.maxWidth - 10 * (columns - 1)) / columns;
-            Widget shortcut(
-              IconData icon,
-              String label,
-              String description,
-              VoidCallback action, {
-              int count = 0,
-              bool featured = false,
-            }) => SizedBox(
-              width: width,
-              child: _AccountShortcut(
-                icon: icon,
-                label: label,
-                description: description,
-                action: action,
-                count: count,
-                featured: featured,
-              ),
-            );
+            final columns = constraints.maxWidth >= 450 ? 4 : 2;
+            final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
             return Wrap(
-              spacing: 10,
-              runSpacing: 10,
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                shortcut(
-                  Icons.inventory_2_outlined,
-                  'Ký gửi tại Passy',
-                  'Theo dõi từng món trong đơn',
-                  openOrders,
-                  featured: true,
-                ),
-                shortcut(
-                  Icons.sell_outlined,
-                  'Tin của tôi',
-                  '${mine.length} tin đăng',
-                  () => openListings(own: true),
-                ),
-                shortcut(
-                  Icons.chat_bubble_outline,
-                  'Tin nhắn',
-                  'Trao đổi và hẹn giao đồ',
-                  () => go(2),
-                  count: inboxUpdates.unreadCount,
-                ),
-                shortcut(
-                  Icons.favorite_border,
-                  'Món đã lưu',
-                  '${saved.length} món để xem lại',
-                  () => openListings(own: false),
-                ),
-                shortcut(
-                  Icons.add_circle_outline,
-                  'Đăng tin',
-                  'Đăng bán hoặc cho tặng',
-                  compose,
-                ),
+                for (final (i, section) in sections.indexed)
+                  SizedBox(
+                    width: width,
+                    child: ChoiceChip(
+                      avatar: Icon(section.$1, size: 17),
+                      label: PassyText(section.$2),
+                      selected: accountSection == i,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => accountSection = i),
+                    ),
+                  ),
               ],
             );
           },
         ),
-        if (mine.isNotEmpty) ...[
-          const SizedBox(height: 24),
+        const SizedBox(height: 16),
+        if (accountSection == 1)
+          ConsignmentPage(
+            key: ValueKey(user.id),
+            historyOnly: true,
+            embedded: true,
+          )
+        else if (accountSection == 3)
+          CommunitiesPage(key: ValueKey(user.id), embedded: true)
+        else ...[
           SectionTitle(
-            'Tin đăng gần đây',
+            donation ? 'Tin quyên góp gần đây' : 'Tin đăng gần đây',
             trailing: TextButton(
-              onPressed: () => openListings(own: true),
+              onPressed: () => openListings(own: true, donation: donation),
               child: const PassyText('Xem tất cả'),
             ),
           ),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (final (index, item) in mine.take(3).indexed) ...[
-                  if (index > 0) const Divider(height: 1),
-                  _AccountListingRow(
-                    item: item,
-                    onOpen: () => openListing(item),
-                  ),
+          if (recent.isEmpty)
+            const ListTile(
+              leading: Icon(Icons.inbox_outlined),
+              title: PassyText('Chưa có món đồ'),
+            )
+          else
+            Card(
+              margin: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  for (final (index, item) in recent.indexed) ...[
+                    if (index > 0) const Divider(height: 1),
+                    _AccountListingRow(
+                      item: item,
+                      onOpen: () => openListing(item),
+                      onEdit: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => EditListing(item: item),
+                          ),
+                        );
+                        if (mounted) await refresh();
+                      },
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
         ],
       ],
     );
@@ -224,6 +221,12 @@ extension _AccountHub on _Home {
         _AccountMenuGroup(
           title: 'Cài đặt và hỗ trợ',
           items: [
+            _AccountMenuAction(
+              Icons.favorite_border,
+              'Món đã lưu',
+              () => openListings(own: false),
+              count: saved.length,
+            ),
             _AccountMenuAction(
               Icons.manage_accounts_outlined,
               'Hồ sơ và bảo mật',
@@ -312,14 +315,14 @@ extension _AccountHub on _Home {
                 children: [
                   ActionChip(
                     label: PassyText(
-                      '${mine.where((item) => item['status'] == 'available').length} đang bán',
+                      '${mine.where((item) => !listingIsGift(item) && item['status'] == 'available').length} đang bán',
                     ),
                     onPressed: () =>
                         openListings(own: true, status: 'available'),
                   ),
                   ActionChip(
                     label: PassyText(
-                      '${mine.where((item) => item['status'] == 'sold').length} đã bán',
+                      '${mine.where((item) => !listingIsGift(item) && item['status'] == 'sold').length} đã bán',
                     ),
                     onPressed: () => openListings(own: true, status: 'sold'),
                   ),
@@ -419,62 +422,6 @@ extension _AccountHub on _Home {
       ),
     );
   }
-}
-
-class _AccountShortcut extends StatelessWidget {
-  const _AccountShortcut({
-    required this.icon,
-    required this.label,
-    required this.description,
-    required this.action,
-    required this.count,
-    required this.featured,
-  });
-
-  final IconData icon;
-  final String label, description;
-  final VoidCallback action;
-  final int count;
-  final bool featured;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    color: featured ? const Color(0xFFFFF0E7) : Colors.white,
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: action,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 118),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              IconTheme(
-                data: IconThemeData(
-                  color: featured
-                      ? const Color(0xFF9F461F)
-                      : const Color(0xFF374E69),
-                ),
-                child: staffCountBadge(count, Icon(icon)),
-              ),
-              const SizedBox(height: 9),
-              PassyText(
-                label,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 3),
-              PassyText(
-                description,
-                style: const TextStyle(color: muted, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 class _AccountMenuAction {

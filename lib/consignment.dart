@@ -1,7 +1,8 @@
 part of 'cloud_app.dart';
 
 class ConsignmentPage extends StatefulWidget {
-  const ConsignmentPage({super.key, this.staffQueue = false, this.historyOnly = false});
+  const ConsignmentPage({super.key, this.staffQueue = false, this.historyOnly = false, this.embedded = false});
+  final bool embedded;
   final bool staffQueue;
   final bool historyOnly;
   @override
@@ -14,7 +15,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   final price = TextEditingController();
   final contact = TextEditingController();
   static const statuses = {
-    'pending': 'Chờ tiếp nhận', 'reviewing': 'Đang xem xét',
+    'pending': 'Chờ tiếp nhận', 'reviewing': 'Đang xem xét', 'needs_info': 'Cần bổ sung',
     'offered': 'Chờ bạn xác nhận giá và phí',
     'accepted': 'Chờ bàn giao', 'received': 'Kho đã nhận đồ',
     'listed': 'Đang bán', 'sold': 'Đã bán', 'paid': 'Đã thanh toán',
@@ -28,6 +29,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   String? warehouseId;
   List<Map<String, dynamic>> warehouses = [];
   bool staff = false;
+  bool operationsEnabled = false;
   bool loadingRequests = true;
   int requestRevision = 0;
   String? requestError;
@@ -106,7 +108,16 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       if (widget.staffQueue && !allowed) {
         throw const AuthException('Tài khoản chưa được cấp quyền phê duyệt ký gửi.');
       }
-      final query = db.from('consignment_requests').select();
+      bool enabled;
+      try {
+        await db.from('consignment_operations').select('request_id').limit(1);
+        enabled = true;
+      } on PostgrestException catch (e) {
+        if (!['42P01','PGRST205'].contains(e.code)) rethrow;
+        enabled = false;
+      }
+      final canPayout = enabled && allowed && await db.rpc('is_passy_owner') == true;
+      final query = db.from('consignment_requests').select(enabled ? '*,consignment_operations(*)' : '*');
       final scoped = allowed ? query : query.eq('owner_id', uid!);
       final ordered = scoped.order('created_at', ascending: false).order('id');
       final rows = <Map<String, dynamic>>[];
@@ -114,13 +125,14 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       for (var offset = 0; ; offset += pageSize) {
         final page = await ordered.range(offset, offset + pageSize - 1);
         if (!isCurrent()) return;
-        rows.addAll(page);
+        rows.addAll(page.map((row) => {...row, '_can_payout': canPayout}));
         if (page.length < pageSize) break;
       }
       if (isCurrent()) {
         setState(() {
           if (staff != allowed) requestFilter = 'Tất cả';
           staff = allowed;
+          operationsEnabled = enabled;
           requests = rows;
           requestError = null;
         });
@@ -234,7 +246,19 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SectionTitle('Đơn ký gửi của tôi', trailing: TextButton(
+          onPressed: () => Navigator.pushNamed(context, '/consignment'),
+          child: const Text('Gửi đồ'),
+        )),
+        if (loadingRequests) const LinearProgressIndicator(),
+        if (requestError case final error?) TextButton(onPressed: _loadStaff, child: Text(error)),
+        if (!loadingRequests && requestError == null) ..._requestCards(),
+      ]);
+    }
+    return Scaffold(
     appBar: AppBar(
       title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : widget.historyOnly ? 'Đơn ký gửi của tôi' : 'Ký gửi tại Passy'),
       actions: [
@@ -315,18 +339,20 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       ],
     ]),
   );
+  }
 
   static const _completed = {'paid', 'rejected', 'returned', 'cancelled'};
   static const _staffStages = <String, Set<String>>{
     'Tiếp nhận': {'pending', 'reviewing'},
-    'Chờ khách xác nhận': {'offered'},
+    'Cần bổ sung': {'needs_info', 'offered'},
     'Giao nhận': {'accepted', 'return_pending'},
-    'Đang bán': {'received', 'listed'},
+    'Chờ đăng bán': {'received'},
+    'Đang bán': {'listed'},
     'Đối soát': {'sold'},
     'Đã kết thúc': _completed,
   };
   static const _sellerStages = <String, Set<String>>{
-    'Cần xác nhận': {'offered'},
+    'Cần phản hồi': {'needs_info', 'offered'},
     'Đang xử lý': {'pending', 'reviewing', 'accepted', 'received', 'listed', 'sold', 'return_pending'},
     'Đã kết thúc': _completed,
   };
@@ -360,8 +386,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       visible.sort((a, b) => rank(a).compareTo(rank(b)));
     }
     final paid = requests.where((r) => r['status'] == 'paid');
-    final paidAmount = paid.fold<int>(0, (total, r) => total +
-      ((r['agreed_sale_price'] as int? ?? 0) - (r['commission_amount'] as int? ?? 0)));
+    final paidAmount = paid.fold<int>(0, (total, row) => total + _paidAmount(row));
     String amount(int value) => value == 0 ? '0 đ' : money(value);
 
     return [
@@ -402,9 +427,18 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
         if (visible.isEmpty)
           const PassyText('Chưa có đơn phù hợp.', style: TextStyle(color: muted)),
       ],
-      for (final rows in visible) _orderCard(rows),
+      for (final rows in visible)
+        if (staff)
+          for (final row in rows.where((row) => activeStages == null || activeStages.contains(row['status'])))
+            Card(child: _requestTile(row))
+        else
+          _orderCard(rows),
     ];
   }
+
+  int _paidAmount(Map<String, dynamic> row) =>
+      (row['consignment_operations'] as Map?)?['paid_amount'] as int? ??
+      ((row['agreed_sale_price'] as int? ?? 0) - (row['commission_amount'] as int? ?? 0));
 
   Widget _orderCard(List<Map<String, dynamic>> rows) {
     final first = rows.first;
@@ -419,7 +453,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
     final method = consignmentHandoffs[first['handoff_method']];
     final paidRows = rows.where((row) => row['status'] == 'paid');
     final paidAmount = paidRows.fold<int>(0, (total, row) =>
-      total + (row['agreed_sale_price'] as int? ?? 0) - (row['commission_amount'] as int? ?? 0));
+      total + _paidAmount(row));
     final batch = first['batch_id'] as String;
     return Card(child: ExpansionTile(
       key: PageStorageKey('${first['owner_id']}:$batch'),
@@ -449,12 +483,17 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
 
   Widget _requestTile(Map<String, dynamic> r) => ListTile(
           leading: _ConsignmentThumbnail(path: _consignmentThumbnailPath(r)),
-          title: Text('${r['title']} · ${tr(statuses[r['status']] ?? '${r['status']}')}'),
-          subtitle: PassyText('Giá bán: ${r['agreed_sale_price'] == null && r['asking_price'] == null ? 'Chưa nhập' : money(r['agreed_sale_price'] ?? r['asking_price'])}'),
+          title: Text('${r['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            PassyText('Giá bán: ${r['agreed_sale_price'] == null && r['asking_price'] == null ? 'Chưa nhập' : money(r['agreed_sale_price'] ?? r['asking_price'])}'),
+            Text(statuses[r['status']] ?? '${r['status']}', style: const TextStyle(color: brand, fontWeight: FontWeight.w700)),
+            if (r['staff_note'] case final String note when note.isNotEmpty)
+              Text(note, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ]),
           onTap: workflowEnabled
               ? () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) =>
-                    ConsignmentRequestPage(row: r, staff: staff)));
+                    ConsignmentRequestPage(row: r, staff: staff, operationsEnabled: operationsEnabled)));
                   if (mounted) await _loadStaff();
                 }
               : staff ? () => _editRequest(r) : () => showDialog<void>(
@@ -470,7 +509,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
               actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const PassyText('Đóng'))],
             ),
           ),
-          trailing: Icon(staff ? Icons.edit_outlined : Icons.chevron_right),
+          trailing: const Icon(Icons.chevron_right),
         );
 }
 

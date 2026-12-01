@@ -429,6 +429,9 @@ class ChoGan extends StatelessWidget {
         return MaterialPageRoute(settings: settings, builder: (_) => const Chat.preview());
       }
       final n = settings.name ?? '';
+      if (n == '/consignment-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+        return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentRequestPage.preview());
+      }
       if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentLandingPage());
       if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const OwnerConsole());
       if (n.startsWith('/listing/')) {
@@ -469,6 +472,7 @@ class _Home extends State<Home> {
   bool introductionOpen = false;
   final listingAnchor = GlobalKey();
   final donationAnchor = GlobalKey();
+  int accountSection = 0;
   late final inboxUpdates = InboxUpdates(this);
   final inboxRevision = ValueNotifier(0);
   List<Map<String, dynamic>> listings = [], threads = [];

@@ -71,7 +71,8 @@ class _CommunityRepliesState extends State<CommunityReplies> {
 }
 
 class CommunitiesPage extends StatefulWidget {
-  const CommunitiesPage({super.key});
+  const CommunitiesPage({super.key, this.embedded = false});
+  final bool embedded;
   @override
   State<CommunitiesPage> createState() => _CommunitiesPage();
 }
@@ -220,11 +221,12 @@ class _CommunitiesPage extends State<CommunitiesPage> {
   }
 
   @override
-  Widget build(BuildContext c) => PageBody(
-    maxWidth: 820,
-    children: [
-      PassyChapterPanel(chapter: passyChapters[3], compact: true),
-      const SizedBox(height: 20),
+  Widget build(BuildContext c) {
+    final children = <Widget>[
+      if (!widget.embedded) ...[
+        PassyChapterPanel(chapter: passyChapters[3], compact: true),
+        const SizedBox(height: 20),
+      ],
       Wrap(
         spacing: 10,
         runSpacing: 10,
@@ -292,8 +294,12 @@ class _CommunitiesPage extends State<CommunitiesPage> {
           ),
         ),
       ),
-    ],
-  );
+    ];
+    if (widget.embedded) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+    }
+    return PageBody(maxWidth: 820, children: children);
+  }
 }
 
 class CommunityBoard extends StatefulWidget {
