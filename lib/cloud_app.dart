@@ -31,6 +31,7 @@ import 'social_auth.dart';
 import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.dart';
 
 import 'place_search.dart';
+import 'consignment_frame_stub.dart' if (dart.library.js_interop) 'consignment_frame_web.dart';
 
 part 'neighborhood.dart';
 part 'trust.dart';
@@ -42,6 +43,8 @@ part 'community.dart';
 part 'listing_edit.dart';
 part 'market_map.dart';
 part 'consignment.dart';
+part 'consignment_intake.dart';
+part 'consignment_workflow.dart';
 part 'market_home.dart';
 part 'account_places.dart';
 part 'passy_media.dart';
@@ -421,6 +424,7 @@ class ChoGan extends StatelessWidget {
     builder: (context, child) => ColoredBox(color: Colors.white, child: child!),
     onGenerateRoute: (settings) {
       final n = settings.name ?? '';
+      if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentLandingPage());
       if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const OwnerConsole());
       if (n.startsWith('/listing/')) {
         return MaterialPageRoute(
@@ -1046,7 +1050,7 @@ class _Home extends State<Home> {
       case 0:
         browse('Tất cả');
       case 1:
-        Navigator.push(context, MaterialPageRoute(builder: (_) => const ConsignmentPage()));
+        Navigator.pushNamed(context, '/consignment');
       case 2:
         setState(() {
           page = 0;
@@ -1740,9 +1744,7 @@ class _Home extends State<Home> {
           const Divider(height: 1),
           menu(Icons.chat_bubble_outline, 'Tin nhắn', () => go(2)),
           const Divider(height: 1),
-          menu(Icons.inventory_2_outlined, 'Ký gửi tại Passy', () => Navigator.push(
-            context, MaterialPageRoute(builder: (_) => const ConsignmentPage()),
-          )),
+          menu(Icons.inventory_2_outlined, 'Ký gửi tại Passy', () => Navigator.pushNamed(context, '/consignment')),
         ])),
         const SizedBox(height: 32),
         SectionTitle('Tài khoản và quyền riêng tư'),
@@ -1817,6 +1819,10 @@ class _Home extends State<Home> {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => const ConsignmentPage(staffQueue: true)));
                   if (mounted) await refreshStaff();
                 }, count: staff.pendingConsignments),
+              if (staff.owner)
+                menu(Icons.warehouse_outlined, 'Điểm tiếp nhận ký gửi', () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const ConsignmentWarehousesPage()));
+                }),
               if (staff.owner)
                 menu(Icons.dashboard_outlined, 'Quản trị Passy', () async {
                   await Navigator.pushNamed(context, '/admin');

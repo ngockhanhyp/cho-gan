@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<title>Đêm mưa · Ký gửi tại Passy</title>
+<link rel="icon" href="../favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../ky-gui/style.css">
+<link rel="stylesheet" href="../ky-gui-nhanh/quick.css">
+<link rel="stylesheet" href="rain.css?v=5">
+<link rel="stylesheet" href="consignment.css?v=4">
+<script src="earnings.js?v=3" defer></script>
+<script src="intake.js?v=1" defer></script>
+<script src="../ky-gui/form.js?v=live" defer></script>
+<script src="../ky-gui-nhanh/quick.js?v=policy" defer></script>
+<script src="rain.js?v=5" defer></script>
+</head>
+<body>
+<header class="masthead"><div class="nav shell">
+  <a class="brand" href="../?app=1" aria-label="Về chợ Passy">passy<span>.</span></a>
+  <nav aria-label="Ký gửi"><a class="button small" href="#dang-ky">Đăng ký ký gửi</a></nav>
+</div></header>
+<main>
+  <section class="opening" aria-labelledby="opening-title">
+    <div class="shell"><div class="opening-copy">
+      <p class="eyebrow">KÝ GỬI TẠI PASSY</p>
+      <h1 id="opening-title">Gửi đồ để<br><em>Passy bán hộ.</em></h1>
+      <p>Có món đồ bạn đã thôi dùng, nhưng ai đó đang tìm. Gửi ảnh và giá bán, Passy giúp món đồ tìm đến người cần.</p>
+      <a class="button light" href="#dang-ky">Đăng ký ký gửi <span class="arrow" aria-hidden="true"></span></a>
+    </div></div>
+    <div class="lamp">
+      <img src="../ky-gui-cau-chuyen/den-con-sang.webp" alt="" width="1536" height="1024" fetchpriority="high">
+      <canvas width="1536" height="1024" aria-hidden="true"></canvas>
+    </div>
+    <button type="button" class="motion-toggle" hidden>Tạm dừng chuyển động</button>
+  </section>
+  <div class="shell">
+
+  <section id="dang-ky" class="registration" aria-labelledby="form-title">
+    <div class="section-heading">
+      <h2 id="form-title">Chọn đồ ký gửi</h2>
+      <p>Thêm ảnh, mô tả tình trạng và nhập giá bán cho từng món. Passy sẽ liên hệ để chốt thông tin trước khi bạn bàn giao.</p>
+    </div>
+    <p class="preview-note">Bản thử · Thông tin bạn nhập ở đây sẽ không được gửi đi.</p>
+    <form id="request">
+      <div class="workspace">
+        <div class="form-panel">
+          <ol class="steps" aria-label="Tiến độ đăng ký">
+            <li aria-current="step">Món đồ</li><li>Liên hệ</li><li>Xem lại</li>
+          </ol>
+          <div data-step="0">
+            <h3 tabindex="-1">Danh sách món đồ</h3>
+            <div id="items"></div>
+            <button class="outline add" type="button" id="add">＋ Thêm món</button>
+          </div>
+          <div data-step="1" hidden>
+            <h3 tabindex="-1">Thông tin liên hệ</h3>
+            <p id="live-contact-state" role="status" hidden></p>
+            <button id="live-login" type="button" class="outline" hidden>Đăng nhập tài khoản Passy</button>
+            <div class="fields">
+              <label>Họ và tên <input name="customer" autocomplete="name" required maxlength="160"></label>
+              <label>Số điện thoại <input name="phone" type="tel" autocomplete="tel" minlength="8" maxlength="18" required></label>
+              <label class="full" data-live hidden>Email liên hệ
+                <input name="email" type="email" autocomplete="email" maxlength="254" disabled>
+              </label>
+              <label class="full">Cách gửi hàng dự kiến
+                <select name="handoff" required>
+                  <option value="">Chọn cách gửi hàng</option>
+                  <option value="self_ship">Tôi tự đặt ship</option>
+                  <option value="passy_pickup">Tôi muốn Passy đến lấy</option>
+                  <option value="dropoff">Tôi tự mang đến cửa hàng</option>
+                </select>
+              </label>
+              <label id="warehouse-field" class="full" hidden>Điểm tiếp nhận
+                <select name="warehouse" disabled></select>
+              </label>
+              <div id="pickup-fields" class="full" hidden>
+                <label>Địa chỉ Passy đến lấy
+                  <input name="address" autocomplete="street-address" minlength="5" maxlength="500" placeholder="Số nhà, đường, phường/xã, tỉnh/thành" disabled>
+                </label>
+                <button id="pickup-map" type="button" class="outline">Chọn địa chỉ đã lưu hoặc ghim trên bản đồ</button>
+                <p id="pickup-pin" class="muted" hidden></p>
+              </div>
+            </div>
+            <p class="muted">Phí ship hoặc lấy hàng do người gửi chi trả. Passy xác nhận phương án và phí trước khi bàn giao.</p>
+          </div>
+          <div data-step="2" hidden>
+            <h3 tabindex="-1">Kiểm tra trước khi gửi</h3>
+            <div id="review"></div>
+            <p id="live-submit-state" role="status" hidden></p>
+            <p class="muted review-policy"><a href="#chinh-sach">Xem chính sách ký gửi</a></p>
+          </div>
+          <div data-step="3" hidden>
+            <h3 id="consignment-done-title" tabindex="-1">Bạn đã hoàn tất bản thử</h3>
+            <p id="consignment-done-copy">Trong luồng thật, Passy sẽ xem từng món và gửi đề xuất để bạn xác nhận trước khi gửi hàng.</p>
+            <button class="button" type="button" id="live-history" hidden>Xem đơn của tôi</button>
+            <button class="outline" type="button" id="edit">Quay lại chỉnh sửa</button>
+          </div>
+          <div class="actions">
+            <button type="button" id="back" class="outline" hidden>Quay lại</button>
+            <button type="submit" class="button" id="next">Tiếp tục</button>
+          </div>
+        </div>
+        <aside class="summary earnings-receipt" aria-labelledby="receipt-title">
+          <h3 id="receipt-title">Tiền bạn dự kiến nhận</h3>
+          <p class="receipt-value" aria-live="polite" id="order-net">0 ₫</p>
+          <p class="receipt-condition">Nếu bán được tất cả món với giá đã nhập.</p>
+          <dl class="receipt-lines">
+            <div><dt>Số món</dt><dd id="count">1 món</dd></div>
+            <div><dt>Tổng giá bán</dt><dd id="total">0 ₫</dd></div>
+          </dl>
+          <p class="receipt-note">Số tiền này chưa gồm phí vận chuyển nếu có.</p>
+          <p id="price-note" class="receipt-note" hidden>Món có giá bán thấp hơn mức hoa hồng cần được Passy trao đổi riêng. Số tiền nhận của đơn sẽ được xác nhận sau.</p>
+        </aside>
+      </div>
+    </form>
+  </section>
+
+  <section class="after-form" aria-labelledby="next-title">
+    <h2 id="next-title">Từ tay bạn đến tay người cần</h2>
+    <ol class="handover">
+      <li><strong>Chốt giá cùng Passy</strong><p>Passy xem ảnh và tình trạng từng món, rồi gửi giá và phí để bạn xác nhận.</p></li>
+      <li><strong>Đưa món đồ lên kệ</strong><p>Sau khi kiểm tra, Passy trưng bày tại cửa hàng và đăng bán online để người mua dễ tìm thấy.</p></li>
+      <li><strong>Nhận tiền khi bán được</strong><p>Passy đối soát từng món. Đồ còn lại khi hết thời hạn ký gửi sẽ được hẹn trả.</p></li>
+    </ol>
+  </section>
+
+  <section id="chinh-sach" class="policy">
+    <div><p class="eyebrow">CHÍNH SÁCH THAM KHẢO</p><h2>Phí theo từng món bán được</h2><p>Món chưa bán được sẽ được trả lại mà không mất phí ký gửi. Nếu muốn gửi trả qua đơn vị vận chuyển, bạn chịu phí ship.</p></div>
+    <table>
+      <thead><tr><th scope="col">Giá bán thực tế</th><th scope="col">Hoa hồng Passy</th></tr></thead>
+      <tbody><tr><td>Dưới 60.000 ₫</td><td>18.000 ₫</td></tr><tr><td>60.000–130.000 ₫</td><td>28.000 ₫</td></tr><tr><td>Trên 130.000 ₫</td><td>25%</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="policy-faq" aria-labelledby="faq-title">
+    <h2 id="faq-title">Trước khi gửi đồ</h2>
+    <div class="faq-list">
+      <details>
+        <summary>Passy xem xét những món nào?</summary>
+        <p>Passy xem xét quần áo nữ, túi, giày, phụ kiện và các món phù hợp khác. Bạn nên làm sạch đồ và chụp rõ tình trạng, kể cả vết lỗi. Mốc tham khảo là 5 món mỗi đợt. Passy sẽ xác nhận những món có thể nhận.</p>
+      </details>
+      <details>
+        <summary>Nếu món chưa bán được thì sao?</summary>
+        <p>Passy sẽ hẹn bạn nhận lại đồ sau thời hạn đã thỏa thuận. Bạn có thể đến lấy hoặc trả phí ship để nhận lại. Nếu muốn cho tặng, Passy chỉ thực hiện khi bạn chủ động đồng ý.</p>
+      </details>
+      <details>
+        <summary>Khi nào tôi được thanh toán?</summary>
+        <p>Trước khi bạn gửi hàng, Passy sẽ xác nhận thời hạn ký gửi, lịch đối soát và phương thức thanh toán.</p>
+      </details>
+    </div>
+  </section>
+
+  <section class="buyer-feature" aria-labelledby="buyer-title">
+    <img src="../ky-gui-cau-chuyen/nha-moi.webp" alt="Chiếc đèn cũ chiếu sáng một cuốn sách đang mở" width="820" height="820" loading="lazy" decoding="async">
+    <div class="buyer-copy">
+      <h2 id="buyer-title">Món đồ cũ. <em>Một góc nhà mới.</em></h2>
+      <p>Một chiếc đèn vừa vặn bên giường. Một cuốn sách đúng lúc bạn muốn đọc. Đôi khi thứ bạn đang tìm đã có sẵn ở nhà ai đó.</p>
+      <div class="buyer-actions">
+        <a class="button light" href="../?app=1">Khám phá đồ quanh bạn <span class="arrow" aria-hidden="true"></span></a>
+        <a href="../ky-gui-cau-chuyen/">Đọc chuyện chiếc đèn</a>
+      </div>
+    </div>
+  </section>
+  </div>
+</main>
+<footer class="shell"><a class="brand" href="../?app=1" aria-label="Về chợ Passy">passy<span>.</span></a><a href="#dang-ky">Quay lại đăng ký</a></footer>
+<template id="item-template">
+  <fieldset class="item">
+    <legend></legend>
+    <div class="fields">
+      <label>Tên món <input name="item-name" maxlength="160" placeholder="Ví dụ: Đèn bàn chân gốm" required></label>
+      <label>Giá bán (₫) <input name="price" type="number" inputmode="numeric" min="1" max="999999999999" step="1" placeholder="250000" required></label>
+      <label class="full">Tình trạng <textarea name="condition" rows="2" maxlength="3000" placeholder="Ví dụ: Đèn vẫn sáng tốt, chân gốm có một vết xước nhỏ" required></textarea></label>
+      <label class="upload full"><span>＋ Chọn ảnh</span><small>JPG, PNG, WebP · tối đa 5 ảnh mỗi món, 5 MB mỗi ảnh</small><input type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+      <p class="photo-feedback full" role="status" hidden></p>
+      <div class="photos full"></div>
+    </div>
+    <button class="remove" type="button">Xóa món</button>
+  </fieldset>
+</template>
+</body>
+</html>

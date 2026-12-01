@@ -1,8 +1,9 @@
 part of 'cloud_app.dart';
 
 class ConsignmentPage extends StatefulWidget {
-  const ConsignmentPage({super.key, this.staffQueue = false});
+  const ConsignmentPage({super.key, this.staffQueue = false, this.historyOnly = false});
   final bool staffQueue;
+  final bool historyOnly;
   @override
   State<ConsignmentPage> createState() => _ConsignmentPageState();
 }
@@ -14,11 +15,18 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   final contact = TextEditingController();
   static const statuses = {
     'pending': 'Chờ tiếp nhận', 'reviewing': 'Đang xem xét',
-    'accepted': 'Đã thống nhất', 'received': 'Đã nhận đồ',
+    'offered': 'Chờ bạn xác nhận giá và phí',
+    'accepted': 'Chờ bàn giao', 'received': 'Kho đã nhận đồ',
     'listed': 'Đang bán', 'sold': 'Đã bán', 'paid': 'Đã thanh toán',
-    'rejected': 'Không nhận', 'returned': 'Đã trả lại',
+    'rejected': 'Không nhận', 'return_pending': 'Chờ trả đồ',
+    'returned': 'Đã trả lại', 'cancelled': 'Người gửi đã hủy',
   };
   String warehouse = 'Tòa Vinacomin, Hà Nội';
+  bool workflowEnabled = false;
+  bool warehouseLoading = true;
+  bool warehouseError = false;
+  String? warehouseId;
+  List<Map<String, dynamic>> warehouses = [];
   bool staff = false;
   bool loadingRequests = true;
   String? requestError;
@@ -28,7 +36,27 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   final attachments = <PassyMediaFile>[];
 
   @override
-  void initState() { super.initState(); _loadStaff(); if (!widget.staffQueue) _checkMedia(); }
+  void initState() { super.initState(); _loadStaff(); _loadWarehouses(); if (!widget.staffQueue && !widget.historyOnly) _checkMedia(); }
+
+  Future<void> _loadWarehouses() async {
+    try {
+      final rows = await db.from('consignment_warehouses').select()
+          .eq('active', true).order('name');
+      if (mounted) setState(() {
+        workflowEnabled = true;
+        warehouses = rows;
+        warehouseId = rows.firstOrNull?['id'] as String?;
+      });
+    } on PostgrestException catch (e) {
+      if (mounted && e.code != 'PGRST205' && e.code != '42P01') {
+        setState(() => warehouseError = true);
+      }
+    } catch (_) {
+      if (mounted) setState(() => warehouseError = true);
+    } finally {
+      if (mounted) setState(() => warehouseLoading = false);
+    }
+  }
 
   Future<void> _checkMedia() async {
     try {
@@ -136,7 +164,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       notice(context, 'Nhập số điện thoại hoặc email để Passy liên hệ.');
       return;
     }
-    if (busy || pickingMedia) return;
+    if (busy || pickingMedia || warehouseLoading || warehouseError || (workflowEnabled && warehouseId == null)) return;
     final suggestedPrice = int.tryParse(price.text.replaceAll(RegExp(r'[^0-9]'), ''));
     setState(() => busy = true);
     final uploaded = <String>[];
@@ -147,7 +175,11 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       await db.from('consignment_requests').insert({
         'owner_id': db.auth.currentUser!.id,
         'title': title.text.trim(), 'description': description.text.trim(),
-        'asking_price': suggestedPrice, 'warehouse': warehouse,
+        'asking_price': suggestedPrice,
+        'warehouse': workflowEnabled
+            ? warehouses.firstWhere((row) => row['id'] == warehouseId)['address']
+            : warehouse,
+        if (workflowEnabled) 'warehouse_id': warehouseId,
         'contact': contact.text.trim(),
         if (uploaded.isNotEmpty) 'media_paths': uploaded,
       });
@@ -172,14 +204,14 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : 'Ký gửi tại Passy'),
+      title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : widget.historyOnly ? 'Đơn ký gửi của tôi' : 'Ký gửi tại Passy'),
       actions: [
-        if (widget.staffQueue)
+        if (widget.staffQueue || widget.historyOnly)
           IconButton(tooltip: 'Tải lại yêu cầu', onPressed: _loadStaff, icon: const Icon(Icons.refresh)),
       ],
     ),
     body: PageBody(maxWidth: 720, children: [
-      if (!widget.staffQueue) ...[
+      if (!widget.staffQueue && !widget.historyOnly) ...[
       PassyChapterPanel(chapter: passyChapters[1], compact: true),
       const SizedBox(height: 16),
       const Wrap(spacing: 8, runSpacing: 8, children: [
@@ -194,6 +226,26 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       const SizedBox(height: 12),
       TextField(controller: price, keyboardType: TextInputType.number, decoration:  InputDecoration(labelText: tr('Giá mong muốn (không bắt buộc)'), suffixText: tr('đ'))),
       const SizedBox(height: 12),
+      if (warehouseLoading) const LinearProgressIndicator()
+      else if (warehouseError)
+        TextButton(onPressed: () {
+          setState(() { warehouseError = false; warehouseLoading = true; });
+          _loadWarehouses();
+        }, child: const Text('Không tải được điểm tiếp nhận · Thử lại'))
+      else if (workflowEnabled) ...[
+        if (warehouses.isEmpty) const Text('Chưa có điểm tiếp nhận đang mở.')
+        else DropdownButtonFormField<String>(
+          value: warehouseId, isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Điểm tiếp nhận dự kiến'),
+          items: [for (final point in warehouses)
+            DropdownMenuItem(value: point['id'] as String,
+              child: Text('${point['name']} · ${point['address']}', overflow: TextOverflow.ellipsis))],
+          onChanged: busy ? null : (id) => setState(() => warehouseId = id),
+        ),
+        for (final point in warehouses)
+          if (point['id'] == warehouseId && (point['instructions'] as String).isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(point['instructions'])),
+      ] else
       DropdownButtonFormField<String>(value: warehouse, decoration:  InputDecoration(labelText: tr('Điểm tiếp nhận dự kiến')), items: const [DropdownMenuItem(value: 'Tòa Vinacomin, Hà Nội', child: PassyText('Tòa Vinacomin, Hà Nội')), DropdownMenuItem(value: '530 Nguyễn Trãi, Bắc Ninh', child: PassyText('530 Nguyễn Trãi, Bắc Ninh'))], onChanged: (v) { if (v != null) setState(() => warehouse = v); }),
       const SizedBox(height: 12),
       TextField(controller: contact, maxLength: 160, decoration:  InputDecoration(
@@ -214,19 +266,53 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
               onDeleted: busy || pickingMedia ? null : () => setState(() => attachments.removeAt(index))),
         ]),
       ],
-      FilledButton.icon(onPressed: busy ? null : submit, icon: const Icon(Icons.send_outlined), label: PassyText(busy ? 'Đang gửi…' : 'Gửi yêu cầu ký gửi')),
+      FilledButton.icon(onPressed: busy || warehouseLoading || warehouseError || (workflowEnabled && warehouseId == null) ? null : submit, icon: const Icon(Icons.send_outlined), label: PassyText(busy ? 'Đang gửi…' : 'Gửi yêu cầu ký gửi')),
       ],
-      if (widget.staffQueue && loadingRequests) const LinearProgressIndicator(),
-      if (widget.staffQueue && requestError != null) PassyText(requestError!),
-      if (staff || requests.isNotEmpty) ...[
+      if ((widget.staffQueue || widget.historyOnly) && loadingRequests) const LinearProgressIndicator(),
+      if ((widget.staffQueue || widget.historyOnly) && requestError != null) PassyText(requestError!),
+      if (staff || requests.isNotEmpty || (widget.historyOnly && !loadingRequests && requestError == null)) ...[
         const SizedBox(height: 30),
         SectionTitle(staff ? 'Yêu cầu ký gửi cần xử lý' : 'Yêu cầu của tôi'),
         if (requests.isEmpty) const PassyText('Chưa có yêu cầu.'),
-        ...requests.map((r) => Card(child: ListTile(
+        ..._requestCards(),
+      ],
+    ]),
+  );
+
+  List<Widget> _requestCards() {
+    final orders = <String, List<Map<String, dynamic>>>{};
+    for (final request in requests) {
+      final key = '${request['owner_id']}:${request['batch_id'] ?? request['id']}';
+      (orders[key] ??= []).add(request);
+    }
+    return [
+      for (final rows in orders.values)
+        Card(child: rows.first['batch_id'] == null ? _requestTile(rows.first) : ExpansionTile(
+          leading: const Icon(Icons.inventory_2_outlined),
+          title: Text('Đơn ${(rows.first['batch_id'] as String).substring(0, 8)} · ${rows.length} món'),
+          subtitle: Text([
+            if (staff && rows.first['contact_name'] != null) rows.first['contact_name'] as String,
+            consignmentHandoffs[rows.first['handoff_method']] ?? '',
+            timeAgo(rows.first['created_at']),
+          ].where((part) => part.isNotEmpty).join(' · ')),
+          children: [
+            for (final row in rows..sort((a, b) => (a['item_number'] as int).compareTo(b['item_number'] as int)))
+              _requestTile(row),
+          ],
+        )),
+    ];
+  }
+
+  Widget _requestTile(Map<String, dynamic> r) => ListTile(
           title: Text('${r['title']} · ${tr(statuses[r['status']] ?? '${r['status']}')}'),
-          subtitle: PassyText('${r['warehouse']}\nGiá mong muốn: ${r['asking_price'] == null ? 'Chưa nhập' : money(r['asking_price'])}'),
-          isThreeLine: true,
-          onTap: staff ? () => _editRequest(r) : () => showDialog<void>(
+          subtitle: PassyText('Giá bán: ${r['asking_price'] == null ? 'Chưa nhập' : money(r['asking_price'])}'),
+          onTap: workflowEnabled
+              ? () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) =>
+                    ConsignmentRequestPage(row: r, staff: staff)));
+                  if (mounted) await _loadStaff();
+                }
+              : staff ? () => _editRequest(r) : () => showDialog<void>(
             context: context,
             builder: (dialog) => AlertDialog(
               title: Text(r['title'] ?? ''),
@@ -240,8 +326,5 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
             ),
           ),
           trailing: Icon(staff ? Icons.edit_outlined : Icons.chevron_right),
-        ))),
-      ],
-    ]),
-  );
+        );
 }
