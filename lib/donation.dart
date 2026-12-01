@@ -95,8 +95,9 @@ class _DonationPageState extends State<DonationPage> {
         : db.auth.onAuthStateChange.listen((event) {
             if (mounted &&
                 (event.event == AuthChangeEvent.signedIn ||
-                    event.event == AuthChangeEvent.signedOut))
+                    event.event == AuthChangeEvent.signedOut)) {
               _reload();
+            }
           });
   }
 
@@ -198,11 +199,12 @@ class _DonationPageState extends State<DonationPage> {
           'policy_version': _donationPolicy,
         });
       }
-      if (mounted)
+      if (mounted) {
         notice(
           context,
           'Đã gửi đăng ký. Bạn có thể theo dõi trong mục Đóng góp của tôi.',
         );
+      }
     });
   }
 
@@ -249,8 +251,9 @@ class _DonationPageState extends State<DonationPage> {
             .eq('status', request['status'])
             .select('id')
             .maybeSingle();
-        if (changed == null && mounted)
+        if (changed == null && mounted) {
           notice(context, 'Trạng thái đã thay đổi. Danh sách sẽ được tải lại.');
+        }
       }
     });
   }
@@ -928,8 +931,9 @@ class _DonationRequestDetails extends StatelessWidget {
           FutureBuilder(
             future: events,
             builder: (context, snapshot) {
-              if (snapshot.hasError)
+              if (snapshot.hasError) {
                 return const PassyText('Chưa tải được lịch sử tiếp nhận.');
+              }
               if (!snapshot.hasData) return const LinearProgressIndicator();
               return Column(
                 children: [
