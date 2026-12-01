@@ -27,9 +27,9 @@
 .lamp::after { background: linear-gradient(90deg, #080e21ee 3%, #101932b0 37%, #10193210 70%); }
 .motion-toggle {
   position: absolute;
-  right: clamp(16px, 5vw, 65px);
-  bottom: 14px;
-  color: #fff9ed;
+  right: clamp(12px, 4vw, 52px);
+  bottom: 10px;
+  color: #fff9edb0;
   display: grid;
   place-items: center;
   width: 44px;
@@ -37,24 +37,35 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: radial-gradient(circle, #111827bf 0 54%, transparent 57%);
+  background: transparent;
 }
 .motion-toggle:hover, .motion-toggle:focus-visible {
-  background: radial-gradient(circle, #111827 0 54%, transparent 57%);
+  color: #fff9ed;
+  background: #11182766;
 }
 .motion-toggle span {
-  display: block;
-  width: 10px;
-  height: 12px;
-  border-inline: 3px solid currentColor;
+  position: relative;
+  width: 17px;
+  height: 19px;
+  filter: drop-shadow(0 1px 2px #111827);
 }
-.motion-toggle[data-paused] span {
-  width: 0;
-  height: 0;
-  border: 6px solid transparent;
-  border-right: 0;
-  border-left: 10px solid currentColor;
-  margin-left: 2px;
+.motion-toggle span::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  clip-path: polygon(48% 5%, 60% 39%, 94% 50%, 60% 61%, 48% 95%, 36% 61%, 2% 50%, 36% 39%);
+}
+.motion-toggle[data-paused] span::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: -2px;
+  width: 21px;
+  height: 2px;
+  background: currentColor;
+  box-shadow: 0 0 0 1px #111827;
+  transform: rotate(-45deg);
 }
 .registration { margin-top: 32px; }
 .after-form { border-top: 1px solid var(--line); padding-block: 24px; }

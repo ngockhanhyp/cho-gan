@@ -8,7 +8,7 @@ import 'package:cho_gan/cloud_app.dart';
 
 void main() {
   setUpAll(() async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'passy.intro.v1.welcome': true});
     await Supabase.initialize(
       url: 'https://test.supabase.co',
       publishableKey: 'test-public-key',
@@ -24,7 +24,7 @@ void main() {
     );
   });
   test('Vietnamese money formatting', () {
-    expect(money(0), 'Cho tặng');
+    expect(money(0), 'Quyên góp');
     expect(money(1250000), '1.250.000 đ');
   });
   testWidgets('Mobile feed loads and posting requires login', (t) async {
@@ -62,7 +62,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(const ChoGan());
     await t.pumpAndSettle();
-    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Khu phố')));
+    await t.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('Cộng đồng')));
     await t.pumpAndSettle();
     expect(find.text('Nhập mã mời'), findsOneWidget);
     expect(t.takeException(), isNull);

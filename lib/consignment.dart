@@ -1,7 +1,8 @@
 part of 'cloud_app.dart';
 
 class ConsignmentPage extends StatefulWidget {
-  const ConsignmentPage({super.key, this.staffQueue = false, this.historyOnly = false});
+  const ConsignmentPage({super.key, this.staffQueue = false, this.historyOnly = false, this.embedded = false});
+  final bool embedded;
   final bool staffQueue;
   final bool historyOnly;
   @override
@@ -14,7 +15,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   final price = TextEditingController();
   final contact = TextEditingController();
   static const statuses = {
-    'pending': 'Chờ tiếp nhận', 'reviewing': 'Đang xem xét',
+    'pending': 'Chờ tiếp nhận', 'reviewing': 'Đang xem xét', 'needs_info': 'Cần bổ sung',
     'offered': 'Chờ bạn xác nhận giá và phí',
     'accepted': 'Chờ bàn giao', 'received': 'Kho đã nhận đồ',
     'listed': 'Đang bán', 'sold': 'Đã bán', 'paid': 'Đã thanh toán',
@@ -28,7 +29,9 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   String? warehouseId;
   List<Map<String, dynamic>> warehouses = [];
   bool staff = false;
+  bool operationsEnabled = false;
   bool loadingRequests = true;
+  int requestRevision = 0;
   String? requestError;
   List<Map<String, dynamic>> requests = [];
   bool busy = false;
@@ -95,6 +98,9 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
 
   Future<void> _loadStaff() async {
     final uid = db.auth.currentUser?.id;
+    final revision = ++requestRevision;
+    bool isCurrent() => mounted && revision == requestRevision && db.auth.currentUser?.id == uid;
+    if (!loadingRequests) setState(() => loadingRequests = true);
     try {
       if (uid == null && !widget.staffQueue) return;
       final allowed = widget.staffQueue &&
@@ -102,24 +108,46 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       if (widget.staffQueue && !allowed) {
         throw const AuthException('Tài khoản chưa được cấp quyền phê duyệt ký gửi.');
       }
-      final query = db.from('consignment_requests').select();
-      final rows = allowed
-          ? await query.order('created_at', ascending: false)
-          : await query.eq('owner_id', uid!).order('created_at', ascending: false).limit(100);
-      rows.sort((a, b) => (a['status'] == 'pending' || a['status'] == 'reviewing' ? 0 : 1)
-          .compareTo(b['status'] == 'pending' || b['status'] == 'reviewing' ? 0 : 1));
-      if (mounted && db.auth.currentUser?.id == uid) {
-        setState(() { staff = allowed; requests = rows; requestError = null; });
+      bool enabled;
+      try {
+        await db.from('consignment_operations').select('request_id').limit(1);
+        enabled = true;
+      } on PostgrestException catch (e) {
+        if (!['42P01','PGRST205'].contains(e.code)) rethrow;
+        enabled = false;
+      }
+      final canPayout = enabled && allowed && await db.rpc('is_passy_owner') == true;
+      final query = db.from('consignment_requests').select(enabled ? '*,consignment_operations(*)' : '*');
+      final scoped = allowed ? query : query.eq('owner_id', uid!);
+      final ordered = scoped.order('created_at', ascending: false).order('id');
+      final rows = <Map<String, dynamic>>[];
+      const pageSize = 250;
+      for (var offset = 0; ; offset += pageSize) {
+        final page = await ordered.range(offset, offset + pageSize - 1);
+        if (!isCurrent()) return;
+        rows.addAll(page.map((row) => {...row, '_can_payout': canPayout}));
+        if (page.length < pageSize) break;
+      }
+      if (isCurrent()) {
+        setState(() {
+          if (staff != allowed) requestFilter = 'Tất cả';
+          staff = allowed;
+          operationsEnabled = enabled;
+          requests = rows;
+          requestError = null;
+        });
       }
     } catch (e) {
-      if (mounted) setState(() { staff = false; requests = []; requestError = friendly(e); });
+      if (isCurrent()) setState(() { staff = false; requests = []; requestError = friendly(e); });
     } finally {
-      if (mounted) setState(() => loadingRequests = false);
+      if (isCurrent()) setState(() => loadingRequests = false);
     }
   }
 
   Future<void> _editRequest(Map<String, dynamic> row) async {
     var status = '${row['status']}';
+    String? commissionError;
+    int? amount(String s) => s.trim().isEmpty ? null : int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), ''));
     final sale = TextEditingController(text: '${row['agreed_sale_price'] ?? ''}');
     final commission = TextEditingController(text: '${row['commission_amount'] ?? ''}');
     final note = TextEditingController(text: '${row['staff_note'] ?? ''}');
@@ -132,14 +160,30 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(value: status, decoration:  InputDecoration(labelText: tr('Trạng thái')), items: statuses.entries.map((entry) => DropdownMenuItem(value: entry.key, child: PassyText(entry.value))).toList(), onChanged: (v) { if (v != null) refresh(() => status = v); }),
         TextField(controller: sale, keyboardType: TextInputType.number, decoration:  InputDecoration(labelText: tr('Giá bán đã thống nhất (đ)'))),
-        TextField(controller: commission, keyboardType: TextInputType.number, decoration:  InputDecoration(labelText: tr('Hoa hồng đã thống nhất (đ)'))),
+        TextField(
+          controller: commission,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: tr('Hoa hồng đã thống nhất (đ)'), errorText: commissionError),
+          onChanged: (_) {
+            if (commissionError != null) refresh(() => commissionError = null);
+          },
+        ),
         TextField(controller: note, maxLines: 3, decoration:  InputDecoration(labelText: tr('Ghi chú trao đổi'))),
       ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const PassyText('Hủy')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const PassyText('Lưu'))],
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const PassyText('Hủy')),
+        FilledButton(onPressed: () {
+          final fee = amount(commission.text);
+          if (fee != null && fee > consignmentCommissionCap && fee != row['commission_amount']) {
+            refresh(() => commissionError = 'Tối đa 450.000 đ mỗi sản phẩm');
+            return;
+          }
+          Navigator.pop(c, true);
+        }, child: const PassyText('Lưu')),
+      ],
     )));
     if (values == true) {
       try {
-        int? amount(String s) => s.trim().isEmpty ? null : int.tryParse(s.replaceAll(RegExp(r'[^0-9]'), ''));
         await db.from('consignment_requests').update({'status': status, 'agreed_sale_price': amount(sale.text), 'commission_amount': amount(commission.text), 'staff_note': note.text.trim().isEmpty ? null : note.text.trim()}).eq('id', row['id']);
         await _loadStaff();
       } catch (e) { if (mounted) notice(context, friendly(e)); }
@@ -202,10 +246,27 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (widget.embedded) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SectionTitle('Đơn ký gửi của tôi', trailing: TextButton(
+          onPressed: () => Navigator.pushNamed(context, '/consignment'),
+          child: const Text('Gửi đồ'),
+        )),
+        if (loadingRequests) const LinearProgressIndicator(),
+        if (requestError case final error?) TextButton(onPressed: _loadStaff, child: Text(error)),
+        if (!loadingRequests && requestError == null) ..._requestCards(),
+      ]);
+    }
+    return Scaffold(
     appBar: AppBar(
       title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : widget.historyOnly ? 'Đơn ký gửi của tôi' : 'Ký gửi tại Passy'),
       actions: [
+        if (widget.historyOnly)
+          TextButton.icon(
+            onPressed: () => Navigator.pushNamed(context, '/consignment'),
+            icon: const Icon(Icons.add), label: const Text('Gửi đồ'),
+          ),
         if (widget.staffQueue || widget.historyOnly)
           IconButton(tooltip: 'Tải lại yêu cầu', onPressed: _loadStaff, icon: const Icon(Icons.refresh)),
       ],
@@ -272,12 +333,31 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       if ((widget.staffQueue || widget.historyOnly) && requestError != null) PassyText(requestError!),
       if (staff || requests.isNotEmpty || (widget.historyOnly && !loadingRequests && requestError == null)) ...[
         const SizedBox(height: 30),
-        SectionTitle(staff ? 'Yêu cầu ký gửi cần xử lý' : 'Yêu cầu của tôi'),
-        if (requests.isEmpty) const PassyText('Chưa có yêu cầu.'),
+        SectionTitle(staff ? 'Quản lý ký gửi' : 'Theo dõi đơn ký gửi'),
+        if (requests.isEmpty && !staff && !widget.historyOnly) const PassyText('Chưa có yêu cầu.'),
         ..._requestCards(),
       ],
     ]),
   );
+  }
+
+  static const _completed = {'paid', 'rejected', 'returned', 'cancelled'};
+  static const _staffStages = <String, Set<String>>{
+    'Tiếp nhận': {'pending', 'reviewing'},
+    'Cần bổ sung': {'needs_info', 'offered'},
+    'Giao nhận': {'accepted', 'return_pending'},
+    'Chờ đăng bán': {'received'},
+    'Đang bán': {'listed'},
+    'Đối soát': {'sold'},
+    'Đã kết thúc': _completed,
+  };
+  static const _sellerStages = <String, Set<String>>{
+    'Cần phản hồi': {'needs_info', 'offered'},
+    'Đang xử lý': {'pending', 'reviewing', 'accepted', 'received', 'listed', 'sold', 'return_pending'},
+    'Đã kết thúc': _completed,
+  };
+  String requestFilter = 'Tất cả';
+  String requestSearch = '';
 
   List<Widget> _requestCards() {
     final orders = <String, List<Map<String, dynamic>>>{};
@@ -285,31 +365,135 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       final key = '${request['owner_id']}:${request['batch_id'] ?? request['id']}';
       (orders[key] ??= []).add(request);
     }
+    final stages = staff ? _staffStages : _sellerStages;
+    final activeStages = stages[requestFilter];
+    final query = requestSearch.trim().toLowerCase();
+    final visible = orders.values.where((rows) {
+      final hasStage = activeStages == null || (activeStages == _completed
+        ? rows.every((row) => _completed.contains(row['status']))
+        : rows.any((row) => activeStages.contains(row['status'])));
+      return hasStage && (query.isEmpty || rows.any((row) => [
+        row['batch_id'] ?? row['id'], row['title'],
+        if (staff) ...[row['contact_name'], row['contact']],
+      ].any((value) => value is String && value.toLowerCase().contains(query))));
+    }).toList();
+    if (staff && requestFilter == 'Tất cả') {
+      final priority = ['pending', 'reviewing', 'accepted', 'return_pending', 'sold', 'offered', 'received', 'listed'];
+      int rank(List<Map<String, dynamic>> rows) => rows.map((r) {
+        final position = priority.indexOf(r['status'] as String);
+        return position < 0 ? priority.length : position;
+      }).reduce((a, b) => a < b ? a : b);
+      visible.sort((a, b) => rank(a).compareTo(rank(b)));
+    }
+    final paid = requests.where((r) => r['status'] == 'paid');
+    final paidAmount = paid.fold<int>(0, (total, row) => total + _paidAmount(row));
+    String amount(int value) => value == 0 ? '0 đ' : money(value);
+
     return [
-      for (final rows in orders.values)
-        Card(child: rows.first['batch_id'] == null ? _requestTile(rows.first) : ExpansionTile(
-          leading: const Icon(Icons.inventory_2_outlined),
-          title: Text('Đơn ${(rows.first['batch_id'] as String).substring(0, 8)} · ${rows.length} món'),
-          subtitle: Text([
-            if (staff && rows.first['contact_name'] != null) rows.first['contact_name'] as String,
-            consignmentHandoffs[rows.first['handoff_method']] ?? '',
-            timeAgo(rows.first['created_at']),
-          ].where((part) => part.isNotEmpty).join(' · ')),
-          children: [
-            for (final row in rows..sort((a, b) => (a['item_number'] as int).compareTo(b['item_number'] as int)))
-              _requestTile(row),
-          ],
-        )),
+      if (staff || widget.historyOnly) ...[
+        if (staff)
+          const PassyText('Theo dõi tiếp nhận, bàn giao, bán hàng và đối soát theo từng món.')
+        else
+          Card(
+            color: brandSoft,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                const Icon(Icons.account_balance_wallet_outlined, color: brand),
+                const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Tiền đã thanh toán'),
+                  Text(amount(paidAmount), style: Theme.of(context).textTheme.headlineSmall),
+                ])),
+                Text('${orders.length} đơn'),
+              ]),
+            ),
+          ),
+        const SizedBox(height: 14),
+        TextField(
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: staff ? 'Tìm mã đơn, món đồ, tên hoặc điện thoại' : 'Tìm mã đơn hoặc tên món',
+          ),
+          onChanged: (value) => setState(() => requestSearch = value),
+        ),
+        const SizedBox(height: 10),
+        Wrap(spacing: 7, runSpacing: 4, children: [
+          for (final name in ['Tất cả', ...stages.keys])
+            ChoiceChip(label: Text(name), selected: requestFilter == name,
+              onSelected: (_) => setState(() => requestFilter = name)),
+        ]),
+        const SizedBox(height: 12),
+        if (visible.isEmpty)
+          const PassyText('Chưa có đơn phù hợp.', style: TextStyle(color: muted)),
+      ],
+      for (final rows in visible)
+        if (staff)
+          for (final row in rows.where((row) => activeStages == null || activeStages.contains(row['status'])))
+            Card(child: _requestTile(row))
+        else
+          _orderCard(rows),
     ];
   }
 
+  int _paidAmount(Map<String, dynamic> row) =>
+      (row['consignment_operations'] as Map?)?['paid_amount'] as int? ??
+      ((row['agreed_sale_price'] as int? ?? 0) - (row['commission_amount'] as int? ?? 0));
+
+  Widget _orderCard(List<Map<String, dynamic>> rows) {
+    final first = rows.first;
+    if (first['batch_id'] == null) return Card(child: _requestTile(first));
+    final statusCounts = <String, int>{};
+    for (final row in rows) {
+      final status = row['status'] as String;
+      statusCounts.update(status, (count) => count + 1, ifAbsent: () => 1);
+    }
+    final statusesLine = statusCounts.entries.map((entry) =>
+      '${entry.value} ${(statuses[entry.key] ?? entry.key).toLowerCase()}').join(' · ');
+    final method = consignmentHandoffs[first['handoff_method']];
+    final paidRows = rows.where((row) => row['status'] == 'paid');
+    final paidAmount = paidRows.fold<int>(0, (total, row) =>
+      total + _paidAmount(row));
+    final batch = first['batch_id'] as String;
+    return Card(child: ExpansionTile(
+      key: PageStorageKey('${first['owner_id']}:$batch'),
+      leading: _ConsignmentThumbnail(
+        path: rows.map(_consignmentThumbnailPath).whereType<String>().firstOrNull,
+      ),
+      title: Text('Đơn ${batch.substring(0, 8).toUpperCase()} · ${rows.length} món'),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(statusesLine, style: const TextStyle(color: muted)),
+        Text([
+          if (staff && first['contact_name'] is String) first['contact_name'] as String,
+          if (method != null) method,
+          timeAgo(first['created_at']),
+        ].where((part) => part.isNotEmpty).join(' · ')),
+        if (paidRows.isNotEmpty) Text('Đã thanh toán ${paidAmount == 0 ? '0 đ' : money(paidAmount)}'),
+      ]),
+      children: [
+        if (staff && method != null)
+          ListTile(dense: true, leading: const Icon(Icons.local_shipping_outlined),
+            title: Text(first['pickup_address'] as String? ?? first['warehouse'] as String? ?? ''),
+            subtitle: Text(method)),
+        for (final row in rows..sort((a, b) => (a['item_number'] as int).compareTo(b['item_number'] as int)))
+          _requestTile(row),
+      ],
+    ));
+  }
+
   Widget _requestTile(Map<String, dynamic> r) => ListTile(
-          title: Text('${r['title']} · ${tr(statuses[r['status']] ?? '${r['status']}')}'),
-          subtitle: PassyText('Giá bán: ${r['asking_price'] == null ? 'Chưa nhập' : money(r['asking_price'])}'),
+          leading: _ConsignmentThumbnail(path: _consignmentThumbnailPath(r)),
+          title: Text('${r['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            PassyText('Giá bán: ${r['agreed_sale_price'] == null && r['asking_price'] == null ? 'Chưa nhập' : money(r['agreed_sale_price'] ?? r['asking_price'])}'),
+            Text(statuses[r['status']] ?? '${r['status']}', style: const TextStyle(color: brand, fontWeight: FontWeight.w700)),
+            if (r['staff_note'] case final String note when note.isNotEmpty)
+              Text(note, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ]),
           onTap: workflowEnabled
               ? () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) =>
-                    ConsignmentRequestPage(row: r, staff: staff)));
+                    ConsignmentRequestPage(row: r, staff: staff, operationsEnabled: operationsEnabled)));
                   if (mounted) await _loadStaff();
                 }
               : staff ? () => _editRequest(r) : () => showDialog<void>(
@@ -325,6 +509,61 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
               actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const PassyText('Đóng'))],
             ),
           ),
-          trailing: Icon(staff ? Icons.edit_outlined : Icons.chevron_right),
+          trailing: const Icon(Icons.chevron_right),
         );
+}
+
+
+String? _consignmentThumbnailPath(Map<String, dynamic> item) =>
+    ((item['media_paths'] as List?) ?? const []).whereType<String>().where(
+      (path) => RegExp(r'\.(jpg|jpeg|png|webp)$', caseSensitive: false).hasMatch(path),
+    ).firstOrNull;
+
+class _ConsignmentThumbnail extends StatefulWidget {
+  const _ConsignmentThumbnail({required this.path});
+
+  final String? path;
+
+  @override
+  State<_ConsignmentThumbnail> createState() => _ConsignmentThumbnailState();
+}
+
+class _ConsignmentThumbnailState extends State<_ConsignmentThumbnail> {
+  late Future<String>? imageUrl = _signImage();
+
+  Future<String>? _signImage() {
+    final path = widget.path;
+    return path == null ? null : db.storage.from('consignment-media').createSignedUrl(path, 120);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ConsignmentThumbnail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) imageUrl = _signImage();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const placeholder = ColoredBox(
+      color: soft,
+      child: Center(child: Icon(Icons.inventory_2_outlined, color: muted, size: 22)),
+    );
+    return ExcludeSemantics(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox.square(
+          dimension: 46,
+          child: FutureBuilder<String>(
+            future: imageUrl,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done ||
+                  !snapshot.hasData) return placeholder;
+              return Image.network(snapshot.requireData, fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => placeholder);
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }

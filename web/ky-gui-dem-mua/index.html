@@ -12,13 +12,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../ky-gui/style.css">
 <link rel="stylesheet" href="../ky-gui-nhanh/quick.css">
-<link rel="stylesheet" href="rain.css?v=6">
-<link rel="stylesheet" href="consignment.css?v=4">
-<script src="earnings.js?v=3" defer></script>
-<script src="intake.js?v=1" defer></script>
-<script src="../ky-gui/form.js?v=live" defer></script>
+<link rel="stylesheet" href="rain.css?v=7">
+<link rel="stylesheet" href="consignment.css?v=6">
+<script src="earnings.js?v=4" defer></script>
+<script src="intake.js?v=3" defer></script>
+<script src="../ky-gui/form.js?v=orders" defer></script>
 <script src="../ky-gui-nhanh/quick.js?v=policy" defer></script>
-<script src="rain.js?v=6" defer></script>
+<script src="rain.js?v=7" defer></script>
 </head>
 <body>
 <header class="masthead"><div class="nav shell">
@@ -37,7 +37,7 @@
       <img src="../ky-gui-cau-chuyen/den-con-sang.webp" alt="" width="1536" height="1024" fetchpriority="high">
       <canvas width="1536" height="1024" aria-hidden="true"></canvas>
     </div>
-    <button type="button" class="motion-toggle" aria-label="Tạm dừng chuyển động" title="Tạm dừng chuyển động" hidden><span aria-hidden="true"></span></button>
+    <button type="button" class="motion-toggle" aria-label="Giảm chuyển động" aria-pressed="false" title="Tắt chuyển động" hidden><span aria-hidden="true"></span></button>
   </section>
   <div class="shell">
 
@@ -81,25 +81,31 @@
               </label>
               <div id="pickup-fields" class="full" hidden>
                 <label>Địa chỉ Passy đến lấy
-                  <input name="address" autocomplete="street-address" minlength="5" maxlength="500" placeholder="Số nhà, đường, phường/xã, tỉnh/thành" disabled>
+                  <input name="address" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pickup-options" minlength="5" maxlength="500" placeholder="Nhập địa chỉ hoặc chọn địa chỉ đã lưu" disabled>
                 </label>
-                <button id="pickup-map" type="button" class="outline">Chọn địa chỉ đã lưu hoặc ghim trên bản đồ</button>
+                <ul id="pickup-options" role="listbox" aria-label="Địa chỉ gợi ý" hidden></ul>
                 <p id="pickup-pin" class="muted" hidden></p>
               </div>
             </div>
-            <p class="muted">Phí ship hoặc lấy hàng do người gửi chi trả. Passy xác nhận phương án và phí trước khi bàn giao.</p>
+            <p class="muted" id="delivery-note">Passy sẽ xác nhận phương án và phí trước khi bàn giao. <a href="#giao-nhan">Chi tiết</a>.</p>
           </div>
           <div data-step="2" hidden>
             <h3 tabindex="-1">Kiểm tra trước khi gửi</h3>
             <div id="review"></div>
-            <p id="live-submit-state" role="status" hidden></p>
+            <div id="live-submit-feedback" hidden>
+              <progress id="live-submit-progress" aria-label="Tiến độ gửi đơn ký gửi"></progress>
+              <p id="live-submit-state" role="status"></p>
+            </div>
             <p class="muted review-policy"><a href="#chinh-sach">Xem chính sách ký gửi</a></p>
           </div>
           <div data-step="3" hidden>
             <h3 id="consignment-done-title" tabindex="-1">Bạn đã hoàn tất bản thử</h3>
             <p id="consignment-done-copy">Trong luồng thật, Passy sẽ xem từng món và gửi đề xuất để bạn xác nhận trước khi gửi hàng.</p>
-            <button class="button" type="button" id="live-history" hidden>Xem đơn của tôi</button>
-            <button class="outline" type="button" id="edit">Quay lại chỉnh sửa</button>
+            <div class="completion-actions">
+              <button class="button" type="button" id="live-history" hidden>Xem đơn của tôi</button>
+              <button class="outline" type="button" id="new-consignment" hidden>Ký gửi thêm</button>
+              <button class="outline" type="button" id="edit">Quay lại chỉnh sửa</button>
+            </div>
           </div>
           <div class="actions">
             <button type="button" id="back" class="outline" hidden>Quay lại</button>
@@ -134,7 +140,7 @@
     <div><p class="eyebrow">CHÍNH SÁCH THAM KHẢO</p><h2>Phí theo từng món bán được</h2><p>Món chưa bán được sẽ được trả lại mà không mất phí ký gửi. Nếu muốn gửi trả qua đơn vị vận chuyển, bạn chịu phí ship.</p></div>
     <table>
       <thead><tr><th scope="col">Giá bán thực tế</th><th scope="col">Hoa hồng Passy</th></tr></thead>
-      <tbody><tr><td>Dưới 60.000 ₫</td><td>18.000 ₫</td></tr><tr><td>60.000–130.000 ₫</td><td>28.000 ₫</td></tr><tr><td>Trên 130.000 ₫</td><td>25%</td></tr></tbody>
+      <tbody><tr><td>Dưới 60.000 ₫</td><td>18.000 ₫</td></tr><tr><td>60.000–130.000 ₫</td><td>28.000 ₫</td></tr><tr><td>Trên 130.000 ₫</td><td>25%, tối đa 450.000 ₫ mỗi sản phẩm</td></tr></tbody>
     </table>
   </section>
 
@@ -155,6 +161,17 @@
       </details>
     </div>
   </section>
+
+  <details id="giao-nhan" class="delivery-policy">
+    <summary>Chính sách và phí giao nhận</summary>
+    <p class="muted">Mức phí dưới đây là ví dụ. Passy sẽ báo phí thực tế để bạn xác nhận trước khi bàn giao.</p>
+    <dl class="delivery-rates">
+      <div><dt>Mang đến điểm tiếp nhận</dt><dd><strong>0 ₫ phí giao nhận</strong><br>Bạn tự mang món đã được duyệt đến điểm hẹn.</dd></div>
+      <div><dt>Tự gửi qua đơn vị vận chuyển</dt><dd><strong>Theo cước đơn vị vận chuyển</strong><br>Người gửi thanh toán cước và giữ mã vận đơn.</dd></div>
+      <div><dt>Passy đến lấy</dt><dd><strong>Ví dụ 35.000 ₫/chuyến</strong><br>Minh họa cho kiện nhỏ tối đa 2 kg trong khu vực phục vụ. Kiện lớn hoặc xa báo riêng.</dd></div>
+      <div><dt>Nhận lại món chưa bán</dt><dd><strong>0 ₫ khi đến lấy</strong><br>Nếu chọn gửi trả, bạn thanh toán cước thực tế.</dd></div>
+    </dl>
+  </details>
 
   <section class="buyer-feature" aria-labelledby="buyer-title">
     <img src="../ky-gui-cau-chuyen/nha-moi.webp" alt="Chiếc đèn cũ chiếu sáng một cuốn sách đang mở" width="820" height="820" loading="lazy" decoding="async">

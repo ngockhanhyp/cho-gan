@@ -511,9 +511,15 @@ class _ModerationPage extends State<ModerationPage> {
           .select('*,listings(title)')
           .eq('resolved', false)
           .order('created_at');
+      final messageIds = r.map((row) => row['message_id']).whereType<String>().toSet();
+      final reported = messageIds.isEmpty ? <Map<String, dynamic>>[] : await db.from('messages')
+          .select('id,body,image_path').inFilter('id', messageIds.toList());
+      final messagesById = {for (final message in reported) message['id']: message};
       if (mounted) {
         setState(() {
-          reports = r;
+          reports = [
+            for (final row in r) {...row, 'reported_message': messagesById[row['message_id']]},
+          ];
           loading = false;
           error = null;
         });
@@ -565,15 +571,28 @@ class _ModerationPage extends State<ModerationPage> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+                        if (r['message_id'] != null) ...[
+                          const SizedBox(height: 6),
+                          const PassyText('Báo cáo tin nhắn', style: TextStyle(fontWeight: FontWeight.w700)),
+                        ],
                         Text(r['reason']),
+                        if (r['message_id'] != null)
+                          Text(r['reported_message']?['body'] ?? 'Tin nhắn đã được gỡ.'),
+                        if (r['reported_message']?['image_path'] case final String path)
+                          TextButton.icon(
+                            onPressed: () => openPassyMedia(context, 'chat-attachments', path, private: true),
+                            icon: const Icon(Icons.image_outlined),
+                            label: const Text('Xem ảnh được báo cáo'),
+                          ),
                         const SizedBox(height: 12),
                         Wrap(
                           spacing: 8,
                           children: [
-                            FilledButton(
-                              onPressed: () => resolve(r['id'], true),
-                              child: const PassyText('Ẩn tin vi phạm'),
-                            ),
+                            if (r['message_id'] == null)
+                              FilledButton(
+                                onPressed: () => resolve(r['id'], true),
+                                child: const PassyText('Ẩn tin vi phạm'),
+                              ),
                             TextButton(
                               onPressed: () => resolve(r['id'], false),
                               child: const PassyText('Đóng báo cáo'),

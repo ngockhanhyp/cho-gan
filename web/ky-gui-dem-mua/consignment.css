@@ -85,4 +85,32 @@
 }
 #live-contact-state, #live-submit-state { color: var(--muted); font-size: 14px; }
 #live-login { margin-bottom: 14px; }
-#pickup-map { margin-top: 9px; }
+#pickup-fields { position: relative; }
+#pickup-options {
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  list-style: none;
+  margin: 4px 0 0;
+  max-height: 215px;
+  overflow-y: auto;
+  padding: 3px;
+}
+#pickup-options li {
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 10px;
+}
+#pickup-options li:hover, #pickup-options [aria-selected="true"] { background: #ece6d9; }
+.delivery-policy { margin-block: 24px; border-top: 1px solid var(--line); padding-top: 12px; scroll-margin-top: 14px; }
+.delivery-policy summary { cursor: pointer; color: var(--muted); width: fit-content; font-size: 14px; }
+.delivery-rates { display: grid; gap: 10px; margin-top: 12px; }
+.delivery-rates > div { border-bottom: 1px solid var(--line); padding-bottom: 9px; }
+.delivery-rates dt { font-weight: 700; margin-bottom: 3px; font-size: 14px; }
+.delivery-rates dd { margin: 0; font-size: 14px; line-height: 1.6; }
+#delivery-note { font-size: 13px; }
+#live-submit-feedback { margin-top: 16px; }
+#live-submit-progress { width: 100%; height: 8px; accent-color: var(--wine); }
+#live-submit-state { margin: 5px 0 0; }
+.completion-actions { display: flex; flex-wrap: wrap; gap: 8px; }

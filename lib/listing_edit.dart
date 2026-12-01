@@ -67,6 +67,36 @@ class _EditListing extends State<EditListing> {
     }
   }
 
+  Future<void> withdraw() async {
+    final owner = db.auth.currentUser?.id;
+    if (busy || owner == null || widget.item['owner_id'] != owner) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Gỡ bài đăng?'),
+        content: const Text('Tin sẽ được ẩn khỏi bảng tin. Bạn vẫn có thể xem lại tin và các cuộc trò chuyện liên quan.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Quay lại')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Gỡ bài')),
+        ],
+      ),
+    );
+    if (!mounted || busy || confirmed != true) return;
+    setState(() => busy = true);
+    try {
+      final updated = await db.from('listings').update({'status': 'hidden'})
+          .eq('id', widget.item['id']).eq('owner_id', owner).select('id').maybeSingle();
+      if (updated == null) throw StateError('Không tìm thấy bài đăng của bạn.');
+      const changes = {'status': 'hidden'};
+      widget.item.addAll(changes);
+      if (mounted) Navigator.pop(context, changes);
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const PassyText('Chỉnh sửa tin')),
@@ -156,6 +186,9 @@ class _EditListing extends State<EditListing> {
                 onPressed: busy ? null : save,
                 child: PassyText(busy ? 'Đang lưu…' : 'Lưu thay đổi'),
               ),
+              if (!widget.asOwner && status != 'hidden' && widget.item['owner_id'] == db.auth.currentUser?.id)
+                TextButton.icon(onPressed: busy ? null : withdraw,
+                  icon: const Icon(Icons.visibility_off_outlined), label: const Text('Gỡ bài')),
         ],
       ),
     ),

@@ -33,15 +33,11 @@ void main() {
     await t.tap(find.text('Chọn'));
     await t.pumpAndSettle();
     expect(platform.permissionRequests, 0);
-    await t.scrollUntilVisible(
-      find.text('Ba Đình'),
-      180,
-      scrollable: find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    await t.tap(find.text('Ba Đình'));
+    await t.enterText(find.byType(TextField), 'Ba Đình');
+    await t.pumpAndSettle();
+    final area = find.text(displayMarketArea('Ba Đình'));
+    await t.ensureVisible(area);
+    await t.tap(area);
     await t.pumpAndSettle();
     expect(selected, 'Ba Đình');
     expect(await loadPreferredPassyArea(), 'Ba Đình');
@@ -80,15 +76,11 @@ void main() {
     await t.pumpAndSettle();
     expect(platform.permissionRequests, 1);
     expect(find.textContaining('Bạn chưa cho phép'), findsOneWidget);
-    await t.scrollUntilVisible(
-      find.text('Thanh Xuân'),
-      180,
-      scrollable: find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    await t.tap(find.text('Thanh Xuân'));
+    await t.enterText(find.byType(TextField), 'Thanh Xuân');
+    await t.pumpAndSettle();
+    final area = find.text(displayMarketArea('Thanh Xuân'));
+    await t.ensureVisible(area);
+    await t.tap(area);
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
   });

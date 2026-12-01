@@ -6,12 +6,13 @@ import 'package:web/web.dart' as web;
 
 import 'consignment_frame_stub.dart' show ConsignmentMessage;
 
-Widget consignmentFrame(ConsignmentMessage onMessage) =>
-    _ConsignmentFrame(onMessage: onMessage);
+Widget consignmentFrame(ConsignmentMessage onMessage, {required bool protectingSubmission}) =>
+    _ConsignmentFrame(onMessage: onMessage, protectingSubmission: protectingSubmission);
 
 class _ConsignmentFrame extends StatefulWidget {
-  const _ConsignmentFrame({required this.onMessage});
+  const _ConsignmentFrame({required this.onMessage, required this.protectingSubmission});
   final ConsignmentMessage onMessage;
+  final bool protectingSubmission;
 
   @override
   State<_ConsignmentFrame> createState() => _ConsignmentFrameState();
@@ -24,10 +25,15 @@ class _ConsignmentFrameState extends State<_ConsignmentFrame> {
     handle(event);
   }).toJS;
 
+  late final JSFunction beforeUnload = ((web.Event event) {
+    if (widget.protectingSubmission) event.preventDefault();
+  }).toJS;
+
   @override
   void initState() {
     super.initState();
     web.window.addEventListener('message', listener);
+    web.window.addEventListener('beforeunload', beforeUnload);
   }
 
   Future<void> handle(web.MessageEvent event) async {
@@ -50,18 +56,26 @@ class _ConsignmentFrameState extends State<_ConsignmentFrame> {
         decoded['id'] is! int) {
       return;
     }
-    final result = await widget.onMessage(decoded);
-    if (!mounted || !((frame?.contentWindow).strictEquals(source).toDart)) return;
-    source.postMessage(jsonEncode({
-      'channel': 'passy-consignment',
-      'id': decoded['id'],
-      ...result,
-    }).toJS, origin.toJS);
+    final message = decoded;
+    void reply(Map<String, dynamic> payload) {
+      if (!mounted || !(frame?.contentWindow).strictEquals(source).toDart) return;
+      source.postMessage(jsonEncode({
+        'channel': 'passy-consignment',
+        'id': message['id'],
+        ...payload,
+      }).toJS, origin.toJS);
+    }
+
+    final result = await widget.onMessage(message, (sent, total) {
+      reply({'progress': {'sent': sent, 'total': total}});
+    });
+    reply(result);
   }
 
   @override
   void dispose() {
     web.window.removeEventListener('message', listener);
+    web.window.removeEventListener('beforeunload', beforeUnload);
     super.dispose();
   }
 

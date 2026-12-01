@@ -6,10 +6,13 @@ const consignmentHandoffs = {
   'dropoff': 'Mang đến điểm tiếp nhận',
 };
 
+const consignmentCommissionCap = 450000;
+
 int consignmentCommission(int price) {
   if (price < 60000) return 18000;
   if (price <= 130000) return 28000;
-  return (price / 4).round();
+  final fee = (price / 4).round();
+  return fee > consignmentCommissionCap ? consignmentCommissionCap : fee;
 }
 
 class ConsignmentLandingPage extends StatefulWidget {
@@ -21,21 +24,41 @@ class ConsignmentLandingPage extends StatefulWidget {
 
 class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
   bool busy = false;
+  bool preparing = false;
+  Timer? preparationTimer;
+  bool get protectingSubmission => busy || preparing;
+  String placeToken = newPlaceSearchToken();
 
-  Future<Map<String, dynamic>> _message(Map<String, dynamic> message) async {
+  Future<Map<String, dynamic>> _message(Map<String, dynamic> message, void Function(int, int) reportProgress) async {
     try {
       switch (message['type']) {
         case 'contact':
           return await _contact(login: message['login'] == true);
-        case 'address':
+        case 'address-search':
           if (db.auth.currentUser == null) throw const AuthException('Cần đăng nhập.');
-          final place = await pickListingPlace(context, currentArea: nationwideMarket);
-          return {
-            if (place != null) 'label': displayMarketArea(place.location.area),
-            if (place != null) 'lat': place.location.point.latitude,
-            if (place != null) 'lng': place.location.point.longitude,
-          };
+          final query = (message['query'] as String? ?? '').trim();
+          if (query.length < 2 || query.length > 250) return {'matches': []};
+          try {
+            final results = await findPlaceSuggestions(query, token: placeToken);
+            if (results.isNotEmpty) return {
+              'matches': [for (final place in results) {'id': place.id, 'label': place.label}],
+            };
+          } catch (_) {
+            // Saved places and manual entry remain available if the provider fails.
+          }
+          return {'matches': [
+            for (final area in searchMarketAreaLabels(query).take(5))
+              {'label': displayMarketArea(area)},
+          ]};
+        case 'address-details':
+          if (db.auth.currentUser == null) throw const AuthException('Cần đăng nhập.');
+          final id = message['placeId'] as String? ?? '';
+          if (!RegExp(r'^[A-Za-z0-9_-]{1,250}$').hasMatch(id)) return {};
+          final point = await resolvePlaceSuggestion(id, token: placeToken);
+          placeToken = newPlaceSearchToken();
+          return {'lat': point.lat, 'lng': point.lng};
         case 'history':
+          if (protectingSubmission) throw const AuthException('Yêu cầu đang được gửi.');
           if (db.auth.currentUser == null) {
             await Navigator.push(context, MaterialPageRoute(builder: (_) => const Login()));
           }
@@ -45,13 +68,27 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
             ));
           }
           return {};
+        case 'prepare-submit':
+          if (db.auth.currentUser == null) throw const AuthException('Hãy đăng nhập trước khi gửi yêu cầu.');
+          if (protectingSubmission) throw const AuthException('Passy đang tiếp nhận đơn này.');
+          if (mounted) {
+            setState(() => preparing = true);
+            preparationTimer = Timer(const Duration(minutes: 1), _releasePreparation);
+          }
+          return {};
+        case 'release-submit':
+          _releasePreparation();
+          return {};
         case 'submit':
           if (busy) throw const AuthException('Passy đang tiếp nhận đơn này.');
-          busy = true;
+          if (!mounted) throw const AuthException('Trang ký gửi đã đóng.');
+          preparationTimer?.cancel();
+          preparationTimer = null;
+          setState(() { preparing = false; busy = true; });
           try {
-            return {'batch': await _submit(message)};
+            return {'batch': await _submit(message, reportProgress)};
           } finally {
-            busy = false;
+            if (mounted) setState(() => busy = false);
           }
         default:
           return {'error': 'Thao tác ký gửi không hợp lệ.'};
@@ -63,6 +100,18 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
     }
   }
 
+  void _releasePreparation() {
+    preparationTimer?.cancel();
+    preparationTimer = null;
+    if (mounted && preparing) setState(() => preparing = false);
+  }
+
+  @override
+  void dispose() {
+    preparationTimer?.cancel();
+    super.dispose();
+  }
+
   Future<Map<String, dynamic>> _contact({required bool login}) async {
     if (login && db.auth.currentUser == null) {
       await Navigator.push(context, MaterialPageRoute(builder: (_) => const Login()));
@@ -72,7 +121,8 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
     final profile = await db.from('profiles').select('name').eq('id', user.id).maybeSingle();
     final points = await db.from('consignment_warehouses')
         .select('id,name,address').eq('active', true).order('name');
-    final saved = defaultAccountPlace(user)?.location;
+    final places = savedAccountPlaces(user);
+    final defaultId = defaultAccountPlace(user)?.id;
     final details = user.userMetadata ?? {};
     if (!mounted || db.auth.currentUser?.id != user.id) return {'signedIn': false};
     return {
@@ -81,14 +131,20 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
       'phone': details['passy_contact_phone'] ?? user.phone ?? '',
       'email': user.email ?? '',
       'warehouses': points,
-      if (saved != null) 'savedPlace': {
-        'label': displayMarketArea(saved.area),
-        'lat': saved.point.latitude, 'lng': saved.point.longitude,
-      },
+      'savedPlaces': [
+        for (final place in places)
+          {
+            'name': place.label,
+            'label': displayMarketArea(place.location.area),
+            'lat': place.location.point.latitude,
+            'lng': place.location.point.longitude,
+            'default': place.id == defaultId,
+          },
+      ],
     };
   }
 
-  Future<String> _submit(Map<String, dynamic> message) async {
+  Future<String> _submit(Map<String, dynamic> message, void Function(int, int) reportProgress) async {
     final user = db.auth.currentUser;
     if (user == null) throw const AuthException('Hãy đăng nhập trước khi gửi yêu cầu.');
     final uid = user.id;
@@ -148,6 +204,8 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
 
     final store = db.storage.from('consignment-media');
     final uploaded = <String>[];
+    final totalPhotos = photos.fold<int>(0, (total, item) => total + item.length);
+    reportProgress(0, totalPhotos);
     var rpcStarted = false;
     void checkAccount() {
       if (db.auth.currentUser?.id != uid) throw const AuthException('Tài khoản đăng nhập đã thay đổi.');
@@ -163,6 +221,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
           await store.uploadBinary(path, photo.bytes, fileOptions: FileOptions(contentType: photo.mime));
           paths.add(path);
           uploaded.add(path);
+          reportProgress(uploaded.length, totalPhotos);
         }
         payload[index]['media_paths'] = paths;
       }
@@ -193,18 +252,29 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
   @override
   Widget build(BuildContext context) {
     if (!kIsWeb) return const ConsignmentPage();
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Ký gửi tại Passy'),
-        actions: [
-          TextButton.icon(
-            icon: const Icon(Icons.inventory_2_outlined),
-            label: const Text('Đơn của tôi'),
-            onPressed: () => _message({'type': 'history'}),
-          ),
-        ],
+    return PopScope(
+      canPop: !protectingSubmission,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && protectingSubmission) {
+          notice(context, 'Đang gửi yêu cầu ký gửi. Hãy đợi Passy xác nhận trước khi rời trang.');
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Ký gửi tại Passy'),
+          bottom: protectingSubmission
+              ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3))
+              : null,
+          actions: [
+            TextButton.icon(
+              icon: const Icon(Icons.inventory_2_outlined),
+              label: const Text('Đơn của tôi'),
+              onPressed: protectingSubmission ? null : () => _message({'type': 'history'}, (_, _) {}),
+            ),
+          ],
+        ),
+        body: consignmentFrame(_message, protectingSubmission: protectingSubmission),
       ),
-      body: consignmentFrame(_message),
     );
   }
 }
