@@ -21,10 +21,11 @@ function itemPrice(item) {
 }
 
 function updateSummary() {
-  let total = 0;
-  for (const item of items.keys()) total += itemPrice(item);
+  const prices = [...items.keys()].map(itemPrice);
+  const total = prices.reduce((sum, price) => sum + price, 0);
   document.querySelector('#count').textContent = `${items.size} món`;
   document.querySelector('#total').textContent = currency.format(total);
+  form.dispatchEvent(new CustomEvent('consignment:prices', {detail: {prices, total}}));
 }
 
 function labelItems() {
