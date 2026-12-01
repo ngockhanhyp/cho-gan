@@ -54,13 +54,14 @@ part 'market_price.dart';
 part 'inbox_updates.dart';
 part 'chat.dart';
 part 'passy_story.dart';
+part 'donation.dart';
 
 const brand = Color(0xFFFF6F32);
 final db = Supabase.instance.client;
 String? authRedirectUrl() =>
     kIsWeb ? Uri.base.resolve(passyBasePath(Uri.base)).toString() : null;
 String money(dynamic value) => value == 0
-    ? tr('Quyên góp')
+    ? tr('Cho tặng')
     : '${value.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} ${PassyLocale.current.value.languageCode == 'vi' ? 'đ' : 'VND'}';
 String friendly(Object e) {
   if (e is AuthException) {
@@ -436,6 +437,10 @@ class ChoGan extends StatelessWidget {
       if (n == '/consignment-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
         return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentRequestPage.preview());
       }
+      if (n == '/donation-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+        return MaterialPageRoute(settings: settings, builder: (_) => const DonationPage(preview: true));
+      }
+      if (n == '/donation') return MaterialPageRoute(settings: settings, builder: (_) => const DonationPage());
       if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentLandingPage());
       if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const OwnerConsole());
       if (isListingAddress(n)) return _listingLinkRoute(settings);
@@ -470,7 +475,6 @@ class _Home extends State<Home> {
   bool showAllDistricts = false;
   bool introductionOpen = false;
   final listingAnchor = GlobalKey();
-  final donationAnchor = GlobalKey();
   int accountSection = 0;
   late final inboxUpdates = InboxUpdates(this);
   final inboxRevision = ValueNotifier(0);
@@ -703,8 +707,8 @@ class _Home extends State<Home> {
     setState(() {
       page = 0;
       search = '';
-      category = cat == 'Quyên góp' ? 'Tất cả' : cat;
-      transactionFilter = cat == 'Quyên góp' ? 'Quyên góp' : 'Tất cả';
+      category = cat == 'Cho tặng' ? 'Tất cả' : cat;
+      transactionFilter = cat == 'Cho tặng' ? 'Cho tặng' : 'Tất cả';
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final target = listingAnchor.currentContext;
@@ -924,7 +928,7 @@ class _Home extends State<Home> {
               (acrossAreas || marketIncludesListing(area, x['area'] as String, wholeProvince: wholeProvince)) &&
               (category == 'Tất cả' || x['category'] == category) &&
               (transactionFilter == 'Tất cả' ||
-                  (transactionFilter == 'Quyên góp'
+                  (transactionFilter == 'Cho tặng'
                       ? listingIsGift(x)
                       : !listingIsGift(x))) &&
               x['title'].toString().toLowerCase().contains(
@@ -963,13 +967,11 @@ class _Home extends State<Home> {
                       services(wide),
                       SizedBox(height: wide ? 28 : 20),
                     ],
-                    if (search.isEmpty && transactionFilter == 'Quyên góp') ...[
-                      PassyChapterPanel(key: donationAnchor, chapter: passyChapters[2], compact: true,
-                        secondary: FilledButton.icon(
-                          onPressed: () => compose(donation: true),
-                          icon: const Icon(Icons.add),
-                          label: const PassyText('Đăng món quyên góp'),
-                        ),
+                    if (search.isEmpty && transactionFilter == 'Cho tặng') ...[
+                      FilledButton.icon(
+                        onPressed: () => compose(donation: true),
+                        icon: const Icon(Icons.add),
+                        label: const PassyText('Đăng món cho tặng'),
                       ),
                       const SizedBox(height: 20),
                     ],
@@ -1069,16 +1071,7 @@ class _Home extends State<Home> {
       case 1:
         Navigator.pushNamed(context, '/consignment');
       case 2:
-        setState(() {
-          page = 0;
-          search = '';
-          category = 'Tất cả';
-          transactionFilter = 'Quyên góp';
-        });
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final target = donationAnchor.currentContext;
-          if (target != null) Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 250));
-        });
+        Navigator.pushNamed(context, '/donation');
       case 3:
         go(1);
     }
@@ -1088,7 +1081,7 @@ class _Home extends State<Home> {
     final items = <(String, String, String, int)>[
       ('shop', 'Mua bán đồ cũ', 'Tìm món ngay gần bạn', 0),
       ('parcel', 'Ký gửi tại Passy', 'Passy bán giúp bạn', 1),
-      ('gift', 'Quyên góp', 'Trao món còn dùng tốt', 2),
+      ('gift', 'Quyên góp', 'Gửi hiện vật đến nơi cần', 2),
       ('apartments', 'Cộng đồng', 'Làm quen hàng xóm', 3),
     ];
     return Column(
@@ -1168,8 +1161,8 @@ class _Home extends State<Home> {
             child: PassyText(
               search.isNotEmpty
                   ? 'Kết quả cho “$search”'
-                  : transactionFilter == 'Quyên góp'
-                  ? 'Đồ quyên góp quanh bạn'
+                  : transactionFilter == 'Cho tặng'
+                  ? 'Đồ cho tặng quanh bạn'
                   : browseCenter != null ? 'Món đồ trong vòng $browseRadius km'
                   : area == nationwideMarket
                   ? 'Đồ cũ mới đăng toàn quốc'
@@ -2524,7 +2517,7 @@ class _Compose extends State<Compose> {
   @override
   void initState() {
     super.initState();
-    if (widget.donation) transactionMode = 'Quyên góp';
+    if (widget.donation) transactionMode = 'Cho tặng';
     final place = defaultAccountPlace(db.auth.currentUser);
     if (place != null) {
       listingArea = place.location.area;
@@ -2654,7 +2647,7 @@ class _Compose extends State<Compose> {
           'Tình trạng: $condition',
           description.text.trim(),
         ].join('\n\n'),
-        'price': transactionMode == 'Quyên góp' ? 0 : parseMarketPrice(price.text)!,
+        'price': transactionMode == 'Cho tặng' ? 0 : parseMarketPrice(price.text)!,
         'category': category,
         'area': listingArea,
         ...publicPin(pickupPoint),
@@ -2808,12 +2801,12 @@ class _Compose extends State<Compose> {
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(value: 'Bán', label: PassyText('Bán'), icon: Icon(Icons.sell_outlined)),
-                  ButtonSegment(value: 'Quyên góp', label: PassyText('Quyên góp'), icon: Icon(Icons.volunteer_activism_outlined)),
+                  ButtonSegment(value: 'Cho tặng', label: PassyText('Cho tặng'), icon: Icon(Icons.volunteer_activism_outlined)),
                 ],
                 selected: {transactionMode},
                 onSelectionChanged: busy ? null : (selection) => setState(() {
                   transactionMode = selection.first;
-                  if (transactionMode == 'Quyên góp') {
+                  if (transactionMode == 'Cho tặng') {
                     price.text = '0';
                   } else if (price.text == '0') {
                     price.clear();
@@ -2871,13 +2864,13 @@ class _Compose extends State<Compose> {
                   ),
                   onChanged: (value) {
                     if (value == '0') {
-                      setState(() => transactionMode = 'Quyên góp');
+                      setState(() => transactionMode = 'Cho tặng');
                     }
                   },
                   validator: (v) {
                     final n = parseMarketPrice(v ?? '');
                     return n == null || n <= 0 || n > 100000000000
-                        ? tr('Nhập giá hợp lệ hoặc chọn Quyên góp')
+                        ? tr('Nhập giá hợp lệ hoặc chọn Cho tặng')
                         : null;
                   },
                 ),

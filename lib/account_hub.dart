@@ -43,7 +43,7 @@ extension _AccountHub on _Home {
         MaterialPageRoute(
           builder: (_) => _AccountListingsPage(
             title: own
-                ? (donation ? 'Quyên góp' : 'Tin của tôi')
+                ? (donation ? 'Cho tặng' : 'Tin của tôi')
                 : 'Món đã lưu',
             items: own
                 ? mine.where((item) => listingIsGift(item) == donation).toList()
@@ -72,7 +72,7 @@ extension _AccountHub on _Home {
     const sections = [
       (Icons.sell_outlined, 'Tin của tôi'),
       (Icons.inventory_2_outlined, 'Ký gửi'),
-      (Icons.volunteer_activism_outlined, 'Quyên góp'),
+      (Icons.volunteer_activism_outlined, 'Cho tặng'),
       (Icons.groups_outlined, 'Cộng đồng'),
     ];
     final donation = accountSection == 2;
@@ -118,7 +118,7 @@ extension _AccountHub on _Home {
           CommunitiesPage(key: ValueKey(user.id), embedded: true)
         else ...[
           SectionTitle(
-            donation ? 'Tin quyên góp gần đây' : 'Tin đăng gần đây',
+            donation ? 'Tin cho tặng gần đây' : 'Tin đăng gần đây',
             trailing: TextButton(
               onPressed: () => openListings(own: true, donation: donation),
               child: const PassyText('Xem tất cả'),
@@ -160,10 +160,23 @@ extension _AccountHub on _Home {
     final side = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _AccountMenuGroup(
+          title: 'Đóng góp cộng đồng',
+          items: [
+            _AccountMenuAction(Icons.volunteer_activism_outlined, 'Đóng góp của tôi',
+                () => Navigator.pushNamed(context, '/donation')),
+          ],
+        ),
         if (staff.isStaff) ...[
           _AccountMenuGroup(
             title: 'Vận hành Passy',
             items: [
+              if (staff.owner)
+                _AccountMenuAction(Icons.volunteer_activism_outlined, 'Điều phối quyên góp',
+                  () => Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => const DonationPage(manage: true),
+                  )),
+                ),
               if (staff.consignments)
                 _AccountMenuAction(
                   Icons.fact_check_outlined,

@@ -24,7 +24,7 @@ void main() {
     );
   });
   test('Vietnamese money formatting', () {
-    expect(money(0), 'Quyên góp');
+    expect(money(0), 'Cho tặng');
     expect(money(1250000), '1.250.000 đ');
   });
   testWidgets('Mobile feed loads and posting requires login', (t) async {

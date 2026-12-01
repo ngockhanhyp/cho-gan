@@ -193,7 +193,7 @@ extension MarketHome on _Home {
                 const SizedBox(height: 12),
                 const Text('Loại giao dịch', style: TextStyle(fontWeight: FontWeight.w700)),
                 Wrap(spacing: 8, children: [
-                  for (final item in ['Tất cả', 'Bán', 'Quyên góp'])
+                  for (final item in ['Tất cả', 'Bán', 'Cho tặng'])
                     ChoiceChip(label: Text(item), selected: selectedMode == item,
                       onSelected: (_) => update(() => selectedMode = item)),
                 ]),

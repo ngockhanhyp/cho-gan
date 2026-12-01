@@ -43,7 +43,7 @@ const passyChapters = [
     'Quyên góp',
     'gift',
     'Cuốn sách cũ,\ntrang đầu của ai đó.',
-    'Cuốn sách đã đọc xong có thể là cuốn đầu tiên người khác mang về. Nếu món đồ còn tốt và bạn muốn trao miễn phí, hãy đăng vào mục Quyên góp và hẹn người nhận gần bạn.',
+    'Một cuốn sách đã đọc xong có thể mở ra trang đầu cho người khác. Passy kết nối những món đồ cũ còn dùng tốt với các đợt tiếp nhận có nhu cầu và điểm đến được công bố rõ ràng.',
     'Khám phá quyên góp',
     Color(0xFFFCE4E8),
   ),
