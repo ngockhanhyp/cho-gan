@@ -24,6 +24,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'location_picker.dart';
+import 'listing_url.dart';
 import 'locale_url_stub.dart' if (dart.library.js_interop) 'locale_url_web.dart' show reloadPassyHome;
 import 'inbox_notifications_stub.dart' if (dart.library.js_interop) 'inbox_notifications_web.dart';
 import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
@@ -57,7 +58,7 @@ part 'passy_story.dart';
 const brand = Color(0xFFFF6F32);
 final db = Supabase.instance.client;
 String? authRedirectUrl() =>
-    kIsWeb ? '${Uri.base.origin}${Uri.base.path}' : null;
+    kIsWeb ? Uri.base.resolve(passyBasePath(Uri.base)).toString() : null;
 String money(dynamic value) => value == 0
     ? tr('Quyên góp')
     : '${value.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} ${PassyLocale.current.value.languageCode == 'vi' ? 'đ' : 'VND'}';
@@ -424,6 +425,9 @@ class ChoGan extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: appTheme(),
     builder: (context, child) => ColoredBox(color: Colors.white, child: child!),
+    onGenerateInitialRoutes: kIsWeb && isListingAddress(browserListingRoute(Uri.base))
+        ? (route) => [_listingLinkRoute(RouteSettings(name: route))]
+        : null,
     onGenerateRoute: (settings) {
       if (settings.name == '/chat-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
         return MaterialPageRoute(settings: settings, builder: (_) => const Chat.preview());
@@ -434,12 +438,7 @@ class ChoGan extends StatelessWidget {
       }
       if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentLandingPage());
       if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const OwnerConsole());
-      if (n.startsWith('/listing/')) {
-        return MaterialPageRoute(
-          builder: (_) => ListingLink(id: n.substring(9)),
-          settings: settings,
-        );
-      }
+      if (isListingAddress(n)) return _listingLinkRoute(settings);
       return null;
     },
     home: Home(authMessage: authMessage),
@@ -1254,7 +1253,7 @@ class _Home extends State<Home> {
   Future<void> openListing(Map<String, dynamic> listing) async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => Detail(item: listing)),
+      _listingDetailRoute(listing),
     );
     if (mounted) await refresh();
   }
@@ -3211,7 +3210,7 @@ class _Detail extends State<Detail> {
   }
 
   Future<void> share() async {
-    final url = '${Uri.base.resolve(Uri.base.path.startsWith('/test/') ? '/test/' : '/')}#/listing/${widget.item['id']}';
+    final url = publicListingUrl(Uri.base, widget.item['id'] as String).toString();
     await Clipboard.setData(ClipboardData(text: url));
     if (mounted) notice(context, 'Đã sao chép liên kết tin đăng.');
   }
@@ -3489,6 +3488,13 @@ class _Detail extends State<Detail> {
     );
     return Scaffold(
       appBar: AppBar(
+        leading: ModalRoute.of(context)?.isFirst == true
+            ? IconButton(
+                tooltip: tr('Về trang chủ'),
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => Navigator.pushReplacementNamed(context, '/'),
+              )
+            : null,
         title: const PassyText('Chi tiết món đồ'),
         actions: [
           if (verifiedOwner != null && verifiedOwner == db.auth.currentUser?.id)

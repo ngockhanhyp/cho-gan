@@ -195,6 +195,18 @@ class _EditListing extends State<EditListing> {
   );
 }
 
+MaterialPageRoute<void> _listingDetailRoute(Map<String, dynamic> item) =>
+    MaterialPageRoute(
+      settings: RouteSettings(name: listingRoute(item['id'] as String)),
+      builder: (_) => Detail(item: item),
+    );
+
+MaterialPageRoute<void> _listingLinkRoute(RouteSettings settings) =>
+    MaterialPageRoute(
+      settings: settings,
+      builder: (_) => ListingLink(id: listingRouteKey(settings.name ?? '') ?? ''),
+    );
+
 class ListingLink extends StatefulWidget {
   final String id;
   const ListingLink({super.key, required this.id});
@@ -207,12 +219,33 @@ class _ListingLink extends State<ListingLink> {
   @override
   void initState() {
     super.initState();
-    listing = _load();
+    listing = _loadAndNormalize();
+  }
+
+  Future<Map<String, dynamic>?> _loadAndNormalize() async {
+    final item = await _load();
+    if (mounted && kIsWeb && item != null) {
+      final id = item['id'] as String;
+      final uri = Uri.base;
+      if (uri.path != publicListingUrl(uri, id).path || uri.fragment.isNotEmpty) {
+        await SystemNavigator.routeInformationUpdated(uri: Uri.parse(listingRoute(id)), replace: true);
+      }
+    }
+    return item;
   }
 
   Future<Map<String, dynamic>?> _load() async {
-    final visible = await db.from('listings')
-        .select('*,profiles!owner_id(name)').eq('id', widget.id).maybeSingle();
+    final id = widget.id.toLowerCase();
+    final query = db.from('listings').select('*,profiles!owner_id(name)');
+    if (!listingUuid.hasMatch(id)) {
+      if (!RegExp(r'^[0-9a-f]{8}$').hasMatch(id)) return null;
+      final matches = await query
+          .gte('id', '$id-0000-0000-0000-000000000000')
+          .lte('id', '$id-ffff-ffff-ffff-ffffffffffff')
+          .limit(2);
+      return matches.length == 1 ? matches.single : null;
+    }
+    final visible = await query.eq('id', id).maybeSingle();
     if (visible != null || db.auth.currentUser == null) return visible;
     if (await db.rpc('is_passy_owner') != true) return null;
     final row = await db.rpc('owner_listing', params: {'target': widget.id});
@@ -229,12 +262,16 @@ class _ListingLink extends State<ListingLink> {
       if (s.hasError || s.data == null) {
         return Scaffold(
           appBar: AppBar(title: const PassyText('Passy')),
-          body: const PageBody(
+          body: PageBody(
             children: [
               EmptyState(
                 icon: Icons.search_off_rounded,
                 title: 'Không tìm thấy tin',
                 text: 'Tin không còn hiển thị hoặc liên kết không hợp lệ.',
+                action: TextButton(
+                  onPressed: () => Navigator.pushNamedAndRemoveUntil(c, '/', (_) => false),
+                  child: const PassyText('Về trang chủ'),
+                ),
               ),
             ],
           ),

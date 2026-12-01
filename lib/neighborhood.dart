@@ -303,9 +303,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
                             Navigator.pop(sheet);
                             Navigator.push(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) => Detail(item: row),
-                              ),
+                              _listingDetailRoute(row),
                             );
                           },
                         ),

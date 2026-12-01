@@ -166,7 +166,7 @@ class _MarketMapPageState extends State<MarketMapPage> {
             Navigator.pop(c);
             Navigator.push(
               context,
-              MaterialPageRoute(builder: (_) => Detail(item: listing)),
+              _listingDetailRoute(listing),
             );
           },
         ),
@@ -192,7 +192,7 @@ class _MarketMapPageState extends State<MarketMapPage> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () {
                   Navigator.pop(sheet);
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => Detail(item: item)));
+                  Navigator.push(context, _listingDetailRoute(item));
                 },
               ),
           ],

@@ -555,9 +555,9 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
   Future<void> open(Map<String, dynamic> item, {bool edit = false}) async {
     await Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => edit ? EditListing(item: item) : Detail(item: item),
-      ),
+      edit
+          ? MaterialPageRoute(builder: (_) => EditListing(item: item))
+          : _listingDetailRoute(item),
     );
     if (mounted) await reload();
   }
