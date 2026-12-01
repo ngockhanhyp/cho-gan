@@ -13,16 +13,16 @@
 <link rel="stylesheet" href="../ky-gui/style.css">
 <link rel="stylesheet" href="../ky-gui-nhanh/quick.css">
 <link rel="stylesheet" href="rain.css?v=5">
-<link rel="stylesheet" href="consignment.css?v=1">
-<script src="earnings.js?v=1" defer></script>
+<link rel="stylesheet" href="consignment.css?v=2">
+<script src="earnings.js?v=2" defer></script>
 <script src="../ky-gui/form.js?v=earnings" defer></script>
-<script src="../ky-gui-nhanh/quick.js" defer></script>
+<script src="../ky-gui-nhanh/quick.js?v=policy" defer></script>
 <script src="rain.js?v=5" defer></script>
 </head>
 <body>
 <header class="masthead"><div class="nav shell">
   <a class="brand" href="../?app=1" aria-label="Về chợ Passy">passy<span>.</span></a>
-  <nav aria-label="Ký gửi"><a href="#thu-nhap">Tính tiền nhận</a><a class="button small" href="#dang-ky">Đăng ký ký gửi</a></nav>
+  <nav aria-label="Ký gửi"><a href="#chinh-sach">Chính sách</a><a class="button small" href="#dang-ky">Đăng ký ký gửi</a></nav>
 </div></header>
 <main>
   <section class="opening" aria-labelledby="opening-title">
@@ -96,42 +96,44 @@
             <div><dt>Tổng giá bán</dt><dd id="total">0 ₫</dd></div>
             <div><dt>Hoa hồng dự kiến</dt><dd id="order-fee">0 ₫</dd></div>
           </dl>
-          <p class="receipt-note">Ước tính theo mức 20% mỗi món bán được, chưa tính phí vận chuyển nếu có.</p>
+          <p class="receipt-note">Tính hoa hồng theo từng món, chưa gồm phí vận chuyển nếu có.</p>
+          <p id="price-note" class="receipt-note" hidden>Món có giá bán thấp hơn mức hoa hồng cần được Passy trao đổi riêng. Số tiền nhận của đơn sẽ được xác nhận sau.</p>
           <a href="#chinh-sach">Xem chính sách ký gửi</a>
         </aside>
       </div>
     </form>
   </section>
 
-  <section id="thu-nhap" class="earnings-section" aria-labelledby="earnings-title">
-    <div class="earnings-intro">
-      <h2 id="earnings-title">Bán được, bạn nhận bao nhiêu?</h2>
-      <p>Thử một mức giá để xem số tiền còn lại sau hoa hồng. Mỗi món trong đơn vẫn được tính riêng theo giá bán thực tế.</p>
-      <div class="example-options" aria-label="Thử nhanh mức giá">
-        <button class="outline" type="button" data-price="150000">150.000 ₫</button>
-        <button class="outline" type="button" data-price="350000">350.000 ₫</button>
-        <button class="outline" type="button" data-price="800000">800.000 ₫</button>
-      </div>
+  <section id="chinh-sach" class="policy-band" aria-labelledby="policy-title">
+    <div class="policy-intro">
+      <h2 id="policy-title">Phí theo từng món bán được</h2>
+      <p>Passy chỉ thu hoa hồng khi bán được món đồ. Món chưa bán được sẽ được hẹn trả. Nếu bạn chọn gửi trả qua đơn vị vận chuyển, bạn chịu phí ship.</p>
     </div>
-    <div class="earnings-calculator">
-      <div class="fields">
-        <label>Giá bán mỗi món (₫)
-          <input id="example-price" type="number" inputmode="numeric" min="1" max="999999999999" step="1" value="350000" required>
-        </label>
-        <label>Số món cùng giá
-          <input id="example-quantity" type="number" inputmode="numeric" min="1" max="999" step="1" value="1" required>
-        </label>
-      </div>
-      <div class="calculator-result">
-        <span>Bạn dự kiến nhận</span>
-        <strong id="example-net" aria-live="polite">280.000 ₫</strong>
-      </div>
-      <dl class="calculator-breakdown">
-        <div><dt>Tổng giá bán</dt><dd id="example-sale">350.000 ₫</dd></div>
-        <div><dt>Hoa hồng Passy (20%)</dt><dd id="example-fee">70.000 ₫</dd></div>
-        <div id="example-unit-row" hidden><dt>Bạn nhận mỗi món</dt><dd id="example-unit"></dd></div>
-      </dl>
-      <p>Nếu bán được tất cả với giá đã nhập. Phí vận chuyển, nếu có, tính riêng.</p>
+    <table class="fee-table">
+      <thead><tr><th scope="col">Giá bán thực tế</th><th scope="col">Hoa hồng Passy</th><th scope="col">Ví dụ bạn nhận</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Dưới 60.000 ₫</th><td>18.000 ₫</td><td><strong>32.000 ₫</strong><small>khi bán 50.000 ₫</small></td></tr>
+        <tr><th scope="row">60.000–130.000 ₫</th><td>28.000 ₫</td><td><strong>72.000 ₫</strong><small>khi bán 100.000 ₫</small></td></tr>
+        <tr><th scope="row">Trên 130.000 ₫</th><td>25%</td><td><strong>150.000 ₫</strong><small>khi bán 200.000 ₫</small></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="policy-faq" aria-labelledby="faq-title">
+    <h2 id="faq-title">Trước khi gửi đồ</h2>
+    <div class="faq-list">
+      <details>
+        <summary>Passy xem xét những món nào?</summary>
+        <p>Passy xem xét quần áo nữ, túi, giày, phụ kiện và các món phù hợp khác. Bạn nên làm sạch đồ và chụp rõ tình trạng, kể cả vết lỗi. Mốc tham khảo là 5 món mỗi đợt. Passy sẽ xác nhận những món có thể nhận.</p>
+      </details>
+      <details>
+        <summary>Nếu món chưa bán được thì sao?</summary>
+        <p>Passy sẽ hẹn bạn nhận lại đồ sau thời hạn đã thỏa thuận. Bạn có thể đến lấy hoặc trả phí ship để nhận lại. Nếu muốn cho tặng, Passy chỉ thực hiện khi bạn chủ động đồng ý.</p>
+      </details>
+      <details>
+        <summary>Khi nào tôi được thanh toán?</summary>
+        <p>Trước khi bạn gửi hàng, Passy sẽ xác nhận thời hạn ký gửi, lịch đối soát và phương thức thanh toán.</p>
+      </details>
     </div>
   </section>
 
@@ -143,18 +145,6 @@
       <li><strong>Nhận tiền khi bán được</strong><p>Passy đối soát từng món. Đồ còn lại khi hết thời hạn ký gửi sẽ được hẹn trả.</p></li>
     </ol>
   </section>
-
-  <details id="chinh-sach" class="disclosure">
-    <summary>Chính sách ký gửi đề xuất</summary>
-    <dl class="terms">
-      <dt>20% hoa hồng mỗi món bán được</dt>
-      <dd>Tính trên giá bán thực tế. Passy hỏi ý kiến bạn trước khi thay đổi giá đã chốt.</dd>
-      <dt>45 ngày ký gửi</dt>
-      <dd>Tính từ ngày đăng bán. Món chưa bán được sẽ được hẹn trả và không mất phí ký gửi. Bạn chịu cước nếu chọn gửi trả qua đơn vị vận chuyển.</dd>
-      <dt>Thanh toán trong 7 ngày làm việc</dt>
-      <dd>Tính từ khi giao dịch hoàn tất và hết thời hạn đổi trả đã thỏa thuận. Phí lấy hàng, nếu có, được báo trước và tính riêng.</dd>
-    </dl>
-  </details>
 
   <section class="buyer-feature" aria-labelledby="buyer-title">
     <img src="../ky-gui-cau-chuyen/nha-moi.webp" alt="Chiếc đèn cũ chiếu sáng một cuốn sách đang mở" width="820" height="820" loading="lazy" decoding="async">

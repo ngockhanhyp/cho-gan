@@ -1,5 +1,5 @@
 const registration = document.querySelector('#dang-ky');
-const disclosure = document.querySelector('#chinh-sach');
+const disclosure = document.querySelector('details#chinh-sach');
 
 for (const link of document.querySelectorAll('a[href="#dang-ky"]')) {
   link.addEventListener('click', () => {
@@ -12,12 +12,14 @@ for (const link of document.querySelectorAll('a[href="#dang-ky"]')) {
   });
 }
 
-function revealPolicy() {
-  if (location.hash === '#chinh-sach') disclosure.open = true;
-}
+if (disclosure) {
+  function revealPolicy() {
+    if (location.hash === '#chinh-sach') disclosure.open = true;
+  }
 
-for (const link of document.querySelectorAll('a[href="#chinh-sach"]')) {
-  link.addEventListener('click', () => { disclosure.open = true; });
+  for (const link of document.querySelectorAll('a[href="#chinh-sach"]')) {
+    link.addEventListener('click', () => { disclosure.open = true; });
+  }
+  window.addEventListener('hashchange', revealPolicy);
+  revealPolicy();
 }
-window.addEventListener('hashchange', revealPolicy);
-revealPolicy();
