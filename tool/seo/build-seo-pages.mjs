@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds plain HTML pages that search engines can read, next to the Flutter web build.
 // The Flutter app draws its content with JavaScript, so crawlers see almost nothing in it.
-// These pages show the same public listings as text and link into the app.
+// Listing pages also boot the interactive detail at the same public URL.
 //
 // Usage: node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/ [--noindex]
 //   --noindex  for the /test/ preview: every page gets noindex and no sitemap is written.
@@ -36,7 +36,13 @@ const vnd = (n) => new Intl.NumberFormat('vi-VN').format(n) + ' ₫';
 const priceText = (n) => (Number(n) === 0 ? 'Cho tặng' : vnd(n));
 const clip = (s, n) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length <= n ? s : s.slice(0, n - 1).replace(/\s\S*$/, '') + '…'; };
 const imageUrl = (p) => (!p ? null : /^https?:/.test(p) ? p : `${SUPABASE_URL}/storage/v1/object/public/listing-images/${p.split('/').map(encodeURIComponent).join('/')}`);
-const appLink = (id) => `${SITE}#/listing/${id}`;
+const itemPath = (id) => `do/${id.toLowerCase()}/`;
+const indexFile = join(OUT, 'index.html');
+const appScripts = existsSync(indexFile)
+  ? (readFileSync(indexFile, 'utf8').match(/<script src="[^"]+"[^>]*><\/script>/g) || [])
+      .filter((tag) => !tag.includes('story-entry.js')).join('\n  ')
+  : '';
+const base = new URL(SITE).pathname;
 const write = (rel, html) => { const f = join(OUT, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, html); };
 
 // Ward name -> province, from lib/vietnam_areas.dart, for areas saved without a province ("Cầu Giấy").
@@ -73,7 +79,7 @@ async function loadListings() {
   const rows = [];
   const page = 500;
   for (let from = 0; ; from += page) {
-    const url = `${SUPABASE_URL}/rest/v1/listings?select=id,title,description,price,category,area,image_path,additional_image_paths,status,created_at,handled_by_passy&status=in.(available,reserved)&order=created_at.desc`;
+    const url = `${SUPABASE_URL}/rest/v1/listings?select=id,title,description,price,category,area,image_path,additional_image_paths,status,created_at,handled_by_passy&status=in.(available,reserved,sold)&order=created_at.desc,id.asc`;
     const res = await fetch(url, { headers: { apikey: SUPABASE_KEY, Range: `${from}-${from + page - 1}` } });
     if (!res.ok) throw new Error(`Supabase ${res.status}: ${await res.text()}`);
     const batch = await res.json();
@@ -85,25 +91,26 @@ async function loadListings() {
 
 // ---------- page shell ----------
 const CSS_HREF = `${SITE}seo/passy-seo.css`;
-function page({ path, title, description, image, body, jsonld = [], type = 'website' }) {
+function page({ path, title, description, image, body, jsonld = [], type = 'website', index = true, shareTitle = title, shareDescription = description }) {
   const url = SITE + path;
   const ld = jsonld.map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`).join('\n  ');
   return `<!DOCTYPE html>
-<html lang="vi">
+<html lang="vi"${type === 'product' ? ' data-passy-listing' : ''}>
 <head>
   <meta charset="UTF-8">
+  ${type === 'product' ? `<base href="${esc(base)}">` : ''}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}">
-  <meta name="robots" content="${NOINDEX ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'}">
+  <meta name="robots" content="${NOINDEX ? 'noindex, nofollow' : index ? 'index, follow, max-image-preview:large' : 'noindex, follow'}">
   <link rel="canonical" href="${esc(url)}">
   <meta name="theme-color" content="#ff6f32">
   <link rel="icon" type="image/png" href="${SITE}favicon.png">
   <meta property="og:type" content="${type}">
   <meta property="og:site_name" content="Passy">
   <meta property="og:locale" content="vi_VN">
-  <meta property="og:title" content="${esc(title)}">
-  <meta property="og:description" content="${esc(description)}">
+  <meta property="og:title" content="${esc(shareTitle)}">
+  <meta property="og:description" content="${esc(shareDescription)}">
   <meta property="og:url" content="${esc(url)}">
   <meta property="og:image" content="${esc(image || SITE + 'icons/Icon-512.png')}">
   <meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}">
@@ -111,6 +118,7 @@ function page({ path, title, description, image, body, jsonld = [], type = 'webs
   ${ld}
 </head>
 <body>
+  <div id="passy-seo-content">
   <header class="top">
     <a class="brand" href="${SITE}"><img src="${SITE}icons/Icon-192.png" alt="" width="32" height="32">Passy</a>
     <nav><a href="${SITE}do-cu/">Đồ cũ</a><a href="${SITE}ky-gui-do-cu/">Ký gửi</a><a class="cta" href="${SITE}">Mở Passy</a></nav>
@@ -122,6 +130,13 @@ ${body}
     <p><strong>Passy</strong> · Mua bán đồ cũ gần bạn, miễn phí.</p>
     <p><a href="${SITE}story.html">Câu chuyện Passy</a> · <a href="${SITE}privacy.html">Chính sách riêng tư</a> · <a href="${SITE}terms.html">Điều khoản</a></p>
   </footer>
+  </div>
+  ${type === 'product' && appScripts ? `<script>
+    addEventListener('flutter-first-frame', () => {
+      document.getElementById('passy-seo-content').hidden = true;
+    }, { once: true });
+  </script>
+  ${appScripts}` : ''}
 </body>
 </html>
 `;
@@ -154,7 +169,7 @@ function itemPage(l) {
     image: imgs, category: l.category, sku: l.id,
     offers: {
       '@type': 'Offer', url: SITE + l.path, priceCurrency: 'VND', price: Number(l.price),
-      availability: l.status === 'available' ? 'https://schema.org/InStock' : 'https://schema.org/LimitedAvailability',
+      availability: l.status === 'available' ? 'https://schema.org/InStock' : l.status === 'sold' ? 'https://schema.org/SoldOut' : 'https://schema.org/LimitedAvailability',
       itemCondition: 'https://schema.org/UsedCondition',
       areaServed: place,
     },
@@ -165,15 +180,15 @@ function itemPage(l) {
     <div class="info">
       <p class="cat">${esc(l.category)}${l.handled_by_passy ? ' · <span class="badge">Passy bán hộ</span>' : ''}</p>
       <h1>${esc(l.title)}</h1>
-      <p class="price">${esc(priceText(l.price))}${l.status === 'reserved' ? ' <em>· Đang có người giữ</em>' : ''}</p>
+      <p class="price">${esc(priceText(l.price))}${l.status === 'reserved' ? ' <em>· Đang có người giữ</em>' : l.status === 'sold' ? ' <em>· Đã bán</em>' : ''}</p>
       <p class="where">📍 ${esc(place)}</p>
-      <a class="btn" href="${esc(appLink(l.id))}">Nhắn người bán trên Passy</a>
+      <noscript><p class="muted">Bật JavaScript để xem trạng thái mới nhất và nhắn người bán.</p></noscript>
       <div class="desc">${esc(l.description).replace(/\n/g, '<br>')}</div>
       <p class="muted">Đăng ngày ${new Date(l.created_at).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>
     </div>
   </article>
   ${l.related.length ? `<h2>Món khác cùng loại</h2>\n  ${grid(l.related)}` : ''}`;
-  return page({ path: l.path, title: `${l.title} – ${priceText(l.price)} | Passy ${prov || ''}`.trim(), description: desc, image: imgs[0], body, jsonld: [product, crumbsLd(trail)], type: 'product' });
+  return page({ path: l.path, title: `${l.title} – ${priceText(l.price)} | Passy ${prov || ''}`.trim(), description: desc, image: imgs[0], body, jsonld: [product, crumbsLd(trail)], type: 'product', index: isIndexable(l), shareTitle: `${l.title} | Passy`, shareDescription: place });
 }
 
 function listPage({ path, h1, intro, title, description, list, trail, links = '' }) {
@@ -219,14 +234,38 @@ function consignPage() {
 }
 
 // ---------- main ----------
-const all = (await loadListings()).filter(looksReal);
-for (const l of all) { l.province = provinceOf(l.area); l.path = `do/${slug(l.title)}-${l.id.slice(0, 8)}/`; }
+const publicItems = (await loadListings()).filter((l) =>
+  /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(l.id) &&
+  ['available', 'reserved', 'sold'].includes(l.status)
+);
+const isIndexable = (l) => l.status !== 'sold' && looksReal(l);
+const all = publicItems.filter(isIndexable);
+for (const l of publicItems) {
+  l.province = provinceOf(l.area);
+  l.path = itemPath(l.id);
+}
 const byCat = Map.groupBy ? Map.groupBy(all, (l) => l.category) : all.reduce((m, l) => m.set(l.category, [...(m.get(l.category) || []), l]), new Map());
 const byProv = all.reduce((m, l) => (l.province ? m.set(l.province, [...(m.get(l.province) || []), l]) : m), new Map());
-for (const l of all) l.related = (byCat.get(l.category) || []).filter((o) => o !== l).slice(0, 8);
+for (const l of publicItems) l.related = (byCat.get(l.category) || []).filter((o) => o !== l).slice(0, 8);
 
 const urls = [{ path: '', priority: '1.0' }];
-for (const l of all) { write(join(l.path, 'index.html'), itemPage(l)); urls.push({ path: l.path, lastmod: l.created_at, priority: '0.6' }); }
+const legacyPaths = new Map();
+for (const l of publicItems) {
+  write(join(l.path, 'index.html'), itemPage(l));
+  if (isIndexable(l)) urls.push({ path: l.path, priority: '0.6' });
+  const alias = `do/${slug(l.title)}-${l.id.slice(0, 8)}/`;
+  legacyPaths.set(alias, legacyPaths.has(alias) ? null : l.path);
+}
+for (const [alias, target] of legacyPaths) {
+  if (!target) continue;
+  const url = esc(SITE + target);
+  write(join(alias, 'index.html'), `<!doctype html><html lang="vi"><head>
+<meta charset="utf-8"><meta name="robots" content="noindex, follow">
+<link rel="canonical" href="${url}"><meta http-equiv="refresh" content="0; url=${url}">
+<title>Đang mở tin trên Passy</title></head><body><a href="${url}">Mở tin trên Passy</a></body></html>
+`);
+}
+
 
 const provLinks = (base = '') => `<p class="chips">${[...byProv.keys()].sort().map((p) => `<a href="${SITE}khu-vuc/${slug(p)}/${base}">${esc(p)}</a>`).join('')}</p>`;
 const catLinks = (prefix) => `<p class="chips">${[...byCat.keys()].sort((a, b) => a.localeCompare(b, 'vi')).map((c) => `<a href="${SITE}${prefix}${slug(c)}/">${esc(c)}</a>`).join('')}</p>`;
@@ -282,7 +321,6 @@ mkdirSync(join(OUT, 'seo'), { recursive: true });
 writeFileSync(join(OUT, 'seo', 'passy-seo.css'), readFileSync(join(HERE, 'passy-seo.css')));
 
 // Home page: structured data plus plain links, so crawlers find the pages above.
-const indexFile = join(OUT, 'index.html');
 if (existsSync(indexFile)) {
   let html = readFileSync(indexFile, 'utf8');
   if (!html.includes('data-passy-seo')) {
@@ -299,10 +337,9 @@ if (existsSync(indexFile)) {
 }
 
 if (!NOINDEX) {
-  const today = new Date().toISOString().slice(0, 10);
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((u) => `  <url><loc>${esc(SITE + u.path)}</loc><lastmod>${(u.lastmod || today).slice(0, 10)}</lastmod><priority>${u.priority}</priority></url>`).join('\n')}
+${urls.map((u) => `  <url><loc>${esc(SITE + u.path)}</loc><priority>${u.priority}</priority></url>`).join('\n')}
 </urlset>
 `;
   writeFileSync(join(OUT, 'sitemap.xml'), xml);

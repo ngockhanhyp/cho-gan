@@ -15,6 +15,12 @@
     the `--base-href` argument provided to `flutter build`.
   -->
   <base href="$FLUTTER_BASE_HREF">
+  <script>
+    // GitHub Pages serves the root 404 document for missing staging paths.
+    if (location.pathname.startsWith('/test/do/')) {
+      document.querySelector('base').href = '/test/';
+    }
+  </script>
 
   <meta charset="UTF-8">
   <script src="story-entry.js"></script>

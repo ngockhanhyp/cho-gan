@@ -493,7 +493,7 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
           ),
           if (ledger['listing_id'] case final String id)
             TextButton.icon(
-              onPressed: () => Navigator.pushNamed(context, '/listing/$id'),
+              onPressed: () => Navigator.pushNamed(context, listingRoute(id)),
               icon: const Icon(Icons.open_in_new),
               label: const Text('Mở bài đăng trên Passy'),
             ),
