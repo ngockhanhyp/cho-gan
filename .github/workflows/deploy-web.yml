@@ -11,6 +11,9 @@ on:
       - 'pubspec.lock'
       - '.github/workflows/deploy-web.yml'
   workflow_dispatch:
+  schedule:
+    # Daily at 03:00 Vietnam time, so the search-engine pages pick up new listings.
+    - cron: '0 20 * * *'
   repository_dispatch:
     types: [passy-staging-updated]
 
@@ -72,6 +75,12 @@ jobs:
           cp build/web/index.html build/web/404.html
           touch build/web/.nojekyll
 
+      - name: Build search-engine pages from public listings
+        run: |
+          if [ -f tool/seo/build-seo-pages.mjs ]; then
+            node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/               || echo "::warning::Search-engine pages were skipped; the app still deploys."
+          fi
+
       - name: Build staging frontend for /test/
         env:
           PASSY_PLACES_KEY: ${{ vars.PASSY_PLACES_KEY }}
@@ -90,6 +99,9 @@ jobs:
             --dart-define "PASSY_GOONG_TILES_KEY=$PASSY_GOONG_TILES_KEY" \
             --dart-define "PASSY_GOONG_PLACES_KEY=$PASSY_GOONG_PLACES_KEY"
           rm -f build/web/CNAME build/web/sitemap.xml
+          if [ -f tool/seo/build-seo-pages.mjs ]; then
+            node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/test/ --noindex               || echo "::warning::Staging search-engine pages were skipped."
+          fi
           sed -i 's|https://passy.id.vn/|https://passy.id.vn/test/|g' build/web/story.html
           sed -i '/<head>/a\  <meta name="robots" content="noindex, nofollow">' build/web/index.html
           test_sha="$(git rev-parse --short=8 HEAD)"
