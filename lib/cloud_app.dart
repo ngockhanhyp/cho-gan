@@ -465,6 +465,7 @@ class _Home extends State<Home> {
   final listingAnchor = GlobalKey();
   final donationAnchor = GlobalKey();
   late final inboxUpdates = InboxUpdates(this);
+  final inboxRevision = ValueNotifier(0);
   List<Map<String, dynamic>> listings = [], threads = [];
   Set<String> favorites = {};
   bool loading = true;
@@ -555,6 +556,7 @@ class _Home extends State<Home> {
     auth?.cancel();
     staffTimer?.cancel();
     inboxUpdates.dispose();
+    inboxRevision.dispose();
     feedScroll.dispose();
     super.dispose();
   }
@@ -622,6 +624,7 @@ class _Home extends State<Home> {
           loading = false;
           error = null;
         });
+        inboxRevision.value++;
       }
     } catch (e) {
       if (mounted && version == refreshVersion) {
@@ -1545,27 +1548,22 @@ class _Home extends State<Home> {
     try {
       await Navigator.push<void>(context, MaterialPageRoute<void>(
         settings: const RouteSettings(name: '/messages'),
-        builder: (_) => StatefulBuilder(
-          builder: (routeContext, redraw) {
-            Future<void> reload() async {
-              await refresh();
-              if (routeContext.mounted) redraw(() {});
-            }
-            return Scaffold(
-              appBar: AppBar(title: const PassyText('Tin nhắn')),
-              body: inbox(
-                onLogin: () async {
-                  await login();
-                  if (routeContext.mounted) await reload();
-                },
-                onBrowse: () {
-                  Navigator.pop(routeContext);
-                  browse('Tất cả');
-                },
-                onRefresh: reload,
-              ),
-            );
-          },
+        builder: (routeContext) => Scaffold(
+          appBar: AppBar(title: const PassyText('Tin nhắn')),
+          body: ValueListenableBuilder<int>(
+            valueListenable: inboxRevision,
+            builder: (_, _, _) => inbox(
+              onLogin: () async {
+                await login();
+                if (routeContext.mounted) await refresh();
+              },
+              onBrowse: () {
+                Navigator.pop(routeContext);
+                browse('Tất cả');
+              },
+              onRefresh: refresh,
+            ),
+          ),
         ),
       ));
     } finally {

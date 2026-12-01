@@ -29,6 +29,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
   List<Map<String, dynamic>> warehouses = [];
   bool staff = false;
   bool loadingRequests = true;
+  int requestRevision = 0;
   String? requestError;
   List<Map<String, dynamic>> requests = [];
   bool busy = false;
@@ -95,6 +96,9 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
 
   Future<void> _loadStaff() async {
     final uid = db.auth.currentUser?.id;
+    final revision = ++requestRevision;
+    bool isCurrent() => mounted && revision == requestRevision && db.auth.currentUser?.id == uid;
+    if (!loadingRequests) setState(() => loadingRequests = true);
     try {
       if (uid == null && !widget.staffQueue) return;
       final allowed = widget.staffQueue &&
@@ -109,11 +113,11 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       const pageSize = 250;
       for (var offset = 0; ; offset += pageSize) {
         final page = await ordered.range(offset, offset + pageSize - 1);
-        if (!mounted || db.auth.currentUser?.id != uid) return;
+        if (!isCurrent()) return;
         rows.addAll(page);
         if (page.length < pageSize) break;
       }
-      if (mounted && db.auth.currentUser?.id == uid) {
+      if (isCurrent()) {
         setState(() {
           if (staff != allowed) requestFilter = 'Tất cả';
           staff = allowed;
@@ -122,9 +126,9 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() { staff = false; requests = []; requestError = friendly(e); });
+      if (isCurrent()) setState(() { staff = false; requests = []; requestError = friendly(e); });
     } finally {
-      if (mounted) setState(() => loadingRequests = false);
+      if (isCurrent()) setState(() => loadingRequests = false);
     }
   }
 

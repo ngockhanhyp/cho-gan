@@ -23,7 +23,10 @@ class InboxUpdates {
     if (event == null || account != db.auth.currentUser?.id) return;
     readMeetings[thread] = event;
     prefs?.setString('passy.meetings.$account.$thread', event);
-    if (home.mounted) home.setState(() {});
+    if (home.mounted) {
+      home.setState(() {});
+      home.inboxRevision.value++;
+    }
   }
 
   void start() {
@@ -104,7 +107,10 @@ class InboxUpdates {
     if (id == null || account != db.auth.currentUser?.id || read[thread] == id) return;
     read[thread] = id;
     prefs?.setString('passy.inbox.$account.$thread', id);
-    if (home.mounted) home.setState(() {});
+    if (home.mounted) {
+      home.setState(() {});
+      home.inboxRevision.value++;
+    }
   }
 
   Future<void> load() async {
@@ -113,6 +119,7 @@ class InboxUpdates {
     if (uid == null) {
       if (account != null) {
         home.setState(() { account = null; latest = {}; meetingEvents = {}; read.clear(); readMeetings.clear(); });
+        home.inboxRevision.value++;
       }
       return;
     }
@@ -161,6 +168,7 @@ class InboxUpdates {
           'listings': row['listings'] ?? {'title': 'Tin không còn hiển thị', 'image_path': '', 'price': 0},
         }).toList();
       });
+      home.inboxRevision.value++;
       final meetingChanged = previousMeetings != null && nextMeetings.entries.any((entry) =>
           hasUnreadMeeting(entry.key) && previousMeetings[entry.key] != entry.value);
       final messageChanged = previous != null && next.entries.any((entry) =>
