@@ -39,8 +39,8 @@ h1,h2,h3 { font: 500 clamp(2.55rem, 5vw, 5.6rem)/1.04 var(--display); letter-spa
 .hero-images { position: relative; min-width: 0; padding: 10% 8% 10% 0; align-self: center; }
 .hero-main { aspect-ratio: 1.08; object-fit: cover; border-radius: 4px; }
 .hero-item { position: absolute; width: 26%; aspect-ratio: 1; object-fit: cover; border: 5px solid var(--paper); box-shadow: 0 10px 26px #21152580; }
-.hero-book { bottom: 3%; left: -8%; transform: translateY(var(--drift,0px)) rotate(-10deg); }
-.hero-knit { top: 4%; right: 5%; transform: translateY(calc(var(--drift,0px) * -.6)) rotate(8deg); }
+.hero-book { bottom: 3%; left: -8%; transform: rotate(-10deg); }
+.hero-knit { top: 4%; right: 5%; transform: rotate(8deg); }
 .hero-credit { position: absolute; bottom: 8px; right: 20px; font-size: .72rem; }
 .film .hero h1 span { animation: enter .8s both; }
 .film .hero h1 span + span { animation-delay: .14s; }
@@ -114,3 +114,61 @@ html.film { scroll-behavior: smooth; }
 .arrow,.star { display: inline-block; width: .9em; height: .9em; background: currentColor; flex: none; }
 .arrow { clip-path: polygon(38% 10%,90% 10%,90% 62%,74% 62%,74% 37%,21% 90%,10% 79%,63% 26%,38% 26%); }
 .star { clip-path: polygon(43% 0,57% 0,57% 32%,80% 9%,91% 20%,68% 43%,100% 43%,100% 57%,68% 57%,91% 80%,80% 91%,57% 68%,57% 100%,43% 100%,43% 68%,20% 91%,9% 80%,32% 57%,0 57%,0 43%,32% 43%,9% 20%,20% 9%,43% 32%); }
+
+/* The opening uses native scroll as its timeline. */
+.opening { background: var(--plum); }
+.hero-mug { width: 17%; bottom: 10%; right: 1%; transform: rotate(10deg); }
+.hero-toy { width: 15%; top: 7%; left: 4%; transform: rotate(-8deg); }
+.film .opening { min-height: 155svh; }
+.film .hero {
+  position: sticky;
+  top: var(--header-height, 72px);
+  min-height: max(620px, calc(100svh - var(--header-height,72px)));
+}
+.film .hero-main {
+  transform: translate3d(var(--look-x,0px), var(--look-y,0px), 0) scale(var(--main-scale,1));
+  clip-path: inset(var(--main-mask,0%) round 4px);
+  opacity: var(--main-alpha,1);
+}
+.film .hero-copy {
+  transform: translate3d(0,var(--copy-rise,0px),0);
+  opacity: var(--copy-alpha,1);
+}
+.film .hero-copy:focus-within { opacity: 1; }
+.film .hero-book {
+  transform: translate3d(calc(var(--look-x,0px) * -.35 + var(--peel-x,0px) * -1), calc(var(--look-y,0px) * -.4 + var(--peel-y,0px)), 0) rotate(-10deg);
+}
+.film .hero-knit {
+  transform: translate3d(calc(var(--look-x,0px) * .6 + var(--peel-x,0px)), calc(var(--look-y,0px) * .6 - var(--peel-y,0px)), 0) rotate(8deg);
+}
+.film .hero-mug {
+  transform: translate3d(calc(var(--peel-x,0px) * 1.45), var(--peel-y,0px), 0) rotate(10deg);
+}
+.film .hero-toy {
+  transform: translate3d(calc(var(--peel-x,0px) * -.8), calc(var(--peel-y,0px) * -1.35), 0) rotate(-8deg);
+}
+.film .hero-item { opacity: var(--cards-alpha,1); }
+
+.bridge { overflow: clip; background: #efccad; }
+.bridge-inner { position: relative; min-height: 450px; display: grid; place-items: center; padding-block: 80px; }
+.bridge-copy { position: relative; text-align: center; width: min(58%,660px); z-index: 1; }
+.bridge-copy h2 { color: var(--plum); }
+.bridge-copy p { margin: 15px auto 0; max-width: 39ch; }
+.bridge-cards { position: absolute; inset: 0; pointer-events: none; }
+.bridge-cards img { position: absolute; width: clamp(96px,16vw,220px); aspect-ratio: 1; object-fit: cover; border: 5px solid var(--paper); box-shadow: 0 12px 24px #321b3526; }
+.bridge-cards img:nth-child(1) { left: 0; top: 14%; transform: translateY(var(--bridge-lift,0px)) rotate(-14deg); }
+.bridge-cards img:nth-child(2) { right: 0; top: 8%; transform: translateY(calc(var(--bridge-lift,0px) * -.75)) rotate(12deg); }
+.bridge-cards img:nth-child(3) { right: 5%; bottom: 3%; transform: translateY(calc(var(--bridge-lift,0px) * .65)) rotate(-6deg); width: clamp(76px,11vw,150px); }
+.film .bridge-copy { transform: translateY(var(--bridge-text,0px)); }
+.film .bridge-copy p { opacity: var(--bridge-alpha,1); }
+@media (max-width: 800px) {
+  .film .opening { min-height: 0; }
+  .film .hero { position: relative; top: auto; min-height: 0; }
+  .hero-toy { display: none; }
+  .bridge-inner { min-height: 365px; padding-block: 105px; }
+  .bridge-copy { width: 100%; }
+  .bridge-cards img { width: 82px; }
+  .bridge-cards img:nth-child(1) { top: 7%; left: 3%; }
+  .bridge-cards img:nth-child(2) { top: auto; bottom: 6%; right: 4%; }
+  .bridge-cards img:nth-child(3) { display: none; }
+}
