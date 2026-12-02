@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fff9ee">
+  <title>Passy — Quyên góp: món đồ còn dùng tốt tìm người tiếp nối</title>
+  <meta name="description" content="Trao lại món đồ còn dùng tốt cho một người ở ngay gần bạn. Quyên góp trên Passy là miễn phí.">
+  <meta property="og:title" content="Passy — Món đồ còn dùng tốt tìm người tiếp nối">
+  <meta property="og:description" content="Trao lại món đồ còn dùng tốt cho một người ở ngay gần bạn. Quyên góp trên Passy là miễn phí.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://passy.id.vn/icons/Icon-512.png">
+  <link rel="icon" href="../../favicon.png">
+  <link rel="preload" href="fonts/fraunces-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="quyen-gop.css?v=20261202">
+  <script>
+    (function () {
+      var d = document.documentElement, off = false;
+      try { off = localStorage.getItem('passy.qg.static') === '1'; } catch (e) {}
+      if (off || matchMedia('(prefers-reduced-motion: reduce)').matches) d.classList.add('is-static');
+      else d.classList.add('motion');
+    })();
+  </script>
+  <script src="../../story-assets/vendor/gsap.min.js" defer></script>
+  <script src="../../story-assets/vendor/ScrollTrigger.min.js" defer></script>
+  <script src="../../story-assets/vendor/lenis.min.js" defer></script>
+  <script src="quyen-gop.js?v=20261202" defer></script>
+</head>
+<body>
+  <a class="skip" href="#c1">Đến nội dung</a>
+
+  <header class="top">
+    <a class="logo" href="../../story.html" aria-label="Passy, câu chuyện của chúng tôi">
+      <span>passy</span>
+      <span class="logo-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    </a>
+  </header>
+  <button class="menu-btn" type="button" aria-expanded="false" aria-controls="menu" aria-label="Mở menu"><span></span><span></span></button>
+
+  <nav class="menu" id="menu" aria-label="Menu trang" aria-hidden="true" inert>
+    <div class="menu-inner">
+      <ol class="menu-list">
+        <li style="--i:0"><a href="#c1"><small>01</small>Món đồ đi tiếp</a></li>
+        <li style="--i:1"><a href="#c2"><small>02</small>Đi được bao xa</a></li>
+        <li style="--i:2"><a href="#c3"><small>03</small>Cộng đồng gần nhà</a></li>
+        <li style="--i:3"><a href="#c4"><small>04</small>Điều giúp tìm được chủ</a></li>
+        <li style="--i:4"><a href="#c5"><small>05</small>Sách &amp; học tập</a></li>
+        <li style="--i:5"><a href="#c6"><small>06</small>Đồ cho bé</a></li>
+        <li style="--i:6"><a href="#c7"><small>07</small>Nhà cửa &amp; cây xanh</a></li>
+        <li style="--i:7"><a href="#c8"><small>08</small>Đến lượt bạn</a></li>
+      </ol>
+      <div class="menu-foot" style="--i:8">
+        <a class="menu-cta" href="../../#/donation-register">Đăng ký quyên góp <span aria-hidden="true">↗</span></a>
+        <a href="../../story.html">Về Passy</a>
+        <button type="button" class="motion-toggle" id="motion-toggle" aria-pressed="false">Giảm chuyển động</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="progress" aria-hidden="true"><i></i></div>
+
+  <div class="pill" id="pill">
+    <span class="pill-count" aria-live="polite"><span class="pill-num"><span>01</span></span><span>/ 08</span></span>
+    <a class="pill-cta" href="../../#/donation-register">Đăng ký quyên góp <i aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 12 12 4M5.5 4H12v6.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg></i></a>
+  </div>
+  <div class="toast" role="status" aria-live="polite"></div>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="hero" aria-labelledby="h1">
+      <h1 id="h1" class="hero-title">
+        <span class="ln"><span>Món đồ</span></span>
+        <span class="ln"><span><em>còn dùng tốt</em></span></span>
+        <span class="ln"><span>tìm người</span></span>
+        <span class="ln"><span>tiếp nối</span></span>
+      </h1>
+      <div class="plates" aria-hidden="true">
+        <span class="plate" style="--x:41%;--y:36%;--w:18vw;--r:1.3" data-depth="0.35"><span class="pi"><img src="../../story-assets/images/handover.jpg" alt=""></span></span>
+        <span class="plate" style="--x:77%;--y:21%;--w:8.5vw;--r:1.2" data-depth="0.8"><span class="pi"><img src="../../story-assets/images/baby-shoes.jpg" alt=""></span></span>
+        <span class="plate" style="--x:92.5%;--y:15%;--w:3.6vw;--r:1.3;--c:#ffdb7b" data-depth="1.1"><span class="pi"></span></span>
+        <span class="plate" style="--x:5%;--y:50%;--w:13vw;--r:1.5" data-depth="0.6"><span class="pi"><img src="../../story-assets/images/plant.jpg" alt=""></span></span>
+        <span class="plate" style="--x:17%;--y:66%;--w:11vw;--r:1.1" data-depth="0.9"><span class="pi"><img src="../../story-assets/images/bicycle.jpg" alt=""></span></span>
+        <span class="plate" style="--x:79%;--y:50%;--w:14vw;--r:1.3" data-depth="0.5"><span class="pi"><img src="../../story-assets/images/tote.jpg" alt=""></span></span>
+        <span class="plate" style="--x:4.5%;--y:78%;--w:6vw;--r:1.2" data-depth="1"><span class="pi"><img src="../../story-assets/images/mug.jpg" alt=""></span></span>
+        <span class="plate" style="--x:86%;--y:72%;--w:3.4vw;--r:1.5;--c:#f4bbb8" data-depth="1.2"><span class="pi"></span></span>
+        <span class="plate" style="--x:56%;--y:74%;--w:8vw;--r:1.2" data-depth="0.7"><span class="pi"><img src="../../story-assets/images/earrings.jpg" alt=""></span></span>
+        <span class="plate" style="--x:29%;--y:13%;--w:5vw;--r:1.6;--c:#dce9d8" data-depth="1.05"><span class="pi"></span></span>
+      </div>
+    </section>
+
+    <!-- 01 -->
+    <section class="sec intro" id="c1" data-chapter="01" aria-labelledby="t1">
+      <div class="vline" aria-hidden="true"><i class="dot"></i><span class="stem"></span><i class="dot"></i></div>
+      <div class="narrow">
+        <p class="idx">( 01 )</p>
+        <h2 class="lead split" id="t1">Món đồ còn dùng tốt xứng đáng có thêm một hành trình.</h2>
+        <p class="body reveal">Trong nhà mình có những thứ đã xong việc của mình, nhưng chưa xong việc của chính nó. Quyên góp trên Passy là cách trao chúng lại, hoàn toàn miễn phí, cho một người ở ngay gần bạn.</p>
+        <p class="body reveal">Người nhận thật sự cần món đồ ấy có thể chỉ cách bạn vài con phố. Vậy sau khi rời tay bạn, một món đồ đi được bao xa?</p>
+      </div>
+    </section>
+
+    <div class="gap gap-a" aria-hidden="true">
+      <span class="fl" style="--x:14%;--y:58%;--w:clamp(60px,8vw,120px);--r:1.3" data-speed="0.5"><img src="../../story-assets/images/mug.jpg" alt=""></span>
+      <span class="fl" style="--x:30%;--y:78%;--w:clamp(26px,3vw,44px);--r:1.6;--c:#ffdb7b" data-speed="0.9"></span>
+      <span class="fl" style="--x:72%;--y:30%;--w:clamp(70px,9vw,140px);--r:1.2" data-speed="0.4"><img src="../../story-assets/images/lamp.jpg" alt=""></span>
+      <span class="fl" style="--x:86%;--y:62%;--w:clamp(26px,3vw,44px);--r:1.5;--c:#dce9d8" data-speed="1"></span>
+    </div>
+
+    <!-- 02 -->
+    <section class="sec" id="c2" data-chapter="02" aria-labelledby="t2">
+      <div class="narrow">
+        <p class="idx">( 02 )</p>
+        <h2 class="lead split" id="t2">Một món đồ cũ đi được bao xa?</h2>
+        <p class="body reveal">Mỗi món quyên góp là một đoạn đường nhỏ, từ tủ nhà bạn đến tay một người hàng xóm. Đây là cách đoạn đường ấy hình thành.</p>
+        <p class="more reveal"><a href="#c4">Cách quyên góp trên Passy</a> <span aria-hidden="true">↓</span></p>
+      </div>
+    </section>
+
+    <section class="cine" aria-label="Một món đồ đủ để bắt đầu">
+      <div class="cine-sticky">
+        <figure class="cine-frame">
+          <img src="../../story-assets/images/handover.jpg" alt="Hai người hàng xóm trao nhau một món đồ (ảnh minh họa)">
+          <span class="cine-shade"></span>
+          <svg class="cine-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <line x1="50" y1="46" x2="46" y2="20" pathLength="1"/>
+            <line x1="50" y1="46" x2="68" y2="30" pathLength="1"/>
+            <line x1="50" y1="46" x2="82" y2="44" pathLength="1"/>
+            <line x1="50" y1="46" x2="76" y2="62" pathLength="1"/>
+            <line x1="50" y1="46" x2="58" y2="76" pathLength="1"/>
+            <line x1="50" y1="46" x2="34" y2="64" pathLength="1"/>
+          </svg>
+          <div class="nodes" aria-hidden="true">
+            <i class="node" style="--x:46%;--y:20%"></i>
+            <i class="node" style="--x:68%;--y:30%"></i>
+            <i class="node" style="--x:82%;--y:44%"></i>
+            <i class="node" style="--x:76%;--y:62%"></i>
+            <i class="node" style="--x:58%;--y:76%"></i>
+            <i class="node" style="--x:34%;--y:64%"></i>
+            <i class="node ring" style="--x:22%;--y:36%"></i>
+            <i class="node ring" style="--x:16%;--y:54%"></i>
+            <i class="node ring" style="--x:26%;--y:78%"></i>
+            <i class="node ring" style="--x:90%;--y:24%"></i>
+            <i class="node core" style="--x:50%;--y:46%"><b>1 món</b></i>
+          </div>
+          <figcaption class="cine-text">
+            <p class="stat-num"><span class="n">1</span> <em>món</em> đồ</p>
+            <p class="stat-desc">đủ để bắt đầu một cuộc trao tay giữa hai người hàng xóm.</p>
+          </figcaption>
+          <button class="share" type="button" data-text="Một món đồ đủ để bắt đầu một cuộc trao tay giữa hai người hàng xóm."><span>Chia sẻ</span><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="5" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="4.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="15.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m7 9 6-3.4M7 11l6 3.4" stroke="currentColor" stroke-width="1.3"/></svg></button>
+        </figure>
+      </div>
+    </section>
+
+    <article class="stat-row">
+      <div class="stat-text">
+        <p class="stat-num"><span class="n">0đ</span> <em>cho</em> người nhận</p>
+        <p class="stat-desc">Quyên góp trên Passy là trao tặng: không giá, không mặc cả.</p>
+      </div>
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/books.jpg" alt="Chồng sách cũ còn tốt (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+        <button class="share" type="button" data-text="Quyên góp trên Passy là trao tặng: không giá, không mặc cả."><span>Chia sẻ</span><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="5" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="4.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="15.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m7 9 6-3.4M7 11l6 3.4" stroke="currentColor" stroke-width="1.3"/></svg></button>
+      </figure>
+    </article>
+
+    <article class="stat-row is-in">
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/camera.jpg" alt="Chiếc máy ảnh cũ đặt trên bàn (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+        <figcaption class="card-text">
+          <p class="stat-num"><span class="n">3</span> <em>bước</em> là xong</p>
+          <p class="stat-desc">Chụp ảnh, đăng món, hẹn nhận gần nhà.</p>
+        </figcaption>
+        <button class="share" type="button" data-text="Quyên góp trên Passy chỉ có 3 bước: chụp ảnh, đăng món, hẹn nhận gần nhà."><span>Chia sẻ</span><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="5" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="4.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="15.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m7 9 6-3.4M7 11l6 3.4" stroke="currentColor" stroke-width="1.3"/></svg></button>
+      </figure>
+    </article>
+
+    <div class="gap gap-b" aria-hidden="true">
+      <span class="fl" style="--x:68%;--y:20%;--w:clamp(26px,3vw,44px);--r:1.6;--c:#f4bbb8" data-speed="0.8"></span>
+      <span class="fl" style="--x:18%;--y:46%;--w:clamp(60px,8vw,120px);--r:1.2" data-speed="0.5"><img src="../../story-assets/images/vase.jpg" alt=""></span>
+      <span class="fl" style="--x:80%;--y:70%;--w:clamp(60px,7vw,110px);--r:1.3" data-speed="0.7"><img src="../../story-assets/images/cardigan.jpg" alt=""></span>
+    </div>
+
+    <!-- 03 -->
+    <section class="sec" id="c3" data-chapter="03" aria-labelledby="t3">
+      <div class="narrow">
+        <p class="idx">( 03 )</p>
+        <h2 class="lead split" id="t3">Cộng đồng nhỏ, hành trình ngắn</h2>
+        <p class="body reveal">Passy đặt người cho và người nhận trong cùng một khu phố, để món đồ đi ngắn, đi nhanh và luôn có người đỡ lấy.</p>
+      </div>
+    </section>
+
+    <article class="stat-row">
+      <div class="stat-text">
+        <p class="stat-num">Ngay <em>khu</em> phố bạn</p>
+        <p class="stat-desc">Hẹn trực tiếp với người ở gần, không cần gửi đi xa.</p>
+      </div>
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/bicycle.jpg" alt="Chiếc xe đạp cũ dựa tường (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+        <button class="share" type="button" data-text="Hẹn trực tiếp với người ở gần, không cần gửi đi xa."><span>Chia sẻ</span><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="5" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="4.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="15.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m7 9 6-3.4M7 11l6 3.4" stroke="currentColor" stroke-width="1.3"/></svg></button>
+      </figure>
+    </article>
+
+    <article class="stat-row is-in">
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/cardigan.jpg" alt="Chiếc áo len gấp gọn (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+        <figcaption class="card-text">
+          <p class="stat-num">Một chiếc <em>áo</em> ấm</p>
+          <p class="stat-desc">Mùa lạnh đến, có người đang tìm đúng món bạn không mặc nữa.</p>
+        </figcaption>
+        <button class="share" type="button" data-text="Mùa lạnh đến, có người đang tìm đúng món bạn không mặc nữa."><span>Chia sẻ</span><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="5" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="4.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15" cy="15.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m7 9 6-3.4M7 11l6 3.4" stroke="currentColor" stroke-width="1.3"/></svg></button>
+      </figure>
+    </article>
+
+    <!-- 04 -->
+    <section class="sec" id="c4" data-chapter="04" aria-labelledby="t4">
+      <div class="narrow">
+        <p class="idx">( 04 )</p>
+        <h2 class="lead split" id="t4">Điều gì giúp món đồ tìm được chủ?</h2>
+      </div>
+      <div class="trio">
+        <div class="trio-item reveal"><p class="kicker">Ảnh rõ</p><p class="big">1 tấm</p><p class="body">đủ sáng và đúng món đồ là đủ để người nhận tin vào điều họ thấy.</p></div>
+        <div class="trio-item reveal"><p class="kicker">Mô tả thật</p><p class="big">1 dòng</p><p class="body">nói rõ tình trạng: còn tốt ở đâu, xước ở đâu, để không ai phải đi uổng công.</p></div>
+        <div class="trio-item reveal"><p class="kicker">Hẹn an toàn</p><p class="big">1 nơi</p><p class="body">công cộng, đông người, giờ ban ngày, để cả hai bên đều yên tâm.</p></div>
+      </div>
+      <div class="narrow after-trio">
+        <p class="body reveal">Chỉ cần ba điều ấy, món đồ của bạn đã sẵn sàng đi tiếp. Dưới đây là vài nhóm đồ thường tìm được người nhận nhanh nhất.</p>
+      </div>
+    </section>
+
+    <!-- 05 -->
+    <section class="sec topic" id="c5" data-chapter="05" aria-labelledby="t5">
+      <div class="narrow">
+        <p class="idx">( 05 )</p>
+        <p class="kicker">Sách &amp; học tập</p>
+        <h2 class="lead split" id="t5">Cuốn sách bạn đã đọc xong có thể là cuốn đầu tiên của người khác</h2>
+        <p class="body reveal">Sách giáo khoa, truyện, đèn học, hộp bút: những món nằm yên trên kệ lại là thứ một bạn nhỏ đang cần.</p>
+      </div>
+    </section>
+    <article class="stat-row">
+      <div class="stat-text">
+        <p class="stat-num">Sách <em>đã</em> đọc xong</p>
+        <p class="stat-desc">Còn nguyên chữ, còn nguyên ý nghĩa với người đọc tiếp theo.</p>
+      </div>
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/books.jpg" alt="Sách xếp chồng (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+      </figure>
+    </article>
+    <article class="stat-row is-in">
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/lamp.jpg" alt="Chiếc đèn học (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+        <figcaption class="card-text">
+          <p class="stat-num">Một chiếc <em>đèn</em> học</p>
+          <p class="stat-desc">Vẫn sáng, chỉ cần một bàn học mới.</p>
+        </figcaption>
+      </figure>
+    </article>
+    <section class="sec program">
+      <div class="narrow">
+        <p class="body reveal">Với nhóm đồ học tập, người nhận thường là phụ huynh hoặc bạn học sinh ở gần. Bạn có thể:</p>
+        <ul class="plist">
+          <li class="reveal"><b>Gom cả bộ</b><span>sách cùng một lớp hoặc một bộ truyện vào một lần đăng.</span></li>
+          <li class="reveal"><b>Ghi rõ lớp, năm</b><span>để người nhận biết ngay món đồ có hợp với mình không.</span></li>
+          <li class="reveal"><b>Hẹn gần trường</b><span>để việc trao tay nhẹ nhàng cho cả hai bên.</span></li>
+        </ul>
+        <p class="more reveal"><a href="../../?app=1">Xem đồ quyên góp quanh bạn</a> <span aria-hidden="true">↗</span></p>
+      </div>
+    </section>
+
+    <!-- 06 -->
+    <section class="sec topic" id="c6" data-chapter="06" aria-labelledby="t6">
+      <div class="narrow">
+        <p class="idx">( 06 )</p>
+        <p class="kicker">Đồ cho bé</p>
+        <h2 class="lead split" id="t6">Trẻ lớn nhanh, đồ của bé thì còn rất mới</h2>
+        <p class="body reveal">Đôi giày chỉ đi vài lần, món đồ chơi gỗ bền hơn cả tuổi thơ của một đứa trẻ: chúng đáng có thêm một đứa trẻ nữa để chơi cùng.</p>
+      </div>
+    </section>
+    <article class="stat-row">
+      <div class="stat-text">
+        <p class="stat-num">Một đôi <em>giày</em> nhỏ</p>
+        <p class="stat-desc">Bé nhà bạn đã chật, nhưng còn vừa với một bé khác.</p>
+      </div>
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/baby-shoes.jpg" alt="Đôi giày trẻ em (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+      </figure>
+    </article>
+    <article class="stat-row is-in">
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/wooden-toys.jpg" alt="Đồ chơi gỗ (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+        <figcaption class="card-text">
+          <p class="stat-num">Đồ chơi <em>gỗ</em> bền</p>
+          <p class="stat-desc">Chơi chán với bé nhà bạn, mới tinh với bé nhà khác.</p>
+        </figcaption>
+      </figure>
+    </article>
+    <section class="sec program">
+      <div class="narrow">
+        <p class="body reveal">Đồ cho bé cần được kiểm tra kỹ hơn một chút. Bạn có thể:</p>
+        <ul class="plist">
+          <li class="reveal"><b>Rửa sạch trước</b><span>để người nhận có thể dùng ngay.</span></li>
+          <li class="reveal"><b>Ghi độ tuổi</b><span>phù hợp trên mô tả để người nhận chọn đúng món.</span></li>
+          <li class="reveal"><b>Nói thật về tình trạng</b><span>chi tiết nhỏ nào đã sờn cũng nên được nhắc tới.</span></li>
+        </ul>
+        <p class="more reveal"><a href="../../?app=1">Xem đồ quyên góp quanh bạn</a> <span aria-hidden="true">↗</span></p>
+      </div>
+    </section>
+
+    <!-- 07 -->
+    <section class="sec topic" id="c7" data-chapter="07" aria-labelledby="t7">
+      <div class="narrow">
+        <p class="idx">( 07 )</p>
+        <p class="kicker">Nhà cửa &amp; cây xanh</p>
+        <h2 class="lead split" id="t7">Căn nhà nào cũng có một góc chờ được trao lại</h2>
+        <p class="body reveal">Một chậu cây đã lớn quá chậu, một chiếc bình không còn hợp phòng khách: chúng chỉ cần một góc nhà khác để tiếp tục.</p>
+      </div>
+    </section>
+    <article class="stat-row">
+      <div class="stat-text">
+        <p class="stat-num">Một chậu <em>cây</em> nhỏ</p>
+        <p class="stat-desc">Cây cũng cần chỗ mới để lớn thêm.</p>
+      </div>
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/plant.jpg" alt="Chậu cây nhỏ (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+      </figure>
+    </article>
+    <article class="stat-row is-in">
+      <figure class="card">
+        <span class="card-img"><img src="../../story-assets/images/vase.jpg" alt="Chiếc bình gốm (ảnh minh họa)"></span>
+        <span class="orb o1"></span><span class="orb o2"></span>
+        <figcaption class="card-text">
+          <p class="stat-num">Chiếc <em>bình</em> gốm</p>
+          <p class="stat-desc">Hợp với một căn phòng khác hơn là góc tủ nhà bạn.</p>
+        </figcaption>
+      </figure>
+    </article>
+    <section class="sec program">
+      <div class="narrow">
+        <p class="body reveal">Đồ trang trí và cây cảnh dễ hỏng khi di chuyển. Bạn có thể:</p>
+        <ul class="plist">
+          <li class="reveal"><b>Chụp từ nhiều góc</b><span>để người nhận thấy rõ nguyên trạng.</span></li>
+          <li class="reveal"><b>Gói cẩn thận</b><span>trước ngày hẹn, đặc biệt với đồ gốm và thủy tinh.</span></li>
+          <li class="reveal"><b>Hẹn nhận gần nhà</b><span>để món đồ ít phải di chuyển nhất.</span></li>
+        </ul>
+        <p class="more reveal"><a href="../../?app=1">Xem đồ quyên góp quanh bạn</a> <span aria-hidden="true">↗</span></p>
+      </div>
+    </section>
+
+    <div class="gap gap-c" aria-hidden="true">
+      <span class="fl" style="--x:20%;--y:30%;--w:clamp(26px,3vw,44px);--r:1.6;--c:#ffdb7b" data-speed="0.8"></span>
+      <span class="fl" style="--x:64%;--y:50%;--w:clamp(60px,8vw,120px);--r:1.2" data-speed="0.5"><img src="../../story-assets/images/tote.jpg" alt=""></span>
+      <span class="fl" style="--x:84%;--y:20%;--w:clamp(26px,3vw,44px);--r:1.5;--c:#dce9d8" data-speed="1"></span>
+    </div>
+
+    <!-- 08 -->
+    <section class="sec finale" id="c8" data-chapter="08" aria-labelledby="t8">
+      <div class="narrow">
+        <p class="idx">( 08 )</p>
+        <h2 class="lead split" id="t8">Đến lượt món đồ của bạn</h2>
+        <p class="body reveal">Chọn một món còn dùng tốt, chụp vài tấm ảnh, và để nó tìm người tiếp theo. Mọi thứ còn lại là chuyện của hai người hàng xóm.</p>
+        <p class="cta-wrap reveal"><a class="cta" href="../../#/donation-register">Đăng ký quyên góp <i aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 12 12 4M5.5 4H12v6.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square"/></svg></i></a></p>
+      </div>
+      <blockquote class="quote" aria-label="Món đồ không cũ đi, nó chỉ đang chờ người tiếp theo.">
+        <span class="quote-text" aria-hidden="true">Món đồ không cũ đi. Nó chỉ đang <em>chờ</em> người tiếp theo.</span>
+        <footer class="quote-by">( Một ý nghĩ quanh Passy )</footer>
+      </blockquote>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-grid">
+      <div class="foot-about">
+        <a class="foot-logo" href="../../story.html">passy</a>
+        <p>Nơi những món đồ còn dùng tốt tìm người tiếp nối, ngay trong khu phố của bạn.</p>
+        <p class="foot-links"><a href="../../story.html">Về Passy</a><a href="../../terms.html">Điều khoản</a><a href="../../privacy.html">Quyền riêng tư</a></p>
+        <p class="foot-note">Ảnh trong trang là ảnh minh họa do AI tạo, không phải món đồ thật của người dùng.</p>
+      </div>
+      <ul class="foot-list">
+        <li><a href="../../#/donation-register"><img src="../../story-assets/images/tote.jpg" alt=""><span><small>Bước 1</small>Chụp và đăng món quyên góp</span></a></li>
+        <li><a href="../../#/donation-register"><img src="../../story-assets/images/mug.jpg" alt=""><span><small>Bước 2</small>Hẹn người nhận ở gần bạn</span></a></li>
+        <li><a href="../../story.html"><img src="../../story-assets/images/earrings.jpg" alt=""><span><small>Khám phá</small>Câu chuyện của Passy</span></a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
