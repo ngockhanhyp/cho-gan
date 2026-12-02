@@ -46,6 +46,7 @@
       state.menuOpen = open;
       btn.setAttribute('aria-expanded', String(open));
       btn.setAttribute('aria-label', open ? 'Đóng menu' : 'Mở menu');
+      const mt = btn.querySelector('.mb-t'); if (mt) mt.textContent = open ? 'Đóng' : 'Menu';
       menu.classList.toggle('is-open', open);
       menu.setAttribute('aria-hidden', String(!open));
       menu.inert = !open;
@@ -122,16 +123,35 @@
     return out;
   }
 
+  /* ---------- Điều hướng chương ---------- */
+  const chapters = $$('[data-chapter]');
+  let curIdx = 0;
+  function markNav(n) {
+    $$('.vn-dots a').forEach((a, i) => a.classList.toggle('on', i === n - 1));
+    curIdx = n - 1;
+  }
+  function initVnav() {
+    $$('.vn-arrow').forEach((b) => b.addEventListener('click', () => {
+      const i = Math.max(0, Math.min(chapters.length - 1, curIdx + Number(b.dataset.dir)));
+      goTo(chapters[i]);
+    }));
+    markNav(1);
+  }
+  function onChapter(n) { setNum(n); markNav(Number(n)); }
+
+  /* ---------- Ảnh lỗi: giữ ô màu ---------- */
+  function initImgFallback() {
+    $$('img').forEach((im) => im.addEventListener('error', () => { im.style.visibility = 'hidden'; }, { once: true }));
+  }
+
   /* ---------- Chế độ tĩnh ---------- */
   function initStatic() {
-    initShare();
-    initMenu();
-    const secs = $$('[data-chapter]');
+    initShare(); initMenu(); initImgFallback();
     if ('IntersectionObserver' in window) {
       const io = new IntersectionObserver((entries) => {
         entries.forEach((en) => { if (en.isIntersecting) setNum(en.target.dataset.chapter, false); });
       }, { rootMargin: '-45% 0px -50% 0px' });
-      secs.forEach((s) => io.observe(s));
+      chapters.forEach((s) => io.observe(s));
     }
   }
 
@@ -141,162 +161,205 @@
     const small = matchMedia('(max-width: 760px)').matches;
     const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-    // Cuộn mượt, gồm cả quán tính khi vuốt trên màn hình cảm ứng.
-    const lenis = new Lenis({
-      lerp: 0.085,
-      smoothWheel: true,
-      wheelMultiplier: 0.95,
-      syncTouch: true,
-      syncTouchLerp: 0.075,
-    });
+    const lenis = new Lenis({ lerp: 0.085, smoothWheel: true, wheelMultiplier: 0.95, syncTouch: true, syncTouchLerp: 0.075 });
     state.lenis = lenis;
     lenis.on('scroll', ScrollTrigger.update);
     gsap.ticker.add((t) => lenis.raf(t * 1000));
     gsap.ticker.lagSmoothing(0);
 
-    initShare();
-    initMenu();
+    initShare(); initMenu(); initVnav(); initImgFallback();
 
-    // Tách chữ cho tiêu đề và câu trích.
     const heads = $$('.split').map((el) => ({ el, words: splitWords(el, true) }));
-    const quoteEl = $('.quote-text');
-    const quoteWords = splitWords(quoteEl, false);
+    const quoteWords = splitWords($('.quote-text'), false);
 
-    // Hero: chữ trượt lên, ảnh bung ra theo thứ tự ngẫu nhiên.
+    /* --- Hero: chữ trượt lên, ảnh bung ra --- */
     const intro = gsap.timeline({ defaults: { ease: 'expo.out' } });
     intro
       .from('.hero .ln > span', { yPercent: 118, autoAlpha: 0, duration: 1.5, stagger: 0.09 }, 0.1)
-      .from('.hero .plate .pi', { scale: 0, rotate: () => gsap.utils.random(-14, 14), autoAlpha: 0, duration: 1.15, ease: 'back.out(1.6)', stagger: { each: 0.07, from: 'random' } }, 0.3)
-      .from('.top, .menu-btn', { autoAlpha: 0, y: -12, duration: 1 }, 0.6);
+      .from('.hero .plate .pi', { scale: 0, rotate: () => gsap.utils.random(-14, 14), autoAlpha: 0, duration: 1.15, ease: 'back.out(1.6)', stagger: { each: 0.06, from: 'random' } }, 0.3)
+      .from('.top, .menu-btn', { autoAlpha: 0, y: -12, duration: 1 }, 0.6)
+      .from('.hero-hint', { autoAlpha: 0, duration: 1 }, 1.4);
     gsap.set('.hero .plate', { autoAlpha: 1 });
 
-    // Hero: mỗi ảnh bay lên với tốc độ riêng, chữ nhạt dần.
+    /* --- Hero: tiêu đề mờ và nhấc lên, hai lớp ảnh trôi với tốc độ khác nhau --- */
     const heroST = { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true };
-    $$('.hero .plate').forEach((p, i) => {
+    gsap.to('.hero-title', { yPercent: -16, autoAlpha: 0.04, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: '78% top', scrub: true } });
+    gsap.to('.hero-hint', { autoAlpha: 0, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: '14% top', scrub: true } });
+    $$('.plates.back .plate').forEach((p) => {
       const d = Number(p.dataset.depth) || 0.5;
-      gsap.to(p, { y: () => -innerHeight * (0.25 + d * 0.85), ease: 'none', scrollTrigger: heroST });
-      if (i === 0) gsap.to(p, { scale: 0.72, ease: 'none', scrollTrigger: heroST });
+      gsap.to(p, { y: () => -innerHeight * (0.12 + d * 0.4), ease: 'none', scrollTrigger: heroST });
     });
-    gsap.to('.hero-title', { color: 'rgba(72,35,41,.26)', y: () => innerHeight * 0.14, ease: 'none', scrollTrigger: heroST });
-
-    // Hero: ảnh trôi nhẹ theo con trỏ chuột.
+    $$('.plates.front .plate').forEach((p) => {
+      const d = Number(p.dataset.depth) || 0.9;
+      gsap.to(p, { y: () => -innerHeight * (0.4 + d * 0.85), ease: 'none', scrollTrigger: heroST });
+    });
     if (canHover) {
       const movers = $$('.hero .plate').map((p) => {
         const pi = $('.pi', p);
-        return {
-          d: Number(p.dataset.depth) || 0.5,
-          x: gsap.quickTo(pi, 'x', { duration: 1.1, ease: 'power3.out' }),
-          y: gsap.quickTo(pi, 'y', { duration: 1.1, ease: 'power3.out' }),
-        };
+        return { d: Number(p.dataset.depth) || 0.5, x: gsap.quickTo(pi, 'x', { duration: 1.1, ease: 'power3.out' }), y: gsap.quickTo(pi, 'y', { duration: 1.1, ease: 'power3.out' }) };
       });
       addEventListener('pointermove', (e) => {
-        const nx = e.clientX / innerWidth - 0.5;
-        const ny = e.clientY / innerHeight - 0.5;
-        movers.forEach((m) => { m.x(nx * -64 * m.d); m.y(ny * -44 * m.d); });
+        const nx = e.clientX / innerWidth - 0.5, ny = e.clientY / innerHeight - 0.5;
+        movers.forEach((m) => { m.x(nx * -56 * m.d); m.y(ny * -40 * m.d); });
       }, { passive: true });
     }
 
-    // Đường dọc nối hero với phần mở đầu.
+    /* --- Đường dọc, tiêu đề, đoạn văn --- */
     gsap.fromTo('.vline .stem', { scaleY: 0 }, { scaleY: 1, ease: 'none', scrollTrigger: { trigger: '.vline', start: 'top 88%', end: 'bottom 50%', scrub: true } });
     gsap.from('.vline .dot', { scale: 0, duration: 0.7, ease: 'back.out(2.4)', stagger: 0.6, scrollTrigger: { trigger: '.vline', start: 'top 88%' } });
+    heads.forEach(({ el, words }) => gsap.from(words, { yPercent: 115, duration: 1.25, ease: 'expo.out', stagger: 0.035, scrollTrigger: { trigger: el, start: 'top 86%' } }));
+    $$('.reveal').forEach((el) => gsap.from(el, { y: 36, autoAlpha: 0, duration: 1.2, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 90%' } }));
 
-    // Tiêu đề: từng từ trượt lên khi vào màn hình.
-    heads.forEach(({ el, words }) => {
-      gsap.from(words, { yPercent: 115, duration: 1.25, ease: 'expo.out', stagger: 0.035, scrollTrigger: { trigger: el, start: 'top 86%' } });
-    });
-
-    // Đoạn văn, danh sách: hiện dần.
-    $$('.reveal').forEach((el) => {
-      gsap.from(el, { y: 36, autoAlpha: 0, duration: 1.2, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 90%' } });
-    });
-
-    // Ảnh nhỏ và ô màu trôi trong khoảng trống giữa các phần.
-    $$('.gap').forEach((g) => {
-      $$('.fl', g).forEach((f) => {
-        const s = Number(f.dataset.speed) || 0.6;
-        gsap.fromTo(f, { y: () => innerHeight * s * 0.75 }, { y: () => -innerHeight * s * 0.75, ease: 'none', scrollTrigger: { trigger: g, start: 'top bottom', end: 'bottom top', scrub: true } });
-        gsap.from(f, { scale: 0, duration: 0.9, ease: 'back.out(1.6)', scrollTrigger: { trigger: g, start: 'top 85%' } });
+    /* --- Các dải ảnh trôi: mỗi ảnh một tốc độ riêng so với tốc độ cuộn --- */
+    $$('.trail').forEach((trail) => {
+      $$('.tr', trail).forEach((it) => {
+        const f = Number(it.dataset.f) || 0.85;
+        const span = () => (trail.offsetHeight + innerHeight) * (1 - f) * 0.5;
+        gsap.fromTo(it, { y: () => -span() }, { y: () => span(), ease: 'none', immediateRender: true, scrollTrigger: { trigger: trail, start: 'top bottom', end: 'bottom top', scrub: true, invalidateOnRefresh: true } });
+        gsap.from(it, { autoAlpha: 0, scale: 0.88, duration: 1, ease: 'power3.out', scrollTrigger: { trigger: it, start: 'top 96%', toggleActions: 'play none none reverse' } });
       });
     });
 
-    // Thẻ điện ảnh: thẻ nhỏ mở rộng thành toàn màn hình, sơ đồ nối điểm hiện ra.
-    $$('.cine').forEach((sec) => {
-      const frame = $('.cine-frame', sec);
-      const img = $('.cine-frame > img', sec);
-      const lines = $$('.cine-lines line', sec);
-      const nodes = $$('.node', sec);
-      const text = $('.cine-text', sec);
-      const share = $('.share', sec);
-      const start = small ? 'inset(24% 12% 24% 12% round 6px)' : 'inset(15% 32% 15% 32% round 6px)';
-      gsap.set(frame, { clipPath: start });
-      gsap.set(lines, { strokeDashoffset: 1 });
-      gsap.set(nodes, { scale: 0 });
-      gsap.set([text, share], { autoAlpha: 0, y: 36 });
-      const tl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: sec, start: 'top top', end: 'bottom bottom', scrub: 0.7 } });
-      tl.to(frame, { clipPath: 'inset(0% 0% 0% 0% round 0px)', duration: 0.34, ease: 'power2.inOut' }, 0)
-        .fromTo(img, { scale: 1.45 }, { scale: 1.06, duration: 1 }, 0)
-        .to(nodes, { scale: 1, duration: 0.14, stagger: 0.025, ease: 'back.out(2)' }, 0.34)
-        .to(lines, { strokeDashoffset: 0, duration: 0.2, stagger: 0.035 }, 0.38)
-        .to([text, share], { autoAlpha: 1, y: 0, duration: 0.18 }, 0.52)
-        .to({}, { duration: 0.3 });
-      // Các điểm trôi nhẹ để sơ đồ có cảm giác sống.
-      nodes.filter((n) => !n.classList.contains('core')).forEach((n, i) => {
-        gsap.to(n, { y: i % 2 ? 7 : -7, x: i % 3 ? 5 : -5, duration: 2.4 + i * 0.25, ease: 'sine.inOut', repeat: -1, yoyo: true });
+    /* --- 02: vòng ảnh xoay rồi phóng to và tan đi --- */
+    const ring = $('.ring');
+    if (ring) {
+      gsap.set(ring, { rotation: 296, scale: 0, opacity: 1, transformOrigin: '50% 50%' });
+      const rt = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: '.ring-sec', start: 'top top', end: 'bottom bottom', scrub: 0.6 } });
+      rt.to(ring, { scale: 1.04, rotation: 230, duration: 0.4, ease: 'power2.out' }, 0)
+        .to(ring, { rotation: 188, opacity: 0.89, duration: 0.3 }, 0.4)
+        .to(ring, { rotation: 180, duration: 0.1, ease: 'power1.out' }, 0.7)
+        .to(ring, { scale: 1.4, opacity: 0, duration: 0.2, ease: 'power1.in' }, 0.8);
+      gsap.from('.ring-h > *', { y: 40, autoAlpha: 0, duration: 1.2, ease: 'expo.out', stagger: 0.12, scrollTrigger: { trigger: '.ring-sec', start: 'top 55%' } });
+    }
+
+    /* --- 03: thẻ nhỏ mở thành toàn màn hình, khung đổi bằng lau dọc --- */
+    const cine = $('.cine');
+    if (cine) {
+      const box = $('.cine-box', cine);
+      const frames = $$('.cf', cine);
+      const endP = $('.cine-end', cine);
+      const share = $('.cine-sticky > .share', cine);
+      const count = $('.cc-n', cine);
+      gsap.set(box, { clipPath: small ? 'inset(24% 14% 24% 14% round 6px)' : 'inset(17% 33% 17% 33% round 6px)' });
+      gsap.set(share, { autoAlpha: 0 });
+      gsap.set($('.cine-count', cine), { autoAlpha: 0 });
+      const content = (fr) => ({
+        draws: $$('[data-draw]', fr), pops: $$('[data-pop]', fr), grows: $$('[data-grow]', fr),
+        slide: $('[data-slide]', fr), text: $('.cf-text', fr),
       });
+      const C = frames.map(content);
+      C.forEach((c) => {
+        gsap.set(c.draws, { strokeDashoffset: 1 });
+        gsap.set(c.pops, { scale: 0 });
+        gsap.set(c.grows, { scaleY: 0, transformOrigin: '50% 100%' });
+        gsap.set(c.text, { autoAlpha: 0, y: 40 });
+        if (c.slide) gsap.set(c.slide, { left: c.slide.dataset.from });
+      });
+      frames.slice(1).forEach((fr) => gsap.set(fr, { clipPath: 'inset(100% 0% 0% 0%)' }));
+      const tl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: cine, start: 'top top', end: 'bottom bottom', scrub: 0.7 } });
+      const draw = (c, at, d = 0.07) => {
+        if (c.draws.length) tl.to(c.draws, { strokeDashoffset: (i, el) => Number(el.dataset.to || 0), duration: d, stagger: d * 0.18 }, at);
+        if (c.grows.length) tl.to(c.grows, { scaleY: 1, duration: d, stagger: d * 0.2, ease: 'power2.out' }, at);
+        if (c.pops.length) tl.to(c.pops, { scale: 1, duration: d * 0.6, stagger: d * 0.1, ease: 'back.out(2)' }, at + d * 0.5);
+        if (c.slide) tl.to(c.slide, { left: c.slide.dataset.to, duration: d * 1.6, ease: 'power2.inOut' }, at + d * 0.8);
+        tl.to(c.text, { autoAlpha: 1, y: 0, duration: d * 0.9, ease: 'power2.out' }, at + d * 0.4);
+      };
+      tl.to(box, { clipPath: 'inset(0% 0% 0% 0% round 0px)', duration: 0.09, ease: 'power2.inOut' }, 0)
+        .to(share, { autoAlpha: 1, duration: 0.03 }, 0.08)
+        .to($('.cine-count', cine), { autoAlpha: 1, duration: 0.03 }, 0.08);
+      frames.forEach((fr, k) => {
+        const img = $('.cf-img img', fr);
+        const T = k === 0 ? 0.08 : 0.17 + k * 0.145;
+        if (k > 0) {
+          tl.to(fr, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.05, ease: 'power3.inOut' }, T - 0.05);
+          tl.call(() => { count.textContent = String(k + 1); }, null, T - 0.025);
+          tl.call(() => { count.textContent = String(k + 1); }, null, T - 0.025);
+        }
+        tl.fromTo(img, { scale: 1.25 }, { scale: 1.04, duration: 0.2 }, Math.max(0, T - 0.05));
+        draw(C[k], T + 0.005);
+      });
+      tl.to(endP, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.1, ease: 'power3.inOut' }, 0.86)
+        .to([share, $('.cine-count', cine)], { autoAlpha: 0, duration: 0.03 }, 0.88)
+        .to({}, { duration: 0.04 }, 0.96);
+      // reset đếm khi cuộn ngược
+      ScrollTrigger.create({ trigger: cine, start: 'top top', end: 'bottom bottom', onUpdate: (s) => {
+        const p = s.progress; let n = 1; for (let k = 1; k < frames.length; k++) if (p >= 0.17 + k * 0.145 - 0.025) n = k + 1; count.textContent = String(n);
+      } });
+    }
+
+    /* --- 04: thẻ chân dung ghim, chữ đổi bên trái phải, ảnh thứ hai lau lên --- */
+    const pt = $('.pt');
+    if (pt) {
+      const t1 = $('.pt-t1'), t2 = $('.pt-t2'), t3 = $('.pt-t3'), i2 = $('.pt-i2'), card = $('.pt-card'), chips = $$('.pt-chip');
+      gsap.set(i2, { clipPath: 'inset(100% 0% 0% 0%)' });
+      gsap.set([t2, t3], { autoAlpha: 0, y: 50 });
+      gsap.set(card, { clipPath: 'inset(100% 0% 0% 0%)' });
+      gsap.set(t1, { autoAlpha: 0, y: 50 });
+      gsap.set(chips, { scale: 0 });
+      const tl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: pt, start: 'top 40%', end: 'bottom bottom', scrub: 0.7 } });
+      tl.to(card, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.12, ease: 'power3.out' }, 0)
+        .to(t1, { autoAlpha: 1, y: 0, duration: 0.1, ease: 'power2.out' }, 0.08)
+        .to(chips, { scale: 1, duration: 0.06, stagger: 0.03, ease: 'back.out(2)' }, 0.14)
+        .to(t1, { autoAlpha: 0, y: -40, duration: 0.08 }, 0.36)
+        .to(i2, { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.12, ease: 'power3.inOut' }, 0.4)
+        .fromTo($('.pt-i2 img'), { scale: 1.3 }, { scale: 1.02, duration: 0.2 }, 0.4)
+        .to(t2, { autoAlpha: 1, y: 0, duration: 0.1, ease: 'power2.out' }, 0.46)
+        .to(t2, { autoAlpha: 0, y: -40, duration: 0.08 }, 0.7)
+        .to(t3, { autoAlpha: 1, y: 0, duration: 0.1, ease: 'power2.out' }, 0.76)
+        .to({}, { duration: 0.14 }, 0.86);
+      gsap.to(chips, { y: (i) => (i ? 40 : -50), ease: 'none', scrollTrigger: { trigger: pt, start: 'top bottom', end: 'bottom top', scrub: 1 } });
+    }
+
+    /* --- 05: thẻ vuông mở dần từ giữa ra, số liệu nổi lên --- */
+    $$('.dcard').forEach((c) => {
+      const frame = $('.dc-img', c), img = $('.dc-img img', c);
+      const bits = $$('.dc-stat > *', c);
+      gsap.fromTo(frame, { clipPath: 'inset(25% 25% 25% 25%)' }, { clipPath: 'inset(0% 0% 0% 0%)', ease: 'power2.out', scrollTrigger: { trigger: c, start: 'top 88%', end: 'center 55%', scrub: 0.6 } });
+      gsap.fromTo(img, { scale: 1.5 }, { scale: 1.05, ease: 'none', scrollTrigger: { trigger: c, start: 'top 90%', end: 'bottom 20%', scrub: 0.6 } });
+      gsap.from(bits, { y: 40, autoAlpha: 0, duration: 1.1, ease: 'power3.out', stagger: 0.12, scrollTrigger: { trigger: c, start: 'top 55%' } });
+      gsap.fromTo(c, { y: 50 }, { y: -50, ease: 'none', scrollTrigger: { trigger: c, start: 'top bottom', end: 'bottom top', scrub: 1 } });
     });
 
-    // Thẻ dọc: ảnh mở dần từ dưới lên, hai chấm tròn trôi qua thẻ.
-    $$('.stat-row').forEach((row) => {
-      const frame = $('.card-img', row);
-      const img = $('.card-img img', row);
-      const o1 = $('.o1', row);
-      const o2 = $('.o2', row);
-      const textBits = $$('.stat-text > *, .card-text > *', row);
-      const share = $('.share', row);
-      gsap.fromTo(frame, { clipPath: 'inset(100% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', ease: 'power2.out', scrollTrigger: { trigger: row, start: 'top 82%', end: 'top 30%', scrub: 0.6 } });
-      gsap.fromTo(img, { scale: 1.5, yPercent: 8 }, { scale: 1.08, yPercent: -6, ease: 'none', scrollTrigger: { trigger: row, start: 'top 85%', end: 'bottom 15%', scrub: 0.6 } });
-      gsap.from(textBits, { y: 34, autoAlpha: 0, duration: 1.1, ease: 'power3.out', stagger: 0.12, scrollTrigger: { trigger: row, start: 'top 60%' } });
-      if (share) gsap.from(share, { autoAlpha: 0, duration: 0.8, scrollTrigger: { trigger: row, start: 'top 55%' } });
-      gsap.from([o1, o2], { scale: 0, duration: 0.8, ease: 'back.out(2.6)', stagger: 0.15, scrollTrigger: { trigger: row, start: 'top 55%' } });
-      const st = { trigger: row, start: 'top bottom', end: 'bottom top', scrub: 1 };
-      gsap.fromTo(o1, { x: -34, y: 70 }, { x: 46, y: -90, ease: 'none', scrollTrigger: st });
-      gsap.fromTo(o2, { x: 60, y: -50 }, { x: -48, y: 80, ease: 'none', scrollTrigger: st });
+    /* --- 06, 07: cột ảnh nhỏ trôi lên với tốc độ khác nhau, mở bằng clip --- */
+    $$('.dk').forEach((sec) => {
+      $$('.dk-fig', sec).forEach((fig) => {
+        const f = Number(fig.dataset.f) || 0.85;
+        const img = $('.dk-img', fig), im = $('img', fig);
+        gsap.fromTo(fig, { y: () => 160 * (1 - f) * 3 }, { y: () => -160 * (1 - f) * 3, ease: 'none', scrollTrigger: { trigger: fig, start: 'top bottom', end: 'bottom top', scrub: true, invalidateOnRefresh: true } });
+        gsap.fromTo(img, { clipPath: 'inset(100% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.3, ease: 'expo.out', scrollTrigger: { trigger: fig, start: 'top 88%', toggleActions: 'play none none reverse' } });
+        gsap.fromTo(im, { scale: 1.4 }, { scale: 1.02, ease: 'none', scrollTrigger: { trigger: fig, start: 'top bottom', end: 'bottom top', scrub: true } });
+      });
+      gsap.from($$('.dk-item, .btn-pill', sec), { y: 40, autoAlpha: 0, duration: 1.1, ease: 'power3.out', stagger: 0.14, scrollTrigger: { trigger: $('.dk-items', sec), start: 'top 85%' } });
     });
 
-    // Câu trích: từng chữ đậm dần theo nhịp cuộn.
+    /* --- 08: ba ảnh bên trái lau lên, chữ bên phải; câu trích đậm dần --- */
+    $$('.fin-fig').forEach((fig) => {
+      const f = Number(fig.dataset.f) || 0.85;
+      gsap.fromTo(fig, { clipPath: 'inset(100% 0% 0% 0%)' }, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.4, ease: 'expo.out', scrollTrigger: { trigger: fig, start: 'top 88%' } });
+      gsap.fromTo(fig, { y: 90 * (1 - f) * 3 }, { y: -90 * (1 - f) * 3, ease: 'none', scrollTrigger: { trigger: fig, start: 'top bottom', end: 'bottom top', scrub: true } });
+      gsap.fromTo($('img', fig), { scale: 1.35 }, { scale: 1, ease: 'none', scrollTrigger: { trigger: fig, start: 'top bottom', end: 'bottom 30%', scrub: true } });
+    });
     gsap.fromTo(quoteWords, { opacity: 0.14 }, { opacity: 1, stagger: 0.12, ease: 'none', scrollTrigger: { trigger: '.quote', start: 'top 82%', end: 'bottom 52%', scrub: true } });
 
-    // Thanh tiến độ trên cùng.
+    /* --- Thanh tiến độ, thanh nổi, điều hướng dọc --- */
     gsap.to('.progress i', { scaleX: 1, ease: 'none', scrollTrigger: { start: 0, end: 'max', scrub: true } });
-
-    // Thanh nổi: hiện sau phần hero, đếm chương theo vị trí cuộn.
-    gsap.to('#pill', {
-      autoAlpha: 1, y: 0, duration: 0.8, ease: 'expo.out',
-      scrollTrigger: { trigger: '.intro', start: 'top 88%', toggleActions: 'play none none reverse' },
-    });
-    $$('[data-chapter]').forEach((sec) => {
-      ScrollTrigger.create({
-        trigger: sec, start: 'top 58%', end: 'bottom 58%',
-        onToggle: (self) => { if (self.isActive) setNum(sec.dataset.chapter); },
-      });
+    gsap.to(['#pill', '.vnav'], { autoAlpha: 1, y: 0, x: 0, duration: 0.8, ease: 'expo.out', scrollTrigger: { trigger: '.intro', start: 'top 88%', toggleActions: 'play none none reverse' } });
+    chapters.forEach((sec) => {
+      ScrollTrigger.create({ trigger: sec, start: 'top 58%', end: 'bottom 58%', onToggle: (self) => { if (self.isActive) onChapter(sec.dataset.chapter); } });
     });
 
-    // Logo chuyển sang chữ sáng khi nền tối (thẻ điện ảnh mở rộng, chân trang).
-    ScrollTrigger.create({
-      trigger: '.cine', start: () => `top+=${Math.round(innerHeight * 0.3)} top`, end: 'bottom bottom',
-      onToggle: (s) => body.classList.toggle('on-dark', s.isActive),
-    });
-    ScrollTrigger.create({
-      trigger: '.foot', start: 'top 70px', end: 'bottom top',
-      onToggle: (s) => body.classList.toggle('on-dark', s.isActive),
-    });
+    /* --- Logo sáng khi nền tối --- */
+    const dark = (trigger, start, end) => ScrollTrigger.create({ trigger, start, end, onToggle: (s) => { body.classList.toggle('on-dark', s.isActive); } });
+    // thẻ điện ảnh: tối từ lúc mở rộng đến khi tấm giấy cuối phủ kín
+    ScrollTrigger.create({ trigger: '.cine', start: () => `top+=${Math.round(innerHeight * 0.3)} top`, end: () => `bottom-=${Math.round(innerHeight * 1.2)} top`, onToggle: (s) => body.classList.toggle('on-dark', s.isActive) });
+    $$('.dk').forEach((d) => dark(d, 'top 70px', 'bottom 70px'));
+    dark('.foot', 'top 70px', 'bottom top');
 
-    // Tính lại vị trí sau khi font và ảnh tải xong.
     const refresh = () => ScrollTrigger.refresh();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(refresh);
     addEventListener('load', refresh);
-    let rt = 0;
-    addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(refresh, 200); });
+    let rt2 = 0;
+    addEventListener('resize', () => { clearTimeout(rt2); rt2 = setTimeout(refresh, 200); });
   }
 
   /* ---------- Khởi động ---------- */
