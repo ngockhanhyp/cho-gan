@@ -52,8 +52,8 @@ const stopButtons = stops.map((stop, index) => {
   tab.prepend(number);
   const pin = button(String(index+1),'pin',select);
   pin.setAttribute('aria-label',stop.name);
-  pin.style.left = ((stop.position[0]+3)/6*100)+'%';
-  pin.style.top = ((stop.position[2]+5)/10*100)+'%';
+  pin.style.left = ((stop.position[0]+2.5)/5*100)+'%';
+  pin.style.top = ((stop.position[2]+4)/8*100)+'%';
   ui.stops.append(tab);
   ui['plan-room'].append(pin);
   return {tab,pin};
@@ -91,8 +91,8 @@ async function setupTour() {
   function render() {
     camera.rotation.set(pitch,yaw,0,'YXZ');
     renderer.render(scene,camera);
-    ui['plan-location'].style.left = ((camera.position.x+3)/6*100)+'%';
-    ui['plan-location'].style.top = ((camera.position.z+5)/10*100)+'%';
+    ui['plan-location'].style.left = ((camera.position.x+2.5)/5*100)+'%';
+    ui['plan-location'].style.top = ((camera.position.z+4)/8*100)+'%';
     markerPoints.forEach((point,i) => {
       projected.copy(point).project(camera);
       const visible = projected.z >= -1 && projected.z <= 1 &&

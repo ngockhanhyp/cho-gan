@@ -67,3 +67,6 @@ dialog::backdrop{background:#2a1b16a8}
 #detail-text{line-height:1.6;color:var(--muted);margin-bottom:18px}
 footer{margin-top:35px;padding:20px 0 27px;border-top:1px solid var(--line)}
 @media(max-width:660px){.header,main,footer{width:calc(100% - 28px)}.header{height:58px}.intro{margin:25px 0 15px;align-items:start;flex-direction:column;gap:.4rem}.intro p{font-size:.87rem}.viewport{height:clamp(340px,92vw,500px);border-radius:12px}.stops{grid-template-columns:repeat(2,1fr)}.items{grid-template-columns:1fr}.collection{margin-top:28px}.stop{padding:9px}.edition{padding:0}.toolbar,.walk{right:8px}.toolbar{top:8px}}
+.plan-room .rack{left:2%;top:58%;width:13%;height:34%}
+.plan-room .cabinet{left:2%;top:8%;width:12%;height:34%}
+.plan-room .table{left:80%;top:7%;width:10%;height:7%}
