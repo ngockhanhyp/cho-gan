@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, follow">
+  <meta name="description" content="Theo hành trình của một món đồ từ nhà bạn đến nơi đang cần cùng Passy.">
+  <title>Đường đi của một món đồ · Passy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;1,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="film.css">
+  <script src="film.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#noi-dung">Đến nội dung</a>
+  <div class="progress" aria-hidden="true"></div>
+  <header class="header">
+    <a class="brand" href="../../?app=1" aria-label="Về Passy">passy<span class="star" aria-hidden="true"></span></a>
+    <nav aria-label="Hành trình quyên góp"><a href="#chuyen-di">Hành trình</a><a href="#anh-tu-lieu">Ảnh tư liệu</a><a class="button" href="#gui-do">Gửi đồ <span class="arrow" aria-hidden="true"></span></a></nav>
+  </header>
+  <main id="noi-dung">
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-copy">
+        <p class="eyebrow">QUYÊN GÓP HIỆN VẬT · PASSY</p>
+        <h1 id="title"><span>Đường đi</span> <span>của một <em>món đồ.</em></span></h1>
+        <p>Cuốn sách đã đọc, chiếc áo còn tốt, một món đồ bạn từng giữ gìn. Khi rời nhà bạn, chúng vẫn còn đường để đi tiếp.</p>
+        <a class="button cream" href="#chuyen-di">Theo dấu món đồ <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="hero-images" aria-hidden="true">
+        <img class="hero-main" src="dong-goi.webp" width="1480" height="987" alt="" fetchpriority="high">
+        <img class="hero-item hero-book" src="../../story-assets/images/books.jpg" width="1024" height="1024" alt="">
+        <img class="hero-item hero-knit" src="../../story-assets/images/cardigan.jpg" width="1024" height="1024" alt="">
+      </div>
+      <p class="hero-credit">Ảnh minh họa</p>
+    </section>
+
+    <section class="journey" id="chuyen-di" aria-labelledby="journey-title">
+      <div class="intro shell">
+        <h2 id="journey-title">Từng chặng, <em>từng bàn tay.</em></h2>
+        <p>Theo hành trình minh họa của một cuốn sách. Chọn một chặng hoặc cuộn để xem chuyện gì xảy ra tiếp theo.</p>
+        <nav class="chapter-nav" aria-label="Các chặng">
+          <a href="#tu-nha">Từ nhà bạn</a><a href="#tiep-nhan">Passy nhận đồ</a><a href="#gui-di">Gửi đi</a><a href="#ban-giao">Bàn giao</a>
+        </nav>
+      </div>
+      <div class="journey-grid shell">
+        <div class="screen" aria-hidden="true">
+          <img src="dong-goi.webp" alt="" data-frame="0">
+          <img src="../team-sample.webp" alt="" data-frame="1">
+          <img src="../../story-assets/images/tote.jpg" alt="" data-frame="2">
+          <img src="../books-handover.webp" alt="" data-frame="3">
+          <div class="screen-label"><span id="frame-number">01 / 04</span><span>Hành trình minh họa</span></div>
+        </div>
+        <div class="chapters">
+          <article id="tu-nha" data-chapter="0">
+            <img class="still" src="dong-goi.webp" alt="" loading="lazy">
+            <p class="eyebrow">TỪ NHÀ BẠN</p>
+            <h3>Một trang đã đọc.</h3>
+            <p>Cuốn sách vẫn sạch và đủ trang. Bạn ghi lại tình trạng của sách và gửi đăng ký cho Passy. Đội xem xét trước khi hẹn nhận.</p>
+          </article>
+          <article id="tiep-nhan" data-chapter="1">
+            <img class="still" src="../team-sample.webp" alt="" loading="lazy">
+            <p class="eyebrow">PASSY NHẬN ĐỒ</p>
+            <h3>Đã đến tay đội.</h3>
+            <p>Passy hướng dẫn bàn giao sau khi duyệt. Đội kiểm tra, ghi số lượng thực nhận và giữ sách đến khi có đợt phù hợp.</p>
+          </article>
+          <article id="gui-di" data-chapter="2">
+            <img class="still" src="../../story-assets/images/tote.jpg" alt="" loading="lazy">
+            <p class="eyebrow">KHI ĐỒ ĐƯỢC GỬI ĐI</p>
+            <h3>Bắt đầu chuyến đi.</h3>
+            <p>Khi sách thực sự rời điểm tập kết, Passy cập nhật lộ trình trong đơn: đồ được gửi cho ai, gửi ngày nào và dự kiến đến khi nào.</p>
+          </article>
+          <article id="ban-giao" data-chapter="3">
+            <img class="still" src="../books-handover.webp" alt="" loading="lazy">
+            <p class="eyebrow">KHI ĐỒ TỚI NƠI</p>
+            <h3>Một trang mở ra.</h3>
+            <p>Sau khi bàn giao, Passy ghi lại nơi tiếp nhận và ngày đến thực tế. Bạn có thể mở Đóng góp của tôi để đọc lại trọn hành trình.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="archive" id="anh-tu-lieu" aria-labelledby="archive-title">
+      <div class="shell archive-heading">
+        <div><p class="eyebrow">ẢNH TƯ LIỆU</p><h2 id="archive-title">Những nơi có <em>câu chuyện riêng.</em></h2></div>
+        <div class="gallery-controls" hidden>
+          <button type="button" data-gallery="-1" aria-label="Ảnh trước">←</button>
+          <button type="button" data-gallery="1" aria-label="Ảnh sau">→</button>
+        </div>
+      </div>
+      <div class="gallery shell" tabindex="0" role="region" aria-label="Ảnh tư liệu và minh họa">
+        <figure>
+          <img src="../hagiang-768.webp" width="768" height="512" alt="Ruộng bậc thang ở Hà Giang" loading="lazy">
+          <figcaption><strong>Ruộng bậc thang, Hà Giang</strong><span>2018 · <a href="https://commons.wikimedia.org/wiki/File:Terraced_paddy_fields,_Ha_Giang,_Vietnam.jpg">Quangpraha</a> · <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a></span></figcaption>
+        </figure>
+        <figure>
+          <img src="../hue-1100.webp" width="1100" height="733" alt="Người dân tập trung ở chùa Phổ Lại trong đợt cứu trợ lũ" loading="lazy">
+          <figcaption><strong>Cứu trợ lũ tại chùa Phổ Lại, Huế</strong><span>2020 · <a href="https://commons.wikimedia.org/wiki/File:Flood_relief_distribution_at_Ph%E1%BB%95_L%E1%BA%A1i_Pagoda,_Hu%E1%BA%BF,_where_local_residents_gather_to_receive_essential_supplies_during_severe_flooding.jpg">Nguyenngocthanhtoan</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> · Ảnh thu nhỏ, đổi định dạng</span></figcaption>
+        </figure>
+        <figure>
+          <img src="../../story-assets/images/wooden-toys.jpg" width="1024" height="1024" alt="Đồ chơi gỗ được giữ gìn" loading="lazy">
+          <figcaption><strong>Đồ chơi vẫn còn dùng tốt</strong><span>Ảnh minh họa</span></figcaption>
+        </figure>
+        <figure>
+          <img src="../../story-assets/images/memory-objects.jpg" width="1024" height="1024" alt="Những món đồ cũ trên bàn" loading="lazy">
+          <figcaption><strong>Những món đồ có thể trao lại</strong><span>Ảnh minh họa</span></figcaption>
+        </figure>
+      </div>
+      <p class="archive-note shell">Ảnh tư liệu ghi lại các địa điểm và hoạt động cộng đồng độc lập với chương trình của Passy.</p>
+    </section>
+
+    <section class="join shell" id="gui-do" aria-labelledby="join-title">
+      <div>
+        <p class="eyebrow">GỬI HIỆN VẬT</p>
+        <h2 id="join-title">Món đồ nào <em>có thể đi tiếp?</em></h2>
+        <p>Đăng ký đồ sạch, còn dùng tốt. Passy sẽ duyệt và hướng dẫn bàn giao trong đơn.</p>
+      </div>
+      <div class="join-panel">
+        <ol>
+          <li><strong>Hiện vật</strong> Ghi món đồ, số lượng và tình trạng.</li>
+          <li><strong>Liên hệ</strong> Để lại email hoặc số điện thoại.</li>
+          <li><strong>Kiểm tra</strong> Xem lại thông tin và xác nhận gửi.</li>
+        </ol>
+        <a class="button" href="../../#/donation-register">Bắt đầu đăng ký <span class="arrow" aria-hidden="true"></span></a>
+        <a class="preview" href="../../#/donation-register-preview" hidden>Thử đăng ký với dữ liệu mẫu</a>
+      </div>
+    </section>
+  </main>
+  <footer class="shell footer">
+    <a href="../">Trang Quyên góp</a><a href="../../#/donation">Đóng góp của tôi</a>
+    <button type="button" id="motion" hidden aria-pressed="false">Giảm chuyển động</button>
+  </footer>
+</body>
+</html>

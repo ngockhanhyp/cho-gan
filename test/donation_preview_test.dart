@@ -11,7 +11,10 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      MaterialApp(theme: appTheme(), home: const DonationPage(preview: true)),
+      MaterialApp(
+        theme: appTheme(),
+        home: const DonationPage(preview: true, registerOnOpen: true),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -22,13 +25,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tapText('Đăng ký hiện vật');
+    expect(find.text('Bước 1/3 · Hiện vật'), findsOneWidget);
     await tester.enterText(
       find.byType(TextFormField).at(0),
       'Hai ba lô còn tốt',
     );
+    await tapText('Tiếp tục');
+    expect(find.text('Bước 2/3 · Liên hệ'), findsOneWidget);
     await tester.enterText(
-      find.byType(TextFormField).at(1),
+      find.byType(TextFormField).at(0),
       'demo@example.test',
     );
     await tapText('Kiểm tra đăng ký');

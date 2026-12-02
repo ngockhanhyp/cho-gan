@@ -55,9 +55,15 @@ const _donationRules = [
 typedef _DonationRow = Map<String, dynamic>;
 
 class DonationPage extends StatefulWidget {
-  const DonationPage({super.key, this.preview = false, this.manage = false});
+  const DonationPage({
+    super.key,
+    this.preview = false,
+    this.manage = false,
+    this.registerOnOpen = false,
+  });
   final bool preview;
   final bool manage;
+  final bool registerOnOpen;
 
   @override
   State<DonationPage> createState() => _DonationPageState();
@@ -82,6 +88,7 @@ class _DonationPageState extends State<DonationPage> {
   late final StreamSubscription<AuthState>? _auth;
   late Future<(List<_DonationRow>, List<_DonationRow>)> _data;
   bool _previewManage = false;
+  bool _openedRegistration = false;
   bool _busy = false;
   String? _requestFilter;
   final _campaignAnchor = GlobalKey();
@@ -628,6 +635,15 @@ class _DonationPageState extends State<DonationPage> {
         final ready =
             snapshot.connectionState == ConnectionState.done &&
             !snapshot.hasError;
+        if (widget.registerOnOpen &&
+            !_openedRegistration &&
+            ready &&
+            !_manage) {
+          _openedRegistration = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(_register());
+          });
+        }
         return PageBody(
           maxWidth: 1010,
           children: [
@@ -682,7 +698,9 @@ class _DonationPageState extends State<DonationPage> {
                             ? TextButton(
                                 onPressed: () => Navigator.pushNamed(
                                   context,
-                                  '/donation-preview',
+                                  widget.registerOnOpen
+                                      ? '/donation-register-preview'
+                                      : '/donation-preview',
                                 ),
                                 child: const PassyText('Thử quy trình'),
                               )
@@ -913,7 +931,8 @@ class _DonationFormState extends State<_DonationForm> {
     widget.fields.length,
     (_) => TextEditingController(),
   );
-  bool _review = false;
+  int _step = 0;
+  bool get _review => widget.acceptRules && _step == 2;
   bool _accepted = false;
 
   @override
@@ -925,27 +944,27 @@ class _DonationFormState extends State<_DonationForm> {
   }
 
   void _next() {
-    if (_review) {
-      Navigator.pop(
-        context,
-        _controllers.map((controller) => controller.text.trim()).toList(),
-      );
-    } else if (_key.currentState!.validate()) {
-      if (widget.acceptRules) {
-        setState(() => _review = true);
-      } else {
-        Navigator.pop(
-          context,
-          _controllers.map((controller) => controller.text.trim()).toList(),
-        );
-      }
+    if (!_review && !_key.currentState!.validate()) return;
+    if (widget.acceptRules && !_review) {
+      setState(() => _step++);
+      return;
     }
+    Navigator.pop(
+      context,
+      _controllers.map((controller) => controller.text.trim()).toList(),
+    );
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
-    title: PassyText(_review ? 'Kiểm tra đăng ký' : widget.title),
+    title: PassyText(
+      _review
+          ? 'Kiểm tra đăng ký'
+          : _step == 1
+          ? 'Thông tin liên hệ'
+          : widget.title,
+    ),
     content: SizedBox(
       width: 490,
       child: Form(
@@ -954,6 +973,14 @@ class _DonationFormState extends State<_DonationForm> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.acceptRules) ...[
+              PassyText(switch (_step) {
+                0 => 'Bước 1/3 · Hiện vật',
+                1 => 'Bước 2/3 · Liên hệ',
+                _ => 'Bước 3/3 · Kiểm tra',
+              }, style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+            ],
             PassyText(widget.summary),
             const SizedBox(height: 12),
             for (final (index, (label, minimum, maximum))
@@ -964,7 +991,7 @@ class _DonationFormState extends State<_DonationForm> {
                   title: PassyText(label),
                   subtitle: Text(_controllers[index].text.trim()),
                 )
-              else
+              else if (!widget.acceptRules || index == _step)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: TextFormField(
@@ -994,9 +1021,9 @@ class _DonationFormState extends State<_DonationForm> {
     ),
     actions: [
       TextButton(
-        onPressed: _review
+        onPressed: _step > 0
             ? () => setState(() {
-                _review = false;
+                _step--;
                 _accepted = false;
               })
             : () => Navigator.pop(context),
@@ -1008,7 +1035,7 @@ class _DonationFormState extends State<_DonationForm> {
           _review
               ? 'Gửi đăng ký'
               : widget.acceptRules
-              ? 'Kiểm tra đăng ký'
+              ? (_step == 0 ? 'Tiếp tục' : 'Kiểm tra đăng ký')
               : 'Xác nhận',
         ),
       ),

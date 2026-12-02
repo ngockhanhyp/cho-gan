@@ -440,7 +440,12 @@ class ChoGan extends StatelessWidget {
       if (n == '/donation-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
         return MaterialPageRoute(settings: settings, builder: (_) => const DonationPage(preview: true));
       }
-      if (n == '/donation') return MaterialPageRoute(settings: settings, builder: (_) => const DonationPage());
+      if (n == '/donation-register-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+        return MaterialPageRoute(settings: settings, builder: (_) => const DonationPage(preview: true, registerOnOpen: true));
+      }
+      if (n == '/donation-register' || n == '/donation') {
+        return MaterialPageRoute(settings: settings, builder: (_) => DonationPage(registerOnOpen: n == '/donation-register'));
+      }
       if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentLandingPage());
       if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const OwnerConsole());
       if (isListingAddress(n)) return _listingLinkRoute(settings);
