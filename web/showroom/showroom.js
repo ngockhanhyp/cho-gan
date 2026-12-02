@@ -67,14 +67,25 @@ async function setupTour() {
   const camera = new T.PerspectiveCamera(64,1,.01,4);
   camera.rotation.order='YXZ';
   const material = new T.ShaderMaterial({
-    uniforms:{panorama:{value:null}},
+    uniforms:{panorama:{value:null}, time:{value:0}, windowU:{value:.35}, sunlightU:{value:.4}},
     side:T.BackSide,
     vertexShader:`varying vec3 direction;
       void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader:`uniform sampler2D panorama; varying vec3 direction;
+    fragmentShader:`uniform sampler2D panorama;
+      uniform float time, windowU, sunlightU;
+      varying vec3 direction;
       void main(){vec3 d=normalize(direction);
         vec2 uv=vec2(0.5+atan(d.x,-d.z)/6.2831853,0.5+asin(clamp(d.y,-1.0,1.0))/3.14159265);
-        gl_FragColor=texture2D(panorama,uv);}`
+        vec3 color=texture2D(panorama,uv).rgb;
+        // Modulate existing daylight on the curtain and sunlit floorboards.
+        vec2 windowDist=(uv-vec2(windowU,.53))/vec2(.12,.13);
+        vec2 floorDist=(uv-vec2(sunlightU,.30))/vec2(.26,.20);
+        float lightMask=exp(-dot(windowDist,windowDist))+exp(-dot(floorDist,floorDist));
+        float brightness=dot(color,vec3(.2126,.7152,.0722));
+        float shadow=sin(uv.x*39.+uv.y*26.+time*.64)*sin(uv.x*17.-time*.39);
+        float sun=sin(time*.49)+.6*sin(time*.77);
+        color*=1.+min(lightMask,1.)*smoothstep(.40,.82,brightness)*(.032*sun+.021*shadow);
+        gl_FragColor=vec4(color,1.);}`
   });
   scene.add(new T.Mesh(new T.SphereGeometry(2,64,40),material));
   const loader=new T.TextureLoader();
@@ -91,6 +102,26 @@ async function setupTour() {
       markers[i].style.top=(50-50*d.y)+'%';
     });
   }
+  const motionButton=document.getElementById('motion');
+  const preference=matchMedia('(prefers-reduced-motion: reduce)');
+  let motion=!preference.matches;
+  let timer;
+  function updateMotion(){
+    clearInterval(timer);
+    motionButton.setAttribute('aria-pressed',String(motion));
+    motionButton.title=motion?'Dừng ánh sáng chuyển động':'Bật ánh sáng chuyển động';
+    motionButton.setAttribute('aria-label',motionButton.title);
+    if(motion && !document.hidden && !ui.scene.hidden){
+      timer=setInterval(()=>{
+        material.uniforms.time.value+=.1;
+        renderer.render(scene,camera);
+      },100);
+    }
+  }
+  motionButton.onclick=()=>{motion=!motion;updateMotion();};
+  preference.onchange=()=>{motion=!preference.matches;updateMotion();};
+  document.addEventListener('visibilitychange',updateMotion);
+  new MutationObserver(updateMotion).observe(ui.scene,{attributes:true,attributeFilter:['hidden']});
   function resize(){
     const w=ui.scene.clientWidth,h=ui.scene.clientHeight;
     if(!w||!h)return;
@@ -100,12 +131,18 @@ async function setupTour() {
     const token=++sequence;
     ui.hint.textContent='Đang tải góc nhìn…';
     try{
-      const texture=await loader.loadAsync('views/'+index+'.webp');
+      const hd=renderer.capabilities.maxTextureSize>=3548 && !navigator.connection?.saveData;
+      const standard='views/'+index+'.webp';
+      const texture=hd
+        ? await loader.loadAsync('views/'+index+'-hd.webp').catch(()=>loader.loadAsync(standard))
+        : await loader.loadAsync(standard);
       if(token!==sequence){texture.dispose();return;}
       texture.wrapS=T.RepeatWrapping;
       material.uniforms.panorama.value?.dispose();
       material.uniforms.panorama.value=texture;
       current=index;
+      material.uniforms.windowU.value=[.353,.275,.216,.168][index];
+      material.uniforms.sunlightU.value=[.43,.38,.32,.26][index];
       const stop=stops[index];
       camera.lookAt(new T.Vector3(...stop.look).sub(new T.Vector3(...stop.position)));
       ui.current.textContent=stop.name;
