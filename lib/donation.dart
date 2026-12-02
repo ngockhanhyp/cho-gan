@@ -484,9 +484,8 @@ class _DonationPageState extends State<DonationPage> {
             tooltip: tr('Sao chép liên kết quyên góp'),
             icon: const Icon(Icons.link),
             onPressed: () async {
-              final url = Uri.base.replace(
-                path: passyBasePath(Uri.base),
-                fragment: '/donation',
+              final url = Uri.base.resolve(
+                '${passyBasePath(Uri.base)}quyen-gop/',
               );
               await Clipboard.setData(ClipboardData(text: url.toString()));
               if (context.mounted) {

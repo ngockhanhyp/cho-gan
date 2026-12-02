@@ -1071,7 +1071,14 @@ class _Home extends State<Home> {
       case 1:
         Navigator.pushNamed(context, '/consignment');
       case 2:
-        Navigator.pushNamed(context, '/donation');
+        if (kIsWeb) {
+          unawaited(launchUrl(
+            Uri.base.resolve('${passyBasePath(Uri.base)}quyen-gop/'),
+            webOnlyWindowName: '_self',
+          ));
+        } else {
+          Navigator.pushNamed(context, '/donation');
+        }
       case 3:
         go(1);
     }
