@@ -23,23 +23,9 @@ function texture(draw, width = 512, height = width) {
 }
 
 function woodTexture() {
-  const tones = ['#b3875e','#c29871','#c9a47a','#ad805b','#c59b73','#b38964'];
-  let state = 29;
-  const random = () => ((state = Math.imul(1664525, state) + 1013904223 | 0) >>> 0) / 4294967296;
-  const image = texture((ctx,w,h) => {
-    for (let row=0;row<12;row++) {
-      const top = row*h/12;
-      ctx.fillStyle = tones[row%tones.length];
-      ctx.fillRect(0,top,w,h/12);
-      ctx.fillStyle = '#4f342524';
-      ctx.fillRect(0,top,w,1);
-      ctx.fillRect((row*179)%w,top,1.5,h/12);
-      for (let grain=0;grain<38;grain++) {
-        ctx.fillStyle = random()>.48 ? '#fff4da28' : '#54311f25';
-        ctx.fillRect(random()*w,top+random()*h/12,9+random()*130,.5+random()*.65);
-      }
-    }
-  },1024);
+  const image = new T.TextureLoader().load('./oak.webp');
+  image.colorSpace=T.SRGBColorSpace;
+  image.anisotropy=4;
   image.wrapS = image.wrapT = T.RepeatWrapping;
   image.repeat.set(2,3);
   return image;
@@ -93,8 +79,8 @@ export function buildRoom(scene, shadows) {
   grain.repeat.set(12,9);
   wall.color.set(0xf4efe7);wall.bumpMap=grain;wall.bumpScale=.0017;
   leather.bumpMap=grain;leather.bumpScale=.0008;
-  oak.map=woodTexture();oak.color.set(0xeed4b1);
-  add(new T.PlaneGeometry(5,8),material(0xe9d6bc,{map:woodTexture()}),0,0,0,scene,false).rotation.x=-Math.PI/2;
+  oak.map=woodTexture();oak.map.repeat.set(1,1);oak.color.set(0xeed4b1);
+  add(new T.PlaneGeometry(5,8),material(0xf4e6d7,{map:woodTexture(),roughness:.68}),0,0,0,scene,false).rotation.x=-Math.PI/2;
   box(2.54,1.5,0,.08,3,8,wall);
   for(const z of [-4.04,4.04]) box(0,1.5,z,5.1,3,.08,wall);
   box(0,3.05,0,5,.1,8,ceiling);
