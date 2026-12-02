@@ -48,6 +48,8 @@
       if (chapters[i].getBoundingClientRect().top <= readingLine) index = i;
     }
     setScene(index);
+    const distance = document.documentElement.scrollHeight - innerHeight;
+    root.style.setProperty('--reading-progress', String(distance > 0 ? Math.min(1, Math.max(0, scrollY / distance)) : 0));
     root.style.setProperty('--hero-scale', String(1 + Math.min(scrollY / 9000, .065)));
   }
 

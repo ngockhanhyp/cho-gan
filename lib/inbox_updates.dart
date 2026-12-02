@@ -7,6 +7,8 @@ class InboxUpdates {
   String? account;
   bool loading = false;
   bool checkingConsignments = false;
+  bool checkingDonations = false;
+  DateTime? lastDonationCheck;
   String? consignmentAccount;
   Map<dynamic, dynamic> consignmentStatus = {};
   SharedPreferences? prefs;
@@ -32,9 +34,11 @@ class InboxUpdates {
   void start() {
     load();
     loadConsignmentUpdates();
+    loadDonationUpdates();
     timer = Timer.periodic(const Duration(seconds: 8), (_) {
       load();
       loadConsignmentUpdates();
+      loadDonationUpdates();
     });
   }
 
@@ -74,6 +78,52 @@ class InboxUpdates {
       // Keep the previous snapshot if connectivity is interrupted.
     } finally {
       checkingConsignments = false;
+    }
+  }
+
+  Future<void> loadDonationUpdates() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || !home.mounted || checkingDonations) return;
+    final now = DateTime.now();
+    if (lastDonationCheck case final DateTime last) {
+      if (now.difference(last) < const Duration(seconds: 30)) return;
+    }
+    lastDonationCheck = now;
+    checkingDonations = true;
+    try {
+      prefs ??= await SharedPreferences.getInstance();
+      final event = await db.from('donation_events')
+          .select('id,status,donation_requests!inner(donor_id)')
+          .eq('donation_requests.donor_id', uid)
+          .inFilter('status', ['dispatched', 'delivered'])
+          .order('id', ascending: false)
+          .limit(1)
+          .maybeSingle();
+      if (!home.mounted || db.auth.currentUser?.id != uid) return;
+      final key = 'passy.donation.events.$uid';
+      final previous = prefs?.getString(key);
+      final current = '${event?['id'] ?? 0}';
+      if (previous == current) return;
+      await prefs?.setString(key, current);
+      if (previous == null || event == null || !home.mounted ||
+          db.auth.currentUser?.id != uid) return;
+      final message = event['status'] == 'delivered'
+          ? 'Một đóng góp của bạn đã được bàn giao.'
+          : 'Hiện vật bạn góp có cập nhật lộ trình.';
+      if (ModalRoute.of(home.context)?.isCurrent ?? false) {
+        ScaffoldMessenger.of(home.context).showSnackBar(SnackBar(
+          content: Text(message),
+          action: SnackBarAction(
+            label: 'Xem',
+            onPressed: () => Navigator.pushNamed(home.context, '/donation'),
+          ),
+        ));
+      }
+      await showInboxNotification(message);
+    } catch (_) {
+      // Keep the previous event during schema rollout or connection loss.
+    } finally {
+      checkingDonations = false;
     }
   }
 
