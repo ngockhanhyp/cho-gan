@@ -13,17 +13,12 @@
   line-height: 1;
 }
 .story-star {
-  position: relative;
-}
-.story-star::before, .story-star::after {
-  content: "";
-  position: absolute;
-  inset: 0;
+  width: 1.13em;
+  height: 1em;
   background: currentColor;
-  clip-path: polygon(42% 0, 58% 0, 58% 42%, 100% 42%, 100% 58%, 58% 58%, 58% 100%, 42% 100%, 42% 58%, 0 58%, 0 42%, 42% 42%);
-}
-.story-star::after {
-  transform: rotate(45deg);
+  --story-star-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1.75v20.5M1.75 12h20.5M4.75 4.75l14.5 14.5m0-14.5L4.75 19.25' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask: var(--story-star-shape) center / 1em 1em no-repeat;
+  mask: var(--story-star-shape) center / 1em 1em no-repeat;
 }
 .story-arrow {
   background: currentColor;
