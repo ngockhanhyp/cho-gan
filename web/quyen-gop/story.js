@@ -3,6 +3,8 @@
   const journey = document.querySelector('.journey-grid');
   const chapters = [...document.querySelectorAll('[data-chapter]')];
   const scenes = [...document.querySelectorAll('[data-scene]')];
+  const chapterLinks = [...document.querySelectorAll('.chapter-nav a')];
+  const counter = document.querySelector('.scene-counter');
   const indicators = [...document.querySelectorAll('.scene-progress span')];
   const reveals = [...document.querySelectorAll('.reveal')];
   const toggle = document.querySelector('.motion-toggle');
@@ -36,6 +38,12 @@
     current = index;
     scenes.forEach((image, i) => image.classList.toggle('active', i === index));
     indicators.forEach((marker, i) => marker.classList.toggle('active', i === index));
+    chapters.forEach((chapter, i) => chapter.classList.toggle('active', i === index));
+    chapterLinks.forEach((link, i) => {
+      if (i === index) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+    counter.textContent = `0${index + 1} / 0${chapters.length}`;
     journey.dataset.activeScene = String(index);
   }
 
@@ -70,6 +78,8 @@
       paint();
     } else {
       root.style.removeProperty('--hero-scale');
+      chapterLinks.forEach(link => link.removeAttribute('aria-current'));
+      current = -1;
     }
   }
 
