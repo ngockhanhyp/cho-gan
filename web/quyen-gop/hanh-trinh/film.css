@@ -172,3 +172,58 @@ html.film { scroll-behavior: smooth; }
   .bridge-cards img:nth-child(2) { top: auto; bottom: 6%; right: 4%; }
   .bridge-cards img:nth-child(3) { display: none; }
 }
+
+/* An editorial opening with a continuous image-to-text handoff. */
+.opening { background: #f0e2cc; }
+.hero {
+  display: block;
+  color: var(--plum);
+  background: #f0e2cc;
+  min-height: max(580px, calc(100svh - 72px));
+}
+.hero-copy {
+  position: relative;
+  padding: clamp(24px, 4.5vh, 64px) clamp(22px, 8vw, 128px) 42px;
+  pointer-events: none;
+}
+.hero-copy .button { pointer-events: auto; }
+.hero h1 { max-width: 13ch; font-size: clamp(4.3rem, 12vw, 12rem); line-height: .85; margin: .21em 0 .24em; }
+.hero h1 em { display: block; color: #a64637; }
+.hero-copy > p:last-of-type { max-width: 33ch; font-size: .9rem; }
+.hero-copy .button { margin-top: 13px; }
+.hero-images { position: absolute; inset: 0; align-self: auto; padding: 0; pointer-events: none; }
+.hero-main {
+  position: absolute;
+  width: 49%;
+  height: 72%;
+  right: 5.2%;
+  top: 10%;
+  aspect-ratio: auto;
+  border-radius: 48% 48% 5px 5px;
+  object-position: 57% center;
+}
+.hero-item { width: clamp(60px,12vw,175px); }
+.hero-book { bottom: 10%; left: auto; right: 4%; z-index: 1; }
+.hero-knit { top: 9%; right: 1%; }
+.hero-mug { right: 40%; bottom: 11%; z-index: 1; width: clamp(55px, 8vw, 115px); }
+.hero-toy { left: auto; right: 45%; width: clamp(55px, 7vw, 106px); }
+.film .opening { min-height: 170svh; }
+.film .hero-main { clip-path: inset(var(--main-mask,0%) round 48% 48% 5px 5px); }
+.film .hero h1 em { animation: enter .8s .23s both; }
+.bridge { background: #e7b793; }
+.bridge-inner { min-height: 67svh; }
+.bridge-copy { text-align: left; width: min(56%,640px); }
+.bridge-copy h2 { max-width: 11ch; }
+.bridge-copy p { margin-inline: 0; }
+@media (max-width: 800px) {
+  .hero { min-height: 0; }
+  .hero-copy { padding: 35px 19px 24px; }
+  .hero h1 { font-size: clamp(3.75rem, 13vw, 7rem); line-height: .88; }
+  .hero-images { position: relative; inset: auto; min-height: clamp(235px, 66vw, 390px); }
+  .hero-main { width: 80%; height: 82%; top: 0; right: 10%; }
+  .hero-book { right: 5%; bottom: 10%; }
+  .hero-knit { right: 3%; top: 7%; }
+  .hero-mug { right: auto; left: 6%; bottom: 13%; }
+  .film .opening { min-height: 0; }
+  .bridge-copy { width: 100%; }
+}
