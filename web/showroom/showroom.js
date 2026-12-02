@@ -1,11 +1,9 @@
 import { stops, pieces } from './tour-data.js';
 
 const ui = Object.fromEntries(
-  ['scene','markers','launch','start','toolbar','return-cover','current','plan','plan-room','plan-location','plan-toggle','reset','walk','stops','hint','items','detail','detail-title','detail-zone','detail-text']
+  ['scene','markers','launch','start','toolbar','return-cover','current','plan','plan-room','plan-location','plan-toggle','reset','walk','stops','hint','items','detail','detail-title','detail-zone','detail-text','detail-image']
     .map(id => [id, document.getElementById(id)])
 );
-const directions = {ArrowUp:'forward',ArrowDown:'back',ArrowLeft:'left',ArrowRight:'right',w:'forward',s:'back',a:'left',d:'right'};
-const steps = {forward:[0,1],back:[0,-1],left:[-1,0],right:[1,0]};
 let tour;
 let pending = false;
 
@@ -21,7 +19,9 @@ function button(label, className, fn) {
 function showPiece(piece) {
   ui['detail-title'].textContent = piece.name;
   ui['detail-zone'].textContent = piece.zone;
-  ui['detail-text'].textContent = piece.text;
+  ui['detail-text','detail-image'].textContent = piece.text;
+  ui['detail-image'].src='views/'+piece.image+'.webp';
+  ui['detail-image'].alt=piece.name;
   ui.detail.showModal();
 }
 
@@ -60,202 +60,79 @@ const stopButtons = stops.map((stop, index) => {
 });
 
 async function setupTour() {
-  const [T, {buildRoom, walkable}] = await Promise.all([
-    import('./vendor/three.module.min.js'), import('./room.js')
-  ]);
-  const renderer = new T.WebGLRenderer({antialias:true, powerPreference:'low-power'});
-  const isCompact = matchMedia('(max-width:660px)').matches;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, isCompact ? 1.35 : 1.65));
-  renderer.shadowMap.enabled = !isCompact;
-  renderer.shadowMap.type = T.PCFSoftShadowMap;
-  renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
-  renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  const T = await import('./vendor/three.module.min.js');
+  const renderer = new T.WebGLRenderer({antialias:false});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
   const scene = new T.Scene();
-  scene.background = new T.Color(0xded2ba);
-  buildRoom(scene, renderer.shadowMap.enabled);
-  const camera = new T.PerspectiveCamera(60,1,.045,32);
-  camera.rotation.order = 'YXZ';
-  const rotation = new T.Euler(0,0,0,'YXZ');
-  const projected = new T.Vector3();
-  const pointer = new T.Vector2();
-  const ray = new T.Raycaster();
-  const ground = new T.Plane(new T.Vector3(0,1,0),0);
-  const target = new T.Vector3();
-  const markerPoints = pieces.map(piece => new T.Vector3(...piece.point));
-  let width = 1, height = 1, yaw = 0, pitch = 0, frame = 0, drag, motion = 0;
-  let walkHold = null, keyboard = new Set();
-  const prefersReduced = matchMedia('(prefers-reduced-motion: reduce)');
-
-  function render() {
-    camera.rotation.set(pitch,yaw,0,'YXZ');
+  const camera = new T.PerspectiveCamera(64,1,.01,4);
+  camera.rotation.order='YXZ';
+  const material = new T.ShaderMaterial({
+    uniforms:{panorama:{value:null}},
+    side:T.BackSide,
+    vertexShader:`varying vec3 direction;
+      void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    fragmentShader:`uniform sampler2D panorama; varying vec3 direction;
+      void main(){vec3 d=normalize(direction);
+        vec2 uv=vec2(0.5+atan(d.x,-d.z)/6.2831853,0.5+asin(clamp(d.y,-1.0,1.0))/3.14159265);
+        gl_FragColor=texture2D(panorama,uv);}`
+  });
+  scene.add(new T.Mesh(new T.SphereGeometry(2,64,40),material));
+  const loader=new T.TextureLoader();
+  let current=0,sequence=0,drag=null;
+  function render(){
+    if(!material.uniforms.panorama.value || ui.scene.hidden)return;
     renderer.render(scene,camera);
-    ui['plan-location'].style.left = ((camera.position.x+2.5)/5*100)+'%';
-    ui['plan-location'].style.top = ((camera.position.z+4)/8*100)+'%';
-    markerPoints.forEach((point,i) => {
-      projected.copy(point).project(camera);
-      const visible = projected.z >= -1 && projected.z <= 1 &&
-        Math.abs(projected.x) < .93 && Math.abs(projected.y) < .88;
-      markers[i].hidden = !visible;
-      if(visible) {
-        markers[i].style.left = ((projected.x+1)*width/2)+'px';
-        markers[i].style.top = ((1-projected.y)*height/2)+'px';
-      }
+    pieces.forEach((piece,i)=>{
+      const [u,v]=piece.uv[current];
+      const azimuth=(u-.5)*2*Math.PI, elevation=(.5-v)*Math.PI;
+      const d=new T.Vector3(Math.sin(azimuth)*Math.cos(elevation),Math.sin(elevation),-Math.cos(azimuth)*Math.cos(elevation)).project(camera);
+      markers[i].hidden=d.z>1||Math.abs(d.x)>.9||Math.abs(d.y)>.85;
+      markers[i].style.left=(50+50*d.x)+'%';
+      markers[i].style.top=(50-50*d.y)+'%';
     });
   }
-
-  function requestRender() {
-    if(frame) return;
-    frame=requestAnimationFrame(() => {frame=0;render();});
+  function resize(){
+    const w=ui.scene.clientWidth,h=ui.scene.clientHeight;
+    if(!w||!h)return;
+    renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();render();
   }
-
-  function resize() {
-    width=ui.scene.clientWidth;
-    height=ui.scene.clientHeight;
-    if(!width || !height) return;
-    camera.aspect=width/height;
-    camera.fov=camera.aspect < 1 ? 76 : 56;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width,height,false);
-    requestRender();
+  async function go(index){
+    const token=++sequence;
+    ui.hint.textContent='Đang tải góc nhìn…';
+    try{
+      const texture=await loader.loadAsync('views/'+index+'.webp');
+      if(token!==sequence){texture.dispose();return;}
+      texture.wrapS=T.RepeatWrapping;
+      material.uniforms.panorama.value?.dispose();
+      material.uniforms.panorama.value=texture;
+      current=index;
+      const stop=stops[index];
+      camera.lookAt(new T.Vector3(...stop.look).sub(new T.Vector3(...stop.position)));
+      ui.current.textContent=stop.name;
+      stopButtons.forEach(({tab,pin},i)=>{
+        tab.setAttribute('aria-current',String(i===index));
+        pin.setAttribute('aria-pressed',String(i===index));
+      });
+      ui['plan-location'].style.left=((stop.position[0]+2.5)*20)+'%';
+      ui['plan-location'].style.top=((stop.position[2]+4)*12.5)+'%';
+      ui.hint.textContent='Kéo để nhìn quanh 360°. Chọn một điểm dừng để đổi vị trí.';
+      render();
+    }catch{if(token===sequence)ui.hint.textContent='Chưa tải được ảnh. Chọn lại điểm dừng để thử lại.';}
   }
-
-  function unselectStop() {
-    ui.current.textContent = 'Di chuyển tự do';
-    stopButtons.forEach(({tab,pin})=>{
-      tab.removeAttribute('aria-current');
-      pin.setAttribute('aria-pressed','false');
-    });
+  function rotate(x,y){
+    camera.rotation.y+=x;camera.rotation.x=T.MathUtils.clamp(camera.rotation.x+y,-1.52,1.52);render();
   }
-
-  function move(dx, dz) {
-    motion++;
-    const x=camera.position.x+Math.cos(yaw)*dx-Math.sin(yaw)*dz;
-    const z=camera.position.z-Math.sin(yaw)*dx-Math.cos(yaw)*dz;
-    if(walkable(x,camera.position.z)) camera.position.x=x;
-    if(walkable(camera.position.x,z)) camera.position.z=z;
-    unselectStop();
-    requestRender();
-  }
-
-  function go(index) {
-    const stop = stops[index];
-    motion++;
-    camera.position.set(...stop.position);
-    camera.lookAt(...stop.look);
-    rotation.setFromQuaternion(camera.quaternion,'YXZ');
-    yaw=rotation.y;
-    pitch=rotation.x;
-    ui.current.textContent=stop.name;
-    stopButtons.forEach(({tab,pin},i)=>{
-      if(i===index) tab.setAttribute('aria-current','true');
-      else tab.removeAttribute('aria-current');
-      pin.setAttribute('aria-pressed',String(i===index));
-    });
-    requestRender();
-  }
-
-  function floorClick(event) {
-    const rect=ui.scene.getBoundingClientRect();
-    pointer.set((event.clientX-rect.left)/width*2-1,-(event.clientY-rect.top)/height*2+1);
-    ray.setFromCamera(pointer,camera);
-    if(ray.ray.direction.y >= -.06 || !ray.ray.intersectPlane(ground,target)) return;
-    const from=camera.position.clone();
-    target.y=from.y;
-    const distance=from.distanceTo(target);
-    if(distance > 5 || distance < .12) return;
-    const destination=target.clone();
-    for(let d=.1;d<=distance+.1;d+=.1){
-      projected.copy(from).lerp(destination,Math.min(1,d/distance));
-      if(!walkable(projected.x,projected.z)) return;
-    }
-    unselectStop();
-    const token=++motion;
-    if(prefersReduced.matches){
-      camera.position.copy(destination);
-      requestRender();
-      return;
-    }
-    const start=performance.now();
-    const travel=now=>{
-      if(token!==motion) return;
-      const progress=Math.min((now-start)/Math.max(220, distance*190),1);
-      camera.position.copy(from).lerp(destination,progress*(2-progress));
-      requestRender();
-      if(progress<1) requestAnimationFrame(travel);
-    };
-    requestAnimationFrame(travel);
-  }
-
-  ui.scene.addEventListener('pointerdown',event=>{
-    if(event.button!==0 || drag) return;
-    ui.scene.focus({preventScroll:true});
-    motion++;
-    drag={id:event.pointerId,x:event.clientX,y:event.clientY,travel:0};
-    ui.scene.setPointerCapture(event.pointerId);
-  });
-  ui.scene.addEventListener('pointermove',event=>{
-    if(drag?.id!==event.pointerId) return;
-    const x=event.clientX-drag.x, y=event.clientY-drag.y;
-    drag.travel+=Math.abs(x)+Math.abs(y);
-    drag.x=event.clientX;drag.y=event.clientY;
-    yaw-=x*.004;
-    pitch=T.MathUtils.clamp(pitch-y*.004,-1.12,1.12);
-    requestRender();
-  });
-  ui.scene.addEventListener('pointerup',event=>{
-    if(drag?.id!==event.pointerId) return;
-    if(drag.travel<6) floorClick(event);
-    drag=null;
-  });
-  ui.scene.addEventListener('lostpointercapture',()=>{drag=null;});
-  let moving=false;
-  function continuouslyMove(){
-    if(moving) return;
-    moving=true;
-    let previous=performance.now();
-    const tick=now=>{
-      if(!keyboard.size&&!walkHold){moving=false;return;}
-      const keys=new Set(keyboard);
-      if(walkHold) keys.add(walkHold);
-      const [x,z]=[...keys].reduce(([dx,dz],key)=>[dx+steps[key][0],dz+steps[key][1]],[0,0]);
-      const dt=Math.min(now-previous,38)/1000;
-      previous=now;
-      if(x || z){
-        const m=1.3*dt/Math.hypot(x,z);
-        move(x*m,z*m);
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
-  ui.scene.addEventListener('keydown',event=>{
-    const key=directions[event.key];
-    if(!key) return;
-    event.preventDefault();
-    keyboard.add(key);
-    continuouslyMove();
-  });
-  window.addEventListener('keyup',event=>keyboard.delete(directions[event.key]));
-  window.addEventListener('blur',()=>{keyboard.clear();walkHold=null;});
-  ui.scene.addEventListener('blur',()=>keyboard.clear());
-  for (const key of ui.walk.querySelectorAll('[data-move]')){
-    key.addEventListener('pointerdown',event=>{
-      key.setPointerCapture(event.pointerId);
-      walkHold=key.dataset.move;
-      continuouslyMove();
-    });
-    key.addEventListener('lostpointercapture',()=>{walkHold=null;});
-    key.addEventListener('click',event=>{
-      if(event.detail===0) {
-        const [x,z]=steps[key.dataset.move];
-        move(x*.23,z*.23);
-      }
-    });
-  }
-  renderer.domElement.setAttribute('aria-hidden','true');
-  ui.scene.setAttribute('aria-label','Mô hình cửa hàng 3D. Kéo chuột hoặc chạm kéo để nhìn quanh. Dùng mũi tên để di chuyển.');
+  ui.scene.onpointerdown=e=>{drag=[e.clientX,e.clientY];ui.scene.setPointerCapture(e.pointerId);};
+  ui.scene.onpointermove=e=>{
+    if(!drag)return;
+    rotate((e.clientX-drag[0])*.004,(e.clientY-drag[1])*.004);
+    drag=[e.clientX,e.clientY];
+  };
+  ui.scene.onlostpointercapture=()=>{drag=null;};
+  ui.scene.onkeydown=e=>{
+    const delta={ArrowLeft:[.1,0],ArrowRight:[-.1,0],ArrowUp:[0,.1],ArrowDown:[0,-.1]}[e.key];
+    if(delta){e.preventDefault();rotate(...delta);}
+  };
   renderer.domElement.addEventListener('webglcontextlost',()=>{
     ui.scene.hidden=true;
     ui.markers.hidden=true;
@@ -292,7 +169,7 @@ async function openTour(index) {
   ui.scene.hidden=false;
   ui.markers.hidden=false;
   ui.toolbar.hidden=false;
-  ui.walk.hidden=false;
+  ui.walk.hidden=true;
   ui.launch.hidden=true;
   tour.go(index);
   tour.resize();
@@ -303,7 +180,7 @@ ui['return-cover'].addEventListener('click',()=>{
   for(const id of ['scene','markers','toolbar','plan','walk']) ui[id].hidden=true;
   ui['plan-toggle'].setAttribute('aria-expanded','false');
   ui.launch.hidden=false;
-  ui.start.innerHTML='<span aria-hidden="true">↗</span> Bắt đầu tham quan 3D';
+  ui.start.innerHTML='<span aria-hidden="true">↗</span> Tham quan 360°';
   ui.start.focus({preventScroll:true});
 });
 ui.reset.addEventListener('click',()=>openTour(0));

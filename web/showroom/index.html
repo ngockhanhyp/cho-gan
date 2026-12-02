@@ -29,7 +29,7 @@
         <div class="canvas" id="scene" tabindex="-1" hidden></div>
         <div class="markers" id="markers" hidden></div>
         <div class="launch" id="launch">
-          <button class="primary" id="start" type="button"><span aria-hidden="true">↗</span> Bắt đầu tham quan 3D</button>
+          <button class="primary" id="start" type="button"><span aria-hidden="true">↗</span> Tham quan 360°</button>
         </div>
         <div class="toolbar" id="toolbar" hidden>
           <span class="current" id="current" aria-live="polite">Lối vào</span>
@@ -54,7 +54,7 @@
         </div>
       </div>
       <nav class="stops" id="stops" aria-label="Các điểm dừng"></nav>
-      <p class="hint" id="hint" role="status">Kéo để nhìn quanh. Chọn một điểm dừng hoặc dùng phím mũi tên để di chuyển.</p>
+      <p class="hint" id="hint" role="status">Kéo hoặc dùng phím mũi tên để nhìn quanh. Chọn điểm dừng để đổi vị trí.</p>
     </section>
     <section class="collection" aria-labelledby="items-title">
       <div class="collection-heading"><h2 id="items-title">Những món trong tour</h2><span>Đồ trưng bày minh họa</span></div>
@@ -64,6 +64,7 @@
   <dialog id="detail">
     <div class="detail-content">
       <form method="dialog"><button class="close" aria-label="Đóng chi tiết">×</button></form>
+      <img id="detail-image" class="detail-image" alt="">
       <span id="detail-zone"></span>
       <h2 id="detail-title"></h2>
       <p id="detail-text"></p>

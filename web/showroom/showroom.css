@@ -70,3 +70,4 @@ footer{margin-top:35px;padding:20px 0 27px;border-top:1px solid var(--line)}
 .plan-room .rack{left:2%;top:58%;width:13%;height:34%}
 .plan-room .cabinet{left:2%;top:8%;width:12%;height:34%}
 .plan-room .table{left:80%;top:7%;width:10%;height:7%}
+.detail-image{width:100%;aspect-ratio:5/4;object-fit:cover;display:block;margin-bottom:1rem;border-radius:9px}
