@@ -25,6 +25,48 @@ extension _AccountHub on _Home {
         .where((item) => favorites.contains(item['id']))
         .toList();
 
+    List<Map<String, dynamic>> purchases() => [
+      for (final thread in threads)
+        if (thread['buyer_id'] == user.id &&
+            (thread['appointments'] as List?)?.any((row) =>
+                row['status'] == 'completed') == true)
+          thread,
+    ]..sort((a, b) => inboxUpdates.timestamp(b).compareTo(inboxUpdates.timestamp(a)));
+
+    void openPurchases() {
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(
+        appBar: AppBar(title: const PassyText('Đã mua')),
+        body: ValueListenableBuilder<int>(
+          valueListenable: inboxRevision,
+          builder: (context, _, _) {
+            final rows = db.auth.currentUser?.id == user.id ? purchases() : <Map<String, dynamic>>[];
+            return PageBody(maxWidth: 820, children: [
+              if (rows.isEmpty)
+                const ListTile(title: PassyText('Chưa có giao dịch mua hoàn tất')),
+              for (final thread in rows) ...[
+                ListTile(
+                  leading: ListingImage(path: thread['listings']['image_path'] ?? '', size: 48),
+                  title: MarketplaceListingTitle(thread['listings'] as Map<String, dynamic>),
+                  subtitle: PassyText(inboxCounterpart(thread, user.id)),
+                  onTap: () => openChatListing(context, thread),
+                  trailing: IconButton(
+                    tooltip: tr('Trò chuyện'),
+                    icon: const Icon(Icons.chat_bubble_outline),
+                    onPressed: () => Navigator.push(context, MaterialPageRoute<void>(
+                      builder: (_) => Chat(thread: thread,
+                        onRead: () => inboxUpdates.markRead(thread['id'] as String),
+                        onMeetingRead: () => inboxUpdates.markMeetingRead(thread['id'] as String)),
+                    )),
+                  ),
+                ),
+                const Divider(height: 1),
+              ],
+            ]);
+          },
+        ),
+      )));
+    }
+
     Future<void> openSettings() async {
       await Navigator.push(
         context,
@@ -343,6 +385,10 @@ extension _AccountHub on _Home {
                       '${mine.where((item) => !listingIsGift(item) && item['status'] == 'sold').length} đã bán',
                     ),
                     onPressed: () => openListings(own: true, status: 'sold'),
+                  ),
+                  ActionChip(
+                    label: PassyText('${purchases().length} đã mua'),
+                    onPressed: openPurchases,
                   ),
                   ActionChip(
                     label: const PassyText('Hồ sơ công khai'),

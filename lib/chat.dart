@@ -235,6 +235,22 @@ class _Chat extends State<Chat> {
     if (ModalRoute.of(context)?.isCurrent ?? false) widget.onMeetingRead?.call();
   }
 
+  Future<void> confirmHandover(Map<String, dynamic> meeting) async {
+    if (meetingBusy) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (dialog) =>
+      AlertDialog(
+        title: const PassyText('Xác nhận đã giao dịch?'),
+        content: PassyText(meetingSeller
+            ? 'Chỉ xác nhận nếu bạn đã giao món cho người mua.'
+            : 'Chỉ xác nhận nếu bạn đã nhận món từ người bán.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const PassyText('Quay lại')),
+          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const PassyText('Xác nhận')),
+        ],
+      ));
+    if (confirmed == true && mounted) await respondInChat(meeting, 'complete');
+  }
+
   Future<void> respondInChat(Map<String, dynamic> meeting, String action) async {
     if (meetingBusy) return;
     setState(() => meetingBusy = true);
@@ -262,7 +278,7 @@ class _Chat extends State<Chat> {
     }
   }
 
-  Widget meetingCard(Map<String, dynamic> meeting) {
+  Widget meetingCard(Map<String, dynamic> meeting, {bool pinned = false}) {
     final at = DateTime.parse(meeting['meet_at']).toLocal();
     final future = at.isAfter(DateTime.now()) && meeting['preview_passed'] != true;
     final status = meeting['status'];
@@ -275,7 +291,7 @@ class _Chat extends State<Chat> {
       _ => future ? 'Chờ xác nhận lịch hẹn' : 'Lời hẹn đã hết hạn',
     };
     return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      alignment: pinned ? Alignment.topCenter : mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -286,16 +302,17 @@ class _Chat extends State<Chat> {
               PassyText(label, style: const TextStyle(fontWeight: FontWeight.w800)),
               Text('${MaterialLocalizations.of(context).formatMediumDate(at)} · '
                   '${TimeOfDay.fromDateTime(at).format(context)}'),
-              Text((meeting['place'] as String).split('📍').first.trim()),
+              Text((meeting['place'] as String).split('📍').first.trim(),
+                  maxLines: pinned ? 1 : null, overflow: pinned ? TextOverflow.ellipsis : null),
               Wrap(spacing: 8, children: [
                 if (status == 'proposed' && future && (!mine || widget.preview))
                   FilledButton(onPressed: meetingBusy ? null : () => respondInChat(meeting, 'accept'),
                       child: const PassyText('Đồng ý lịch hẹn')),
-                if (status == 'accepted' && !future)
-                  FilledButton(onPressed: meetingBusy || done ? null : () => respondInChat(meeting, 'complete'),
+                if (status == 'accepted')
+                  FilledButton(onPressed: meetingBusy || done ? null : () => confirmHandover(meeting),
                     child: PassyText(done ? 'Đã xác nhận · chờ bên kia'
                         : meetingSeller ? 'Đã giao món' : 'Đã nhận món')),
-                if (widget.preview && status == 'accepted' && !future && done)
+                if (widget.preview && status == 'accepted' && done)
                   TextButton(onPressed: () => respondInChat(meeting, 'preview_buyer_complete'),
                     child: const PassyText('Mô phỏng người mua đã nhận món')),
                 if (status == 'accepted' || (status == 'proposed' && future))
@@ -1164,6 +1181,11 @@ class _Chat extends State<Chat> {
 
   @override
   Widget build(BuildContext context) {
+    final pinnedMeeting = appointments.where((meeting) {
+      final status = meeting['status'];
+      return status == 'accepted' || status == 'completed' ||
+          (status == 'proposed' && DateTime.parse(meeting['meet_at']).isAfter(DateTime.now()));
+    }).firstOrNull;
     final timeline = [
       ...messages,
       for (final appointment in appointments) {...appointment, 'is_appointment': true},
@@ -1194,6 +1216,7 @@ class _Chat extends State<Chat> {
         child: Column(
           children: [
             _listingHeader(),
+            if (pinnedMeeting != null) meetingCard(pinnedMeeting, pinned: true),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
               child: PassyText(
