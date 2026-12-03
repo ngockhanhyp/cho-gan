@@ -240,9 +240,8 @@ class _ListingInquiries extends State<ListingInquiries> {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted || uid != db.auth.currentUser?.id) return;
     await Navigator.push(context, MaterialPageRoute<void>(
-      builder: (_) => Chat(thread: thread, onRead: () async {
+      builder: (_) => Chat(thread: thread, onLatestRead: (id) async {
         if (uid != db.auth.currentUser?.id) return;
-        final id = thread['latest_message']['id'] as String;
         await prefs.setString('passy.inbox.$uid.${thread['id']}', id);
       }),
     ));

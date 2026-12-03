@@ -207,7 +207,7 @@ class InboxUpdates {
         final messages = row['messages'] as List;
         if (messages.isNotEmpty) next[id] = Map<String, dynamic>.from(messages.first as Map);
         final saved = prefs?.getString('passy.inbox.$uid.$id');
-        if (saved != null) read.putIfAbsent(id, () => saved);
+        if (saved != null) read[id] = saved;
       }
       home.setState(() {
         account = uid;

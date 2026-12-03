@@ -5,6 +5,7 @@ class Chat extends StatefulWidget {
     super.key,
     required this.thread,
     this.onRead,
+    this.onLatestRead,
     this.onMeetingRead,
     this.draft = '',
   }) : preview = false;
@@ -17,11 +18,13 @@ class Chat extends StatefulWidget {
         'listings': {'title': 'Đèn bàn gỗ', 'price': 350000},
       },
       onRead = null,
+      onLatestRead = null,
       onMeetingRead = null,
       draft = '';
 
   final Map<String, dynamic> thread;
   final VoidCallback? onRead, onMeetingRead;
+  final ValueChanged<String>? onLatestRead;
   final String draft;
   final bool preview;
 
@@ -169,7 +172,10 @@ class _Chat extends State<Chat> {
         };
         error = null;
       });
-      if (ModalRoute.of(context)?.isCurrent ?? false) widget.onRead?.call();
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        widget.onRead?.call();
+        if (rows.firstOrNull?['id'] case final String id) widget.onLatestRead?.call(id);
+      }
     } catch (e) {
       if (mounted && account == actor && version == revision) {
         setState(() => error = friendly(e));
