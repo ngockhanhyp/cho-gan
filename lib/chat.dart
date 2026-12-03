@@ -140,6 +140,186 @@ class _Chat extends State<Chat> {
     super.dispose();
   }
 
+  List<Map<String, dynamic>> appointments = [];
+  bool meetingBusy = false, chatLocked = false;
+  bool reopenBusy = false;
+  String? reopenState;
+
+  Future<void> requestReopen() async {
+    if (reopenBusy || reopenState != null) return;
+    final reason = TextEditingController();
+    final result = await showDialog<String>(context: context, builder: (dialog) =>
+      AlertDialog(
+        title: const PassyText('Yêu cầu mở lại trò chuyện'),
+        content: TextField(controller: reason, maxLength: 500,
+            decoration: InputDecoration(labelText: tr('Lý do'))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const PassyText('Hủy')),
+          FilledButton(onPressed: () {
+            final value = reason.text.trim();
+            if (value.length < 5) return;
+            Navigator.pop(dialog, value);
+          }, child: const PassyText('Gửi Passy')),
+        ],
+      ));
+    reason.dispose();
+    if (result == null || !mounted) return;
+    setState(() => reopenBusy = true);
+    try {
+      if (!widget.preview) {
+        await db.rpc('request_chat_reopen', params: {'target': threadId, 'explanation': result});
+      }
+      if (mounted) setState(() => reopenState = 'Đang chờ Passy duyệt');
+    } catch (error) {
+      if (mounted) notice(context, friendly(error));
+    } finally {
+      if (mounted) setState(() => reopenBusy = false);
+    }
+  }
+
+  bool get meetingSeller => widget.preview || actor == widget.thread['seller_id'];
+
+  Future<void> proposeInChat([DateTime? time]) async {
+    if (meetingBusy || !meetingSeller) return;
+    if (appointments.any((row) => row['status'] == 'accepted' ||
+        (row['status'] == 'proposed' && DateTime.parse(row['meet_at']).isAfter(DateTime.now())))) {
+      notice(context, 'Cuộc trò chuyện đã có lịch hẹn đang mở.');
+      return;
+    }
+    setState(() => meetingBusy = true);
+    try {
+      final choice = await pickMeeting(context, widget.thread, suggested: time,
+          preview: widget.preview);
+      if (choice == null || !mounted) return;
+      if (widget.preview) {
+        setState(() => appointments = [{
+          'id': _messageId(), 'place': choice.place,
+          'meet_at': choice.time.toIso8601String(),
+          'created_at': DateTime.now().toIso8601String(),
+          'status': 'proposed', 'proposer_id': actor,
+        }, ...appointments]);
+      } else {
+        await db.rpc('propose_meeting', params: {
+          'thread': threadId, 'location': choice.place,
+          'meeting_time': choice.time.toUtc().toIso8601String(),
+        });
+        await refreshAppointments();
+      }
+    } catch (error) {
+      if (mounted) notice(context, friendly(error));
+    } finally {
+      if (mounted) setState(() => meetingBusy = false);
+    }
+  }
+
+  Future<void> refreshAppointments() async {
+    final uid = actor;
+    if (widget.preview || uid == null) return;
+    final rows = await db.from('appointments').select()
+        .eq('conversation_id', threadId).order('created_at', ascending: false);
+    final eligible = rows.any((row) {
+      final ended = DateTime.tryParse(row['completed_at'] as String? ?? '');
+      return ended != null && !ended.add(const Duration(hours: 24)).isAfter(DateTime.now());
+    });
+    final locked = eligible &&
+        await db.rpc('conversation_chat_locked', params: {'target': threadId}) == true;
+    final request = locked ? await db.from('chat_reopen_requests')
+        .select('approved,decided_at').eq('conversation_id', threadId).maybeSingle() : null;
+    if (!mounted || uid != actor) return;
+    setState(() {
+      appointments = rows;
+      chatLocked = locked;
+      reopenState = request == null ? null : request['decided_at'] == null
+          ? 'Đang chờ Passy duyệt' : 'Passy đã từ chối yêu cầu';
+    });
+    if (ModalRoute.of(context)?.isCurrent ?? false) widget.onMeetingRead?.call();
+  }
+
+  Future<void> respondInChat(Map<String, dynamic> meeting, String action) async {
+    if (meetingBusy) return;
+    setState(() => meetingBusy = true);
+    try {
+      if (widget.preview) {
+        final original = appointments.firstWhere((row) => row['id'] == meeting['id']);
+        setState(() {
+          switch (action) {
+            case 'accept': original['status'] = 'accepted';
+            case 'complete': original['seller_done'] = true;
+            case 'preview_buyer_complete':
+              original['buyer_done'] = true;
+              original['status'] = 'completed';
+            default: original['status'] = 'cancelled';
+          }
+        });
+      } else {
+        await db.rpc('respond_meeting', params: {'meeting': meeting['id'], 'action': action});
+        await refreshAppointments();
+      }
+    } catch (error) {
+      if (mounted) notice(context, friendly(error));
+    } finally {
+      if (mounted) setState(() => meetingBusy = false);
+    }
+  }
+
+  Widget meetingCard(Map<String, dynamic> meeting) {
+    final at = DateTime.parse(meeting['meet_at']).toLocal();
+    final future = at.isAfter(DateTime.now()) && meeting['preview_passed'] != true;
+    final status = meeting['status'];
+    final mine = meeting['proposer_id'] == actor;
+    final done = meeting[meetingSeller ? 'seller_done' : 'buyer_done'] == true;
+    final label = switch (status) {
+      'accepted' => future ? 'Đã xác nhận lịch hẹn' : 'Hai bên đã giao dịch chưa?',
+      'completed' => 'Giao dịch đã hoàn tất',
+      'cancelled' => 'Đã hủy lịch hẹn',
+      _ => future ? 'Chờ xác nhận lịch hẹn' : 'Lời hẹn đã hết hạn',
+    };
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PassyText(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text('${MaterialLocalizations.of(context).formatMediumDate(at)} · '
+                  '${TimeOfDay.fromDateTime(at).format(context)}'),
+              Text((meeting['place'] as String).split('📍').first.trim()),
+              Wrap(spacing: 8, children: [
+                if (status == 'proposed' && future && (!mine || widget.preview))
+                  FilledButton(onPressed: meetingBusy ? null : () => respondInChat(meeting, 'accept'),
+                      child: const PassyText('Đồng ý lịch hẹn')),
+                if (status == 'accepted' && !future)
+                  FilledButton(onPressed: meetingBusy || done ? null : () => respondInChat(meeting, 'complete'),
+                    child: PassyText(done ? 'Đã xác nhận · chờ bên kia'
+                        : meetingSeller ? 'Đã giao món' : 'Đã nhận món')),
+                if (widget.preview && status == 'accepted' && !future && done)
+                  TextButton(onPressed: () => respondInChat(meeting, 'preview_buyer_complete'),
+                    child: const PassyText('Mô phỏng người mua đã nhận món')),
+                if (status == 'accepted' || (status == 'proposed' && future))
+                  TextButton(onPressed: meetingBusy ? null : () => respondInChat(meeting, 'cancel'),
+                    child: PassyText(future ? 'Hủy hẹn' : 'Không giao dịch')),
+                if (widget.preview && status == 'accepted' && future)
+                  TextButton(onPressed: () => setState(() => appointments
+                      .firstWhere((row) => row['id'] == meeting['id'])['preview_passed'] = true),
+                    child: const PassyText('Mô phỏng qua giờ hẹn')),
+                if (status == 'completed' && widget.preview && !chatLocked)
+                  TextButton(onPressed: () => setState(() => chatLocked = true),
+                    child: const PassyText('Mô phỏng sau 24 giờ')),
+                if (status == 'completed' && !widget.preview)
+                  TextButton(onPressed: () => showDialog<void>(context: context, builder: (_) => Dialog(
+                      child: SizedBox(width: 640, height: 600, child: MeetingPage(thread: widget.thread)))),
+                    child: const PassyText('Đánh giá giao dịch')),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> load() async {
     if (fetching || widget.preview || actor == null) return;
     fetching = true;
@@ -147,6 +327,11 @@ class _Chat extends State<Chat> {
     final account = actor;
     try {
       final rows = await _loadRows();
+      try {
+        await refreshAppointments();
+      } catch (_) {
+        // An appointment fetch failure should not block chat messages.
+      }
       final ids = rows.map((row) => row['id']).toSet();
       final missing = rows
           .map((row) => row['reply_to_id'])
@@ -224,7 +409,7 @@ class _Chat extends State<Chat> {
     final raw = input.text.trim();
     final media = pendingImage;
     final account = actor;
-    if (sending ||
+    if (chatLocked || sending ||
         account == null ||
         (raw.isEmpty && media == null) ||
         raw.length > 2000)
@@ -594,6 +779,8 @@ class _Chat extends State<Chat> {
   Widget _messageTile(Map<String, dynamic> message, double maxWidth) {
     final mine = message['sender_id'] == actor;
     final body = capitalizeOpening(message['body'] as String? ?? '');
+    final meetingHint = widget.preview || actor == widget.thread['seller_id']
+        ? meetingTimeFromMessage(body, DateTime.now()) : null;
     final attachment = message['image_path'] as String?;
     final reply = message['reply_to_id'];
     final prior =
@@ -717,6 +904,12 @@ class _Chat extends State<Chat> {
                             ],
                           ),
                         ),
+                      if (meetingHint != null)
+                        TextButton.icon(
+                          icon: const Icon(Icons.event_available_outlined, size: 16),
+                          label: const PassyText('Tạo lịch hẹn'),
+                          onPressed: meetingBusy ? null : () => proposeInChat(meetingHint),
+                        ),
                     ],
                   ),
                 ),
@@ -792,17 +985,9 @@ class _Chat extends State<Chat> {
             ],
           ),
         ),
-        if (!widget.preview)
+        if (meetingSeller)
           OutlinedButton.icon(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => MeetingPage(
-                  thread: widget.thread,
-                  onRead: widget.onMeetingRead,
-                ),
-              ),
-            ),
+            onPressed: meetingBusy ? null : () => proposeInChat(),
             icon: const Icon(Icons.event_available_outlined, size: 17),
             label: const PassyText('Hẹn gặp'),
           ),
@@ -810,24 +995,18 @@ class _Chat extends State<Chat> {
     ),
   );
 
-  bool _desktopKeys(BuildContext context) =>
-      switch (Theme.of(context).platform) {
-        TargetPlatform.macOS ||
-        TargetPlatform.windows ||
-        TargetPlatform.linux => true,
-        _ => false,
-      };
-
   KeyEventResult _composerKey(KeyEvent event) {
-    if (!_desktopKeys(context) ||
-        event is! KeyDownEvent ||
+    if (event is! KeyDownEvent ||
         (event.logicalKey != LogicalKeyboardKey.enter &&
             event.logicalKey != LogicalKeyboardKey.numpadEnter) ||
-        HardwareKeyboard.instance.isShiftPressed ||
         (input.value.composing.isValid && !input.value.composing.isCollapsed)) {
       return KeyEventResult.ignored;
     }
-    unawaited(send());
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      _insertAtCursor('\n');
+    } else {
+      unawaited(send());
+    }
     return KeyEventResult.handled;
   }
 
@@ -938,12 +1117,8 @@ class _Chat extends State<Chat> {
                       maxLines: 4,
                       minLines: 1,
                       keyboardType: TextInputType.multiline,
-                      textInputAction: _desktopKeys(context)
-                          ? TextInputAction.newline
-                          : TextInputAction.send,
-                      onSubmitted: (_) {
-                        if (!_desktopKeys(context)) unawaited(send());
-                      },
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => unawaited(send()),
                       decoration: InputDecoration(
                         suffixIcon: IconButton(
                           tooltip: 'Chèn emoji',
@@ -988,7 +1163,12 @@ class _Chat extends State<Chat> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final timeline = [
+      ...messages,
+      for (final appointment in appointments) {...appointment, 'is_appointment': true},
+    ]..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
+    return Scaffold(
     appBar: AppBar(
       title: widget.preview
           ? const PassyText('Trò chuyện thử')
@@ -1031,7 +1211,7 @@ class _Chat extends State<Chat> {
                 ),
               ),
             Expanded(
-              child: messages.isEmpty
+              child: timeline.isEmpty
                   ? const Center(
                       child: Padding(
                         padding: EdgeInsets.all(22),
@@ -1046,20 +1226,38 @@ class _Chat extends State<Chat> {
                       builder: (_, box) => ListView.builder(
                         reverse: true,
                         padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-                        itemCount: messages.length,
-                        itemBuilder: (_, index) => _messageTile(
-                          messages[index],
+                        itemCount: timeline.length,
+                        itemBuilder: (_, index) => timeline[index]['is_appointment'] == true
+                          ? meetingCard(timeline[index]) : _messageTile(
+                          timeline[index],
                           box.maxWidth.clamp(0, 500).toDouble() * .80,
                         ),
                       ),
                     ),
             ),
-            _composer(),
+            if (chatLocked)
+              ListTile(
+                leading: const Icon(Icons.lock_outline),
+                title: const PassyText('Cuộc trò chuyện đã đóng'),
+                subtitle: PassyText(reopenState ?? 'Đã qua 24 giờ kể từ khi hoàn tất giao dịch.'),
+                trailing: reopenState == null
+                    ? TextButton(onPressed: reopenBusy ? null : requestReopen,
+                        child: const PassyText('Yêu cầu mở lại'))
+                    : widget.preview
+                        ? TextButton(onPressed: () => setState(() {
+                            chatLocked = false;
+                            reopenState = null;
+                          }), child: const PassyText('Mô phỏng Passy duyệt'))
+                        : null,
+              )
+            else
+              _composer(),
           ],
         ),
       ),
     ),
   );
+  }
 }
 
 class _ChatReactionButton extends StatefulWidget {

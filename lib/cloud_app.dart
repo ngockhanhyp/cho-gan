@@ -36,6 +36,7 @@ import 'consignment_frame_stub.dart' if (dart.library.js_interop) 'consignment_f
 
 part 'neighborhood.dart';
 part 'trust.dart';
+part 'trade_preview.dart';
 part 'owner_console.dart';
 part 'staff_permissions.dart';
 part 'owner_data.dart';
@@ -430,6 +431,9 @@ class ChoGan extends StatelessWidget {
         ? (route) => [_listingLinkRoute(RouteSettings(name: route))]
         : null,
     onGenerateRoute: (settings) {
+      if (settings.name == '/trade-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+        return MaterialPageRoute(settings: settings, builder: (_) => const TradePreview());
+      }
       if (settings.name == '/chat-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
         return MaterialPageRoute(settings: settings, builder: (_) => const Chat.preview());
       }

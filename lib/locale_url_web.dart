@@ -1,3 +1,5 @@
+import 'dart:js_interop';
+
 import 'package:web/web.dart' as web;
 
 void updateLocaleUrl(String code) {
@@ -28,4 +30,36 @@ void reloadPassyHome() {
   } else {
     web.window.location.assign(target.toString());
   }
+}
+
+void protectPassyOAuthBack(Uri entry) {
+  final callback = entry.queryParameters.containsKey('code') ||
+      entry.fragment.contains('access_token=');
+  final key = entry.path.startsWith('/test/') ? 'passy-test-back' : 'passy-back';
+  final session = web.window.sessionStorage;
+  final atRoot = entry.path == '/' || entry.path == '/test/';
+  final createGuard = callback ||
+      (atRoot && entry.fragment.isEmpty && session.getItem(key) != '1');
+  final home = entry.replace(
+    path: entry.path.startsWith('/test/') ? '/test/' : '/',
+    queryParameters: {
+      'app': '1',
+      if (entry.queryParameters['lang'] case final code?) 'lang': code,
+    },
+    fragment: '',
+  ).removeFragment().toString();
+  final history = web.window.history;
+  if (createGuard) {
+    session.setItem(key, '1');
+    history.replaceState('passy-oauth-home'.toJS, '', home);
+    history.pushState(null, '', home);
+  }
+  web.window.addEventListener('popstate', ((web.Event event) {
+    final state = (event as web.PopStateEvent).state;
+    if (state.isA<JSString>() && (state as JSString).toDart == 'passy-oauth-home') {
+      event.stopImmediatePropagation();
+      history.pushState(null, '', home);
+      web.window.location.reload();
+    }
+  }).toJS, true.toJS);
 }

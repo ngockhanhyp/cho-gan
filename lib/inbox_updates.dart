@@ -133,6 +133,8 @@ class InboxUpdates {
   String? preview(Map<String, dynamic> thread) {
     final meeting = meetingEvents[thread['id']];
     if (meeting != null && hasUnreadMeeting(thread['id'])) {
+      if (meeting.endsWith(':completed')) return 'Giao dịch đã hoàn tất';
+      if (meeting.contains(':outcome:')) return 'Đã qua giờ hẹn · Cập nhật kết quả';
       return meeting.endsWith(':accepted') ? 'Người mua đã đồng ý lịch hẹn' : 'Người bán đã gửi lịch hẹn';
     }
     final message = latest[thread['id']];
@@ -177,7 +179,7 @@ class InboxUpdates {
     try {
       prefs ??= await SharedPreferences.getInstance();
       final rows = await db.from('conversations')
-          .select('${_Home.inboxFields},messages(id,sender_id,body,created_at),appointments(id,proposer_id,status,meet_at,created_at)')
+          .select('${_Home.inboxFields},messages(id,sender_id,body,created_at),appointments(id,proposer_id,status,meet_at,buyer_done,seller_done,created_at)')
           .order('created_at', ascending: false, referencedTable: 'messages')
           .limit(1, referencedTable: 'messages')
           .order('created_at', ascending: false, referencedTable: 'appointments')
@@ -198,8 +200,12 @@ class InboxUpdates {
                 meeting['proposer_id'] == row['seller_id'] &&
                 DateTime.parse(meeting['meet_at']).isAfter(DateTime.now())) ||
               (status == 'accepted' && row['seller_id'] == uid &&
-                meeting['proposer_id'] == uid)) {
-            nextMeetings[id] = '${meeting['id']}:$status';
+                meeting['proposer_id'] == uid) ||
+              status == 'completed' ||
+              (status == 'accepted' && !DateTime.parse(meeting['meet_at']).isAfter(DateTime.now()))) {
+            final event = status == 'accepted' && !DateTime.parse(meeting['meet_at']).isAfter(DateTime.now())
+                ? 'outcome:${meeting['buyer_done']}:${meeting['seller_done']}' : status;
+            nextMeetings[id] = '${meeting['id']}:$event';
           }
         }
         final savedMeeting = prefs?.getString('passy.meetings.$uid.$id');
