@@ -273,7 +273,13 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    expect(find.text('Mô tả của tin đã xóa'), findsOneWidget);
+    final description = find.text('Mô tả của tin đã xóa');
+    await t.scrollUntilVisible(
+      description,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(description, findsOneWidget);
     expect(find.byTooltip('Xóa bài'), findsNothing);
     expect(find.byTooltip('Báo cáo tin'), findsNothing);
     expect(find.byTooltip('Sao chép liên kết'), findsNothing);
