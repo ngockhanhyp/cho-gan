@@ -5,7 +5,7 @@ import 'dart:math' show Random;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'package:http/http.dart' as http;
 
-import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb, mapEquals;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'listing_photo_stub.dart' if (dart.library.js_interop) 'listing_photo_web.dart';
 import 'listing_video_stub.dart' if (dart.library.js_interop) 'listing_video_web.dart';
 import 'passy_camera_stub.dart' if (dart.library.js_interop) 'passy_camera_web.dart';
 import 'package:latlong2/latlong.dart';
@@ -537,6 +538,7 @@ class _Home extends State<Home> {
   @override
   void initState() {
     super.initState();
+    if (_usesStaticFeedThumbnails) unawaited(_feedThumbnailIndex);
     refresh();
     inboxUpdates.start();
     unawaited(refreshStaff());
@@ -640,7 +642,8 @@ class _Home extends State<Home> {
     try {
       final local = isListingMarketArea(currentArea) || currentArea == hanoiMarket;
       final firstBatch = !local && listings.isEmpty;
-      final latest = db.from('listings').select('*,profiles!owner_id(name)')
+      const feedFields = 'id,owner_id,title,price,category,area,image_path,status,created_at,pickup_lat,pickup_lng,handled_by_passy';
+      final latest = db.from('listings').select(feedFields)
           .order('created_at', ascending: false).order('id', ascending: false);
       if (local) {
         final province = marketProvince(currentArea);
@@ -651,7 +654,7 @@ class _Home extends State<Home> {
         final batches = await Future.wait([
           latest.limit(200),
           for (var start = 0; start < labels.length; start += 40)
-            db.from('listings').select('*,profiles!owner_id(name)')
+            db.from('listings').select(feedFields)
                 .inFilter('area', labels.skip(start).take(40).toList())
                 .order('created_at', ascending: false).limit(200),
         ]);
@@ -1364,7 +1367,7 @@ class _Home extends State<Home> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ListingImage(path: listing['image_path'] ?? '', size: 96),
+                ListingImage(path: listing['image_path'] ?? '', size: 96, feedCover: true),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -1429,7 +1432,7 @@ class _Home extends State<Home> {
               children: [
                 Opacity(
                   opacity: status == 'Đã bán' ? 0.55 : 1,
-                  child: ListingImage(path: x['image_path'] ?? '', size: double.infinity),
+                  child: ListingImage(path: x['image_path'] ?? '', size: double.infinity, feedCover: true),
                 ),
                 if (status != null)
                   Positioned(
@@ -1963,32 +1966,71 @@ class MarketplaceListingTitle extends StatelessWidget {
   }
 }
 
+bool get _usesStaticFeedThumbnails => kIsWeb && passyBasePath(Uri.base) == '/test/';
+
+late final Future<Map<String, String>> _feedThumbnailIndex = () async {
+  try {
+    final response = await http.get(Uri.base.resolve('/test/feed-thumbnails/index.json'))
+        .timeout(const Duration(seconds: 2));
+    if (response.statusCode != 200) return <String, String>{};
+    return Map<String, String>.from(jsonDecode(response.body) as Map);
+  } catch (_) {
+    return <String, String>{};
+  }
+}();
+
 class ListingImage extends StatelessWidget {
   final String path;
   final double size;
-  const ListingImage({super.key, required this.path, required this.size});
+  final bool feedCover;
+  const ListingImage({
+    super.key, required this.path, required this.size, this.feedCover = false,
+  });
+
+  Widget _placeholder() => Container(
+    width: size,
+    height: size,
+    color: const Color(0xFFF1ECE6),
+    child: const Icon(Icons.image_outlined),
+  );
+
+  Widget _image(String url, {String? fallback}) => Image.network(
+    url,
+    width: size,
+    height: size,
+    fit: BoxFit.cover,
+    errorBuilder: (_, _, _) => fallback == null ? _placeholder() : _image(fallback),
+  );
+
+  Widget _cover() {
+    if (path.isEmpty) return _placeholder();
+    final bucket = db.storage.from('listing-images');
+    final source = bucket.getPublicUrl(path);
+    if (!feedCover) return _image(source);
+    if (RegExp(r'-feed-v1\.(jpg|png|webp)$').hasMatch(path)) {
+      return _image(bucket.getPublicUrl('$path.feed.jpg'), fallback: source);
+    }
+    if (!_usesStaticFeedThumbnails) return _image(source);
+    return FutureBuilder<Map<String, String>>(
+      future: _feedThumbnailIndex,
+      builder: (_, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) return _placeholder();
+        final name = snapshot.data?[path];
+        if (name == null || !RegExp(r'^[a-f0-9]{24}\.jpg$').hasMatch(name)) {
+          return _image(source);
+        }
+        return _image(
+          Uri.base.resolve('/test/feed-thumbnails/$name').toString(),
+          fallback: source,
+        );
+      },
+    );
+  }
+
   @override
-  Widget build(BuildContext c) => ClipRRect(
+  Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(12),
-    child: path.isEmpty
-        ? Container(
-            width: size,
-            height: size,
-            color: const Color(0xFFF1ECE6),
-            child: const Icon(Icons.image_outlined),
-          )
-        : Image.network(
-            db.storage.from('listing-images').getPublicUrl(path),
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            errorBuilder: (_, e, s) => Container(
-              width: size,
-              height: size,
-              color: const Color(0xFFF1ECE6),
-              child: const Icon(Icons.image_outlined, color: Colors.grey),
-            ),
-          ),
+    child: _cover(),
   );
 }
 
@@ -2856,30 +2898,53 @@ class _Compose extends State<Compose> {
     }
     setState(() => busy = true);
     final paths = <String>[];
+    final uploaded = <String>[];
     String? videoPath;
     try {
       final uid = db.auth.currentUser!.id;
       final stamp = DateTime.now().microsecondsSinceEpoch;
-      for (final (index, photo) in photos.indexed) {
-        final extension = switch (photo.mime) {
+      final bucket = db.storage.from('listing-images');
+
+      Future<void> uploadPhoto(
+        Uint8List original,
+        String mime,
+        String stem, {
+        required bool cover,
+      }) async {
+        final thumbnail = cover ? await encodeListingJpeg(original, mime, 480, true) : null;
+        final resized = mime == 'image/jpeg' && original.length > 450000
+            ? await encodeListingJpeg(original, mime, 1600, false)
+            : null;
+        final bytes = resized != null && resized.length < original.length ? resized : original;
+        final extension = switch (mime) {
           'image/png' => 'png',
           'image/webp' => 'webp',
           _ => 'jpg',
         };
-        final origin = photo.captured ? '-passy-capture' : '';
-        final path = '$uid/$stamp-$index$origin.$extension';
-        await db.storage.from('listing-images').uploadBinary(
-          path,
-          photo.bytes,
-          fileOptions: FileOptions(contentType: photo.mime),
-        );
+        var path = '$uid/$stem.$extension';
+        if (thumbnail != null && thumbnail.isNotEmpty && thumbnail.length < bytes.length) {
+          final markedPath = '$uid/$stem-feed-v1.$extension';
+          final thumbnailPath = '$markedPath.feed.jpg';
+          try {
+            await bucket.uploadBinary(thumbnailPath, thumbnail,
+              fileOptions: const FileOptions(contentType: 'image/jpeg'));
+            uploaded.add(thumbnailPath);
+            path = markedPath;
+          } catch (_) {
+            // A thumbnail upload failure can still use the full-size cover.
+          }
+        }
+        await bucket.uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime));
+        uploaded.add(path);
         paths.add(path);
       }
+
+      for (final (index, photo) in photos.indexed) {
+        final origin = photo.captured ? '-passy-capture' : '';
+        await uploadPhoto(photo.bytes, photo.mime, '$stamp-$index$origin', cover: index == 0);
+      }
       if (photos.isEmpty) {
-        final coverPath = '$uid/$stamp-video-cover.jpg';
-        await db.storage.from('listing-images').uploadBinary(coverPath, videoCover!,
-          fileOptions: const FileOptions(contentType: 'image/jpeg'));
-        paths.add(coverPath);
+        await uploadPhoto(videoCover!, 'image/jpeg', '$stamp-video-cover', cover: true);
       }
       if (video != null) videoPath = await uploadPassyMedia('listing-videos', video!);
       await db.from('listings').insert({
@@ -2903,9 +2968,9 @@ class _Compose extends State<Compose> {
       if (videoPath != null) {
         try { await db.storage.from('listing-videos').remove([videoPath]); } catch (_) {}
       }
-      if (paths.isNotEmpty) {
+      if (uploaded.isNotEmpty) {
         try {
-          await db.storage.from('listing-images').remove(paths);
+          await db.storage.from('listing-images').remove(uploaded);
         } catch (_) {}
       }
       if (mounted) notice(context, friendly(e));

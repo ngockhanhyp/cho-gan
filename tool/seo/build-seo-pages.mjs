@@ -10,6 +10,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildFeedThumbnails } from './feed-thumbnails.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -238,6 +239,9 @@ const publicItems = (await loadListings()).filter((l) =>
   /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(l.id) &&
   ['available', 'reserved', 'sold'].includes(l.status)
 );
+if (NOINDEX && !FIXTURE) {
+  await buildFeedThumbnails({ output: OUT, listings: publicItems, storageOrigin: SUPABASE_URL });
+}
 const isIndexable = (l) => l.status !== 'sold' && looksReal(l);
 const all = publicItems.filter(isIndexable);
 for (const l of publicItems) {

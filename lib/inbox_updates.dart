@@ -13,6 +13,7 @@ class InboxUpdates {
   Map<dynamic, dynamic> consignmentStatus = {};
   SharedPreferences? prefs;
   Map<String, Map<String, dynamic>> latest = {};
+  String? _lastInboxRows;
   final read = <String, String>{};
   Map<String, String> meetingEvents = {};
   final readMeetings = <String, String>{};
@@ -170,7 +171,7 @@ class InboxUpdates {
     final uid = db.auth.currentUser?.id;
     if (uid == null) {
       if (account != null) {
-        home.setState(() { account = null; latest = {}; meetingEvents = {}; read.clear(); readMeetings.clear(); });
+        home.setState(() { account = null; _lastInboxRows = null; latest = {}; meetingEvents = {}; read.clear(); readMeetings.clear(); });
         home.inboxRevision.value++;
       }
       return;
@@ -215,8 +216,11 @@ class InboxUpdates {
         final saved = prefs?.getString('passy.inbox.$uid.$id');
         if (saved != null) read[id] = saved;
       }
+      final snapshot = jsonEncode(rows);
+      if (account == uid && snapshot == _lastInboxRows && mapEquals(meetingEvents, nextMeetings)) return;
       home.setState(() {
         account = uid;
+        _lastInboxRows = snapshot;
         latest = next;
         meetingEvents = nextMeetings;
         home.threads = rows.map((row) => {

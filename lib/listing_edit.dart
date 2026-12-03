@@ -291,7 +291,9 @@ class _ListingInquiries extends State<ListingInquiries> {
 MaterialPageRoute<void> _listingDetailRoute(Map<String, dynamic> item) =>
     MaterialPageRoute(
       settings: RouteSettings(name: listingRoute(item['id'] as String)),
-      builder: (_) => Detail(item: item),
+      builder: (_) => item.containsKey('description')
+          ? Detail(item: item)
+          : ListingLink(id: item['id'] as String),
     );
 
 MaterialPageRoute<void> _listingLinkRoute(RouteSettings settings) =>
