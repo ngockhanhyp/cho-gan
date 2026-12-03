@@ -1,17 +1,5 @@
 part of 'cloud_app.dart';
 
-const districtWards = <String, List<String>>{
-  'Cầu Giấy': ['Cầu Giấy', 'Nghĩa Đô', 'Yên Hòa'],
-  'Ba Đình': ['Ba Đình', 'Ngọc Hà', 'Giảng Võ'],
-  'Hoàn Kiếm': ['Hoàn Kiếm', 'Cửa Nam'],
-  'Đống Đa': ['Đống Đa', 'Láng', 'Ô Chợ Dừa', 'Kim Liên', 'Văn Miếu - Quốc Tử Giám'],
-  'Tây Hồ': ['Tây Hồ', 'Phú Thượng'],
-  'Hai Bà Trưng': ['Hai Bà Trưng', 'Vĩnh Tuy', 'Bạch Mai'],
-  'Long Biên': ['Long Biên', 'Bồ Đề', 'Việt Hưng', 'Phúc Lợi'],
-  'Hoàng Mai': ['Hoàng Mai', 'Hoàng Liệt', 'Định Công', 'Tương Mai', 'Yên Sở'],
-  'Thanh Xuân': ['Thanh Xuân', 'Khương Đình', 'Phương Liệt'],
-};
-
 const nearbyCenters = <String, LatLng>{
   'Cầu Giấy': LatLng(21.034, 105.792),
   'Ba Đình': LatLng(21.035, 105.821),
@@ -23,13 +11,6 @@ const nearbyCenters = <String, LatLng>{
   'Hoàng Mai': LatLng(20.978, 105.851),
   'Thanh Xuân': LatLng(20.998, 105.807),
 };
-
-String marketDistrict(String area) {
-  for (final group in districtWards.entries) {
-    if (group.value.contains(area)) return group.key;
-  }
-  return area;
-}
 
 TileLayer marketTiles({bool preview = false}) => TileLayer(
   panBuffer: preview ? 0 : 1,
@@ -133,29 +114,19 @@ extension MarketHome on _Home {
           ],
         ))),
         const SizedBox(width: 6),
-        OutlinedButton.icon(
+        IconButton(
+          tooltip: active == 0 ? tr('Lọc') : tr('Lọc ($active)'),
           onPressed: openMarketFilters,
-          icon: const Icon(Icons.tune, size: 18),
-          label: Text(active == 0 ? 'Lọc' : 'Lọc ($active)'),
+          icon: Badge(
+            isLabelVisible: active > 0,
+            label: Text('$active'),
+            child: const Icon(Icons.tune),
+          ),
         ),
-        const SizedBox(width: 4),
-        PopupMenuButton<bool>(
-          tooltip: 'Kiểu hiển thị',
-          icon: Icon(marketListView ? Icons.view_agenda_outlined : Icons.grid_view),
-          initialValue: marketListView,
-          onSelected: setMarketView,
-          itemBuilder: (_) => [
-            CheckedPopupMenuItem(
-              value: false,
-              checked: !marketListView,
-              child: const PassyText('Lưới'),
-            ),
-            CheckedPopupMenuItem(
-              value: true,
-              checked: marketListView,
-              child: const PassyText('Danh sách'),
-            ),
-          ],
+        IconButton(
+          tooltip: tr('Kiểu hiển thị'),
+          onPressed: () => setMarketView(!marketListView),
+          icon: Icon(marketListView ? Icons.grid_view : Icons.view_agenda_outlined),
         ),
       ])),
     );
@@ -281,7 +252,7 @@ extension MarketHome on _Home {
     final publicListings = mapRows.where(
       (row) => row['status'] == 'available',
     );
-    final areaCenter = nearbyCenters[marketDistrict(area)];
+    final areaCenter = nearbyCenters[area];
     final allPins = _groupListingPins(publicListings);
     final center =
         browseCenter ??
@@ -543,29 +514,4 @@ extension MarketHome on _Home {
     }
   }
 
-  Widget districtDirectory() => sideCard('Khu vực Hà Nội', Column(
-    children: [
-      for (final group in districtWards.entries.take(showAllDistricts ? districtWards.length : 4))
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(left: 12),
-          title: PassyText(group.key),
-          children: [
-            for (final ward in group.value)
-              ListTile(
-                dense: true,
-                title: PassyText('Phường $ward'),
-                selected: area == ward,
-                onTap: () { setState(() { area = ward; browseCenter = null; wholeProvince = false; marketAreaPoint = null; }); refresh(); },
-              ),
-          ],
-        ),
-      TextButton.icon(
-        onPressed: () => setState(() => showAllDistricts = !showAllDistricts),
-        icon: Icon(showAllDistricts ? Icons.expand_less : Icons.expand_more),
-        label: PassyText(showAllDistricts ? 'Thu gọn' : 'Xem thêm quận'),
-      ),
-      TextButton(onPressed: pickArea, child: const PassyText('Tất cả phường, xã')),
-    ],
-  ));
 }

@@ -33,7 +33,8 @@ void main() {
     await t.tap(find.text('Chọn'));
     await t.pumpAndSettle();
     expect(platform.permissionRequests, 0);
-    await t.enterText(find.byType(TextField), 'Ba Đình');
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+    await t.enterText(find.byType(TextField), 'phuong ba dinh ha noi');
     await t.pumpAndSettle();
     final area = find.text(displayMarketArea('Ba Đình'));
     await t.ensureVisible(area);
@@ -43,6 +44,18 @@ void main() {
     expect(await loadPreferredPassyArea(), 'Ba Đình');
     expect(platform.permissionRequests, 0);
     expect(t.takeException(), isNull);
+  });
+
+  test('Search uses current communes and accepts province names', () {
+    expect(searchMarketAreaLabels('xa noi bai ha noi'), contains('Nội Bài'));
+    expect(searchMarketAreaLabels('nam tu liem'), isEmpty);
+    expect(searchMarketAreaLabels('da nang'), isNotEmpty);
+    expect(
+      searchMarketAreaLabels('da nang').every(
+        (area) => marketProvince(area) == 'Thành phố Đà Nẵng',
+      ),
+      isTrue,
+    );
   });
 
   test('Unknown saved area is ignored', () async {

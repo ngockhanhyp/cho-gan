@@ -309,6 +309,8 @@ const passyTranslations=<String,List<String>>{
 "Tên tòa nhà / khu chung cư":["Building or apartment complex name","건물·아파트 단지 이름"],
 "Tìm món ngay gần bạn":["Find items nearby","내 주변 물건 찾기"],
 "Tìm món đồ ở {0}":["Find items in {0}","{0}에서 물건 찾기"],
+"Tìm theo tỉnh, phường hoặc xã":["Search by province, ward or commune","성·동·면 검색"],
+"Kiểu hiển thị":["View mode","보기 방식"],
 "Tìm phường, xã…":["Search wards and communes…","동·면 검색…"],
 "Tình trạng món đồ":["Item condition","물건 상태"],
 "Tình trạng, thời gian đã dùng, khuyết điểm (nếu có), giờ và nơi tiện hẹn nhận…":["Condition, time used, flaws (if any), and a convenient pickup time and place…","상태, 사용 기간, 하자(있는 경우), 편한 수령 시간과 장소 등…"],

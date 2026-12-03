@@ -178,9 +178,6 @@ void main() {
         expect(productGrid, findsOneWidget);
         await t.tap(mode);
         await t.pumpAndSettle();
-        expect(find.byType(CheckedPopupMenuItem<bool>), findsNWidgets(2));
-        await t.tap(find.text('Danh sách'));
-        await t.pumpAndSettle();
         expect(productGrid, findsNothing);
         expect(
           find.byWidgetPredicate(
@@ -198,8 +195,6 @@ void main() {
         );
 
         await t.tap(mode);
-        await t.pumpAndSettle();
-        await t.tap(find.text('Lưới'));
         await t.pumpAndSettle();
         expect(productGrid, findsOneWidget);
         expect(t.takeException(), isNull);

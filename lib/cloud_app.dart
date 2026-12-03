@@ -481,7 +481,6 @@ class _Home extends State<Home> {
   bool marketListView = false;
   bool marketViewChanged = false;
   static const marketViewPreference = 'passy.market.list-view';
-  bool showAllDistricts = false;
   bool introductionOpen = false;
   final listingAnchor = GlobalKey();
   int accountSection = 0;
@@ -1303,7 +1302,7 @@ class _Home extends State<Home> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ListingImage(path: listing['image_path'] ?? '', size: 96, feedCover: true),
+                ListingImage(path: listing['image_path'] ?? '', size: 116, feedCover: true),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -1459,8 +1458,11 @@ class _Home extends State<Home> {
   Widget sidebar() {
     return Column(
       children: [
-        if (marketProvince(area) == hanoiProvince) districtDirectory() else
-          ListTile(leading: const Icon(Icons.location_city),title: const Text('Tìm theo tỉnh, phường hoặc xã'), onTap: pickArea),
+        ListTile(
+          leading: const Icon(Icons.location_city),
+          title: const PassyText('Tìm theo tỉnh, phường hoặc xã'),
+          onTap: pickArea,
+        ),
         sideCard(
           'Giao dịch an toàn',
           Column(

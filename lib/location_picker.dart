@@ -216,7 +216,6 @@ Future<String?> loadPreferredPassyArea() async {
 /// Never use these points as district polygons or a listing's coordinates.
 const _areaReferencePoints = <String, (double, double)>{
   'Cầu Giấy': (21.0369, 105.7826),
-  'Nam Từ Liêm': (21.0167, 105.7570),
   'Ba Đình': (21.0364, 105.8284),
   'Thanh Xuân': (20.9940, 105.8110),
 };
@@ -304,7 +303,7 @@ class _LocationPickerState extends State<_LocationPicker> {
   bool canOpenSettings = false;
   List<NearbyAreaSuggestion> suggestions = [];
   String query = '';
-  late String province = marketProvince(widget.currentArea) ?? hanoiProvince;
+  String get defaultProvince => marketProvince(widget.currentArea) ?? hanoiProvince;
 
   Future<void> locate() async {
     setState(() {
@@ -356,7 +355,7 @@ class _LocationPickerState extends State<_LocationPicker> {
         message = position.accuracy > 3000
             ? 'Vị trí nhận được chưa đủ chính xác để gợi ý. Hãy chọn khu vực bằng tay.'
             : nearby.isEmpty
-            ? 'Chưa có gợi ý tại vị trí này. Chọn tỉnh, thành phố và phường hoặc xã bên dưới.'
+            ? 'Chưa có gợi ý tại vị trí này. Tìm tỉnh, phường hoặc xã trong ô tìm kiếm.'
             : 'Đã tìm được các khu vực gần bạn. Hãy chọn khu vực muốn xem tin.';
       });
     } on TimeoutException {
@@ -399,12 +398,12 @@ class _LocationPickerState extends State<_LocationPicker> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final suggestedNames = suggestions.map((entry) => entry.area).toSet();
     final normalizedQuery = _searchKey(query);
-    final localAreas = normalizedQuery.isEmpty ? marketAreasByProvince[province]! :
-      [for (final group in [province,...marketAreasByProvince.keys.where((p)=>p!=province)])
-        for(final area in marketAreasByProvince[group]!)
-          if(_searchKey('$area $group').contains(normalizedQuery)) area].take(100).toList();
+    final localAreas = normalizedQuery.isEmpty
+        ? marketAreasByProvince[defaultProvince]!
+        : searchMarketAreaLabels(query, limit: 100);
+    final showHanoi = !widget.forListing &&
+        (normalizedQuery.isEmpty || _searchKey(hanoiMarket).contains(normalizedQuery));
     return SafeArea(
       child: SizedBox(
         height: math.min(MediaQuery.sizeOf(context).height * .82, 720),
@@ -437,109 +436,97 @@ class _LocationPickerState extends State<_LocationPicker> {
                 onChanged: (value) => setState(() => query = value),
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),
-                  hintText: tr('Tìm phường, xã…'),
+                  hintText: tr('Tìm theo tỉnh, phường hoặc xã'),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: DropdownButtonFormField<String>(
-                initialValue: province, isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Tỉnh / thành phố'),
-                items: [for (final name in marketAreasByProvince.keys)
-                  DropdownMenuItem(value: name, child: Text(name))],
-                onChanged: (value) { if (value != null) setState(() => province = value); },
-              ),
-            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                 children: [
-                  const SizedBox(height: 8),
-                  const PassyText(
-                    'Chọn phường hoặc xã để xem chợ quanh khu vực đó.',
-                    style: TextStyle(fontSize: 15),
-                  ),
-                  const SizedBox(height: 20),
-                  FilledButton.icon(
-                    onPressed: locating ? null : locate,
-                    icon: locating
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.my_location_rounded, size: 20),
-                    label: PassyText(
-                      locating ? 'Đang lấy vị trí…' : 'Dùng vị trí hiện tại',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  PassyText(
-                    'Chỉ lấy vị trí khi bạn bấm nút. Passy dùng dịch vụ bản đồ để gợi ý khu vực từ tọa độ. Bạn chọn khu vực muốn dùng.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      height: 1.5,
-                    ),
-                  ),
-                  if (message != null) ...[
-                    const SizedBox(height: 16),
-                    Semantics(
-                      liveRegion: true,
-                      child: Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: PassyText(
-                          message!,
-                          style: const TextStyle(height: 1.5),
-                        ),
-                      ),
-                    ),
-                  ],
-                  if (canOpenSettings && !kIsWeb)
-                    TextButton(
-                      onPressed: () async {
-                        await Geolocator.openAppSettings();
-                      },
-                      child: const PassyText('Mở cài đặt quyền vị trí'),
-                    ),
-                  if (suggestions.isNotEmpty) ...[
-                    const SizedBox(height: 24),
+                  if (normalizedQuery.isEmpty) ...[
+                    const SizedBox(height: 8),
                     const PassyText(
-                      'Gợi ý gần vị trí của bạn',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                      'Chọn phường hoặc xã để xem chợ quanh khu vực đó.',
+                      style: TextStyle(fontSize: 15),
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                      onPressed: locating ? null : locate,
+                      icon: locating
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.my_location_rounded, size: 20),
+                      label: PassyText(
+                        locating ? 'Đang lấy vị trí…' : 'Dùng vị trí hiện tại',
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 10),
                     PassyText(
-                      'Hãy xác nhận tên phường, xã trước khi chọn.',
+                      'Chỉ lấy vị trí khi bạn bấm nút. Passy dùng dịch vụ bản đồ để gợi ý khu vực từ tọa độ. Bạn chọn khu vực muốn dùng.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
+                        height: 1.5,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    for (final entry in suggestions)
-                      _areaTile(entry.area, suggested: true),
+                    if (message != null) ...[
+                      const SizedBox(height: 16),
+                      Semantics(
+                        liveRegion: true,
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: PassyText(
+                            message!,
+                            style: const TextStyle(height: 1.5),
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (canOpenSettings && !kIsWeb)
+                      TextButton(
+                        onPressed: () async {
+                          await Geolocator.openAppSettings();
+                        },
+                        child: const PassyText('Mở cài đặt quyền vị trí'),
+                      ),
+                    if (suggestions.isNotEmpty) ...[
+                      const SizedBox(height: 24),
+                      const PassyText(
+                        'Gợi ý gần vị trí của bạn',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      PassyText(
+                        'Hãy xác nhận tên phường, xã trước khi chọn.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final entry in suggestions)
+                        _areaTile(entry.area, suggested: true),
+                    ],
+                    const SizedBox(height: 24),
                   ],
-                  const SizedBox(height: 24),
-                  if (!widget.forListing && normalizedQuery.isEmpty) ...[
+                  if (!widget.forListing && normalizedQuery.isEmpty)
                     _areaTile(nationwideMarket),
-                    if (province == hanoiProvince) _areaTile(hanoiMarket),
-                  ],
-                  if (localAreas.isEmpty) const PassyText('Không tìm thấy khu vực.'),
+                  if (showHanoi) _areaTile(hanoiMarket),
+                  if (localAreas.isEmpty && !showHanoi)
+                    const PassyText('Không tìm thấy khu vực.'),
                   for (final area in localAreas) _areaTile(area),
-                  if (province == hanoiProvince)
-                    for (final area in legacyPassyAreas)
-                      if (!localAreas.contains(area) && !suggestedNames.contains(area) &&
-                          area.toLowerCase().contains(normalizedQuery)) _areaTile(area),
                   const SizedBox(height: 12),
                   PassyText(
                     'Tên khu vực dùng để tìm tin đăng, không xác nhận nơi cư trú.',
@@ -632,12 +619,31 @@ Future<String?> suggestedMarketArea(double lat,double lng) async {
 String _areaLookupKey(String value) => _searchKey(value)
     .replaceFirst(RegExp(r'^(tinh|thanh pho|phuong|xa|dac khu|tp[.]?)\s+'), '');
 
-List<String> searchMarketAreaLabels(String query) {
-  final normalized = _searchKey(query);
-  if (normalized.isEmpty) return const [];
-  return marketAreasByProvince.entries.expand((entry) => entry.value)
-      .where((area) => _searchKey(displayMarketArea(area).replaceAll(' · ', ' ')).contains(normalized.replaceAll(' · ', ' ')) ||
-          _searchKey(area).contains(normalized)).take(25).toList();
+final _marketAreaSearchIndex = [
+  for (final province in vietnamAreas.entries)
+    for (final unit in province.value.values)
+      (
+        label: officialMarketArea(province.key, unit),
+        name: _searchKey(unit),
+        text: _searchKey('$unit ${province.key}'),
+      ),
+];
+
+List<String> searchMarketAreaLabels(String query, {int limit = 25}) {
+  final words = _searchKey(query).split(RegExp(r'[^a-z0-9]+'))
+      .where((word) => word.isNotEmpty).toList();
+  if (words.isEmpty) return const [];
+  final phrase = words.join(' ');
+  final primary = <String>[];
+  final secondary = <String>[];
+  for (final entry in _marketAreaSearchIndex) {
+    if (entry.name.contains(phrase)) {
+      primary.add(entry.label);
+    } else if (words.every(entry.text.contains)) {
+      secondary.add(entry.label);
+    }
+  }
+  return [...primary, ...secondary].take(limit).toList();
 }
 
 Future<(double, double)?> findMarketAreaCenter(String label) async {
