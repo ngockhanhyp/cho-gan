@@ -1,3 +1,4 @@
+import 'market_map_viewport.dart';
 import 'package:flutter/widgets.dart';
 
 const googleEmbedEnabled = false;
@@ -28,6 +29,7 @@ class GoogleListingsMap extends StatelessWidget {
     required String points,
     required void Function(int) onGroup,
     required void Function(double, double) onMove,
+    ValueChanged<MarketMapViewport>? onViewport,
     bool preview = false,
     bool fitPins = false,
   });

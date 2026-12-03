@@ -1,3 +1,4 @@
+import 'market_map_viewport.dart';
 import 'dart:js_interop';
 
 import 'package:flutter/widgets.dart';
@@ -181,6 +182,7 @@ class GoogleListingsMap extends StatefulWidget {
   final void Function(int) onGroup;
   final void Function(double, double) onMove;
   final bool preview, fitPins;
+  final ValueChanged<MarketMapViewport>? onViewport;
   const GoogleListingsMap({
     super.key,
     required this.lat,
@@ -189,6 +191,7 @@ class GoogleListingsMap extends StatefulWidget {
     required this.points,
     required this.onGroup,
     required this.onMove,
+    this.onViewport,
     this.preview = false,
     this.fitPins = false,
   });
@@ -204,8 +207,15 @@ class _GoogleGroups extends State<GoogleListingsMap> {
       final cb = ((JSNumber index) {
         if (mounted) widget.onGroup(index.toDartInt);
       }).toJS;
-      final move = ((JSNumber lat, JSNumber lng) {
-        if (mounted) widget.onMove(lat.toDartDouble, lng.toDartDouble);
+      final move = ((JSNumber lat, JSNumber lng, JSNumber south, JSNumber west,
+          JSNumber north, JSNumber east, JSNumber zoom) {
+        if (!mounted) return;
+        widget.onMove(lat.toDartDouble, lng.toDartDouble);
+        widget.onViewport?.call((
+          lat: lat.toDartDouble, lng: lng.toDartDouble,
+          south: south.toDartDouble, west: west.toDartDouble,
+          north: north.toDartDouble, east: east.toDartDouble, zoom: zoom.toDartDouble,
+        ));
       }).toJS;
       final element = node as web.HTMLElement;
       final lat = widget.lat.toJS, lng = widget.lng.toJS;

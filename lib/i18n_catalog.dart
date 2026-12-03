@@ -1,5 +1,11 @@
 // Generated from locales/app.json using node tool/generate_locales.cjs.
 const passyTranslations=<String,List<String>>{
+"{0} đã mua":["Purchased: {0}", "구매 {0}건"],
+"Đã mua":["Purchased", "구매 완료"],
+"Chưa có giao dịch mua hoàn tất":["No completed purchases yet", "완료된 구매가 없어요"],
+"Xác nhận đã giao dịch?":["Confirm the handover?", "거래 완료를 확인할까요?"],
+"Chỉ xác nhận nếu bạn đã giao món cho người mua.":["Confirm once you have handed the item to the buyer.", "구매자에게 물건을 전달한 뒤 확인해 주세요."],
+"Chỉ xác nhận nếu bạn đã nhận món từ người bán.":["Confirm once you have received the item from the seller.", "판매자에게 물건을 받은 뒤 확인해 주세요."],
 "Độ uy tín":["Reputation", "신뢰도"],
 "Món đang trưng bày":["Current listings", "판매 중인 물품"],
 "Chưa có món đang trưng bày":["No current listings", "판매 중인 물품이 없어요"],
@@ -303,6 +309,8 @@ const passyTranslations=<String,List<String>>{
 "Tên tòa nhà / khu chung cư":["Building or apartment complex name","건물·아파트 단지 이름"],
 "Tìm món ngay gần bạn":["Find items nearby","내 주변 물건 찾기"],
 "Tìm món đồ ở {0}":["Find items in {0}","{0}에서 물건 찾기"],
+"Tìm theo tỉnh, phường hoặc xã":["Search by province, ward or commune","성·동·면 검색"],
+"Kiểu hiển thị":["View mode","보기 방식"],
 "Tìm phường, xã…":["Search wards and communes…","동·면 검색…"],
 "Tình trạng món đồ":["Item condition","물건 상태"],
 "Tình trạng, thời gian đã dùng, khuyết điểm (nếu có), giờ và nơi tiện hẹn nhận…":["Condition, time used, flaws (if any), and a convenient pickup time and place…","상태, 사용 기간, 하자(있는 경우), 편한 수령 시간과 장소 등…"],

@@ -60,11 +60,20 @@ window.passyListingsMap = async (node,key,lat,lng,zoom,points,onGroup,onMove,pre
     map.fitBounds(bounds,{top:28,right:28,bottom:preview?76:28,left:28});
     google.maps.event.addListenerOnce(map,'idle',()=>{if (map.getZoom()>14) map.setZoom(14);});
   }
-  const markers = groups.map(([lat,lng,count],i) => {
-    const marker = new google.maps.Marker({map,position:{lat,lng},label:String(count)});
+  const markers = groups.map(([lat,lng,count,imageUrl],i) => {
+    const marker = new google.maps.Marker({
+      map, position:{lat,lng},
+      ...(imageUrl ? {icon:{url:imageUrl,scaledSize:new google.maps.Size(40,40)}} : {label:String(count)}),
+    });
     marker.addListener('click',()=>onGroup(i));
     return marker;
   });
-  const idle=map.addListener('idle',()=>{const center=map.getCenter(); if(center) onMove(center.lat(),center.lng());});
+  const idle=map.addListener('idle',()=>{
+    const center=map.getCenter(), bounds=map.getBounds();
+    if(!preview && center && bounds) {
+      const sw=bounds.getSouthWest(), ne=bounds.getNorthEast();
+      onMove(center.lat(),center.lng(),sw.lat(),sw.lng(),ne.lat(),ne.lng(),map.getZoom());
+    }
+  });
   return () => {idle.remove(); markers.forEach(marker=>{google.maps.event.clearInstanceListeners(marker);marker.setMap(null);});};
 };

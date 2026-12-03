@@ -1,3 +1,4 @@
+import 'market_map_viewport.dart';
 import 'i18n.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -5,16 +6,16 @@ import 'dart:math' show Random;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'package:http/http.dart' as http;
 
-import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb, mapEquals;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'listing_photo_stub.dart' if (dart.library.js_interop) 'listing_photo_web.dart';
 import 'listing_video_stub.dart' if (dart.library.js_interop) 'listing_video_web.dart';
 import 'passy_camera_stub.dart' if (dart.library.js_interop) 'passy_camera_web.dart';
 import 'package:latlong2/latlong.dart';
@@ -91,8 +92,21 @@ String friendly(Object e) {
   return 'Không kết nối được. Kiểm tra mạng và thử lại.';
 }
 
-void notice(BuildContext c, String text) =>
-    ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: PassyText(text)));
+void notice(BuildContext context, String text, {SnackBarAction? action}) {
+  final messenger = ScaffoldMessenger.of(context);
+  final width = MediaQuery.sizeOf(context).width;
+  final inset = ((width - 420) / 2).clamp(12.0, double.infinity);
+  messenger
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(
+      content: PassyText(text),
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      duration: Duration(seconds: action == null ? 2 : 3),
+      action: action,
+    ));
+}
 
 const ink = Color(0xFF1A1C20);
 const muted = Color(0xFF6B7078);
@@ -109,12 +123,12 @@ Widget emoji(String name, double size) => SvgPicture.asset(
 
 const categoryIcons = {
   'Tất cả': 'all',
-  'Nội thất': 'couch',
+  'Thời trang': 'tshirt',
   'Điện tử': 'laptop',
   'Gia dụng': 'pot',
-  'Sách': 'books',
-  'Thời trang': 'tshirt',
   'Đồ em bé': 'all',
+  'Nội thất': 'couch',
+  'Sách': 'books',
   'Thể thao': 'all',
   'Khác': 'all',
 };
@@ -395,7 +409,7 @@ class StatusBadge extends StatelessWidget {
     final (text, color) = switch (status) {
       'sold' => ('Đã bán', ink),
       'reserved' => ('Đang hẹn', const Color(0xFF2E9E6B)),
-      'hidden' => ('Đã ẩn', muted),
+      'hidden' => ('Đã xóa', muted),
       _ => ('Đang bán', brand),
     };
     return Container(
@@ -478,10 +492,10 @@ class _Home extends State<Home> {
   bool passyHandledOnly = false;
   String marketSort = 'default';
   final feedScroll = ScrollController();
-  final resultsRow = GlobalKey();
-  final mapSidebar = GlobalKey();
-  final marketToolbarAnchor = GlobalKey();
-  bool showAllDistricts = false;
+  final marketSearchController = TextEditingController();
+  bool marketListView = false;
+  bool marketViewChanged = false;
+  static const marketViewPreference = 'passy.market.list-view';
   bool introductionOpen = false;
   final listingAnchor = GlobalKey();
   int accountSection = 0;
@@ -537,11 +551,15 @@ class _Home extends State<Home> {
   @override
   void initState() {
     super.initState();
+    if (_usesStaticFeedThumbnails) unawaited(_feedThumbnailIndex);
+    unawaited(restoreMarketView());
     refresh();
     inboxUpdates.start();
     unawaited(refreshStaff());
     staffTimer = Timer.periodic(const Duration(seconds: 20), (_) => refreshStaff(announce: true));
-    if (kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) => requestFirstVisitLocation());
+    if (kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && isWide(context)) unawaited(requestFirstVisitLocation());
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => maybeIntroducePassy());
     if (widget.authMessage != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -552,7 +570,10 @@ class _Home extends State<Home> {
     auth = db.auth.onAuthStateChange.listen((state) {
       if (mounted && centerAccount != db.auth.currentUser?.id) {
         centerAccount = db.auth.currentUser?.id;
-        setState(() => browseCenter = null);
+        setState(() {
+          browseCenter = null;
+          favorites = {};
+        });
       }
       refresh();
       unawaited(refreshStaff());
@@ -579,81 +600,106 @@ class _Home extends State<Home> {
     inboxUpdates.dispose();
     inboxRevision.dispose();
     feedScroll.dispose();
+    marketSearchController.dispose();
     super.dispose();
   }
 
   Future<void> refresh() async {
     final version = ++refreshVersion;
-    unawaited(refreshNearbyPreview());
     final currentArea = area;
     final expanded = wholeProvince;
+    final uid = db.auth.currentUser?.id;
+    bool current() => mounted && version == refreshVersion && db.auth.currentUser?.id == uid;
+
+    var publicRows = <Map<String, dynamic>>[];
+    var ownRows = <Map<String, dynamic>>[];
+    void showListings() {
+      if (!current()) return;
+      final merged = {for (final row in [...publicRows, ...ownRows]) row['id']: row};
+      final ordered = merged.values.toList()
+        ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
+      setState(() {
+        listings = ordered;
+        loading = false;
+        error = null;
+      });
+    }
+
+    Future<void> loadAccount() async {
+      if (!current()) return;
+      if (uid == null) {
+        if (favorites.isNotEmpty) setState(() => favorites = {});
+        unawaited(inboxUpdates.load());
+        return;
+      }
+      await Future.wait([
+        inboxUpdates.load(),
+        () async {
+          try {
+            ownRows = await db.from('listings').select('*,profiles!owner_id(name)')
+                .eq('owner_id', uid).order('created_at', ascending: false);
+            if (publicRows.isNotEmpty || (current() && !loading)) showListings();
+          } catch (_) {
+            // Account data can be retried independently of the public feed.
+          }
+        }(),
+        () async {
+          try {
+            final rows = await db.from('favorites').select('listing_id').eq('user_id', uid);
+            if (current()) setState(() => favorites = rows.map((row) => row['listing_id'] as String).toSet());
+          } catch (_) {
+            // Keep the current favorite state across a network interruption.
+          }
+        }(),
+      ]);
+    }
+
     try {
-      var data = await db
-          .from('listings')
-          .select('*,profiles!owner_id(name)')
-          .order('created_at', ascending: false)
-          .limit(200);
-      final province = marketProvince(currentArea);
-      if (isListingMarketArea(currentArea) || currentArea == hanoiMarket) {
+      final local = isListingMarketArea(currentArea) || currentArea == hanoiMarket;
+      final firstBatch = !local && listings.isEmpty;
+      const feedFields = 'id,owner_id,title,price,category,area,image_path,status,created_at,pickup_lat,pickup_lng,handled_by_passy';
+      final latest = db.from('listings').select(feedFields)
+          .order('created_at', ascending: false).order('id', ascending: false);
+      if (local) {
+        final province = marketProvince(currentArea);
         final labels = expanded || currentArea == hanoiMarket
             ? {...?marketAreasByProvince[province], currentArea,
                 if (province == hanoiProvince) ...passyAreas}.toList()
             : [currentArea];
-        final chunks = await Future.wait([
+        final batches = await Future.wait([
+          latest.limit(200),
           for (var start = 0; start < labels.length; start += 40)
-            db.from('listings').select('*,profiles!owner_id(name)')
+            db.from('listings').select(feedFields)
                 .inFilter('area', labels.skip(start).take(40).toList())
                 .order('created_at', ascending: false).limit(200),
         ]);
-        final merged = {for (final item in [...data, ...chunks.expand((rows) => rows)]) item['id']: item};
-        data = merged.values.toList()
-          ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
+        publicRows = batches.expand((batch) => batch).toList();
+      } else if (firstBatch) {
+        publicRows = await latest.limit(24);
+      } else {
+        publicRows = await latest.limit(200);
       }
-      List<Map<String, dynamic>> t = [];
-      Set<String> f = {};
-      if (db.auth.currentUser != null) {
-        final mine = await db.from('listings').select('*,profiles!owner_id(name)')
-            .eq('owner_id', db.auth.currentUser!.id).order('created_at', ascending: false);
-        final merged = {for (final item in [...data, ...mine]) item['id']: item};
-        data = merged.values.toList()
-          ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
-        final rows = await db.from('favorites').select('listing_id');
-        f = rows.map((e) => e['listing_id'] as String).toSet();
-        t = await db
-            .from('conversations')
-            .select(inboxFields)
-            .order('created_at', ascending: false);
-      }
-      if (mounted && version == refreshVersion) {
-        setState(() {
-          listings = data;
-          threads = t
-              .map(
-                (row) => {
-                  ...row,
-                  'listings':
-                      row['listings'] ??
-                      {
-                        'title': 'Tin không còn hiển thị',
-                        'price': 0,
-                        'image_path': '',
-                      },
-                },
-              )
-              .toList();
-          favorites = f;
-          loading = false;
-          error = null;
-        });
-        inboxRevision.value++;
-      }
+      if (!current()) return;
+      showListings();
+      if (!kIsWeb || isWide(context)) unawaited(refreshNearbyPreview());
+      await Future.wait([
+        loadAccount(),
+        if (firstBatch && publicRows.length == 24)
+          () async {
+            try {
+              final remaining = await latest.range(24, 199);
+              publicRows = [...publicRows, ...remaining];
+              showListings();
+            } catch (_) {
+              // Keep the first page available if the rest fails to load.
+            }
+          }(),
+      ]);
     } catch (e) {
-      if (mounted && version == refreshVersion) {
-        setState(() {
-          error = friendly(e);
-          loading = false;
-        });
-      }
+      if (current()) setState(() {
+        error = friendly(e);
+        loading = false;
+      });
     }
   }
 
@@ -678,14 +724,6 @@ class _Home extends State<Home> {
   }
 
   static const areas = passyAreas;
-
-  Future<void> pickArea() async {
-    final selected = await showLocationPicker(context, currentArea: area, remember: false);
-    if (selected != null && mounted) {
-      setState(() { area = selected; wholeProvince = false; browseCenter = null; marketAreaPoint = null; });
-      await refresh();
-    }
-  }
 
   Future<void> compose({bool donation = false}) async {
     if (!await login() || !mounted) return;
@@ -713,6 +751,7 @@ class _Home extends State<Home> {
   }
 
   void browse(String cat) {
+    marketSearchController.clear();
     setState(() {
       page = 0;
       search = '';
@@ -848,6 +887,7 @@ class _Home extends State<Home> {
   );
 
   Widget searchBox({bool compact = false}) => TextField(
+    controller: marketSearchController,
     onChanged: (v) => setState(() {
       search = v;
       page = 0;
@@ -949,90 +989,88 @@ class _Home extends State<Home> {
   Widget feed(bool wide) {
     final shown = visibleMarketRows();
     final pad = wide ? 24.0 : 16.0;
-    return Stack(children: [RefreshIndicator(
+    final width = MediaQuery.sizeOf(context).width;
+    final gutter = pad + ((width - 1200) / 2).clamp(0.0, double.infinity);
+    final resultsWidth = width - gutter * 2 - (wide ? 320 : 0);
+    final results = marketResults(shown, wide, resultsWidth);
+    final map = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RepaintBoundary(child: nearbyMap(shown, wide: wide)),
+        const SizedBox(height: 12),
+        marketSearchSuggestions(),
+      ],
+    );
+    return RefreshIndicator(
       onRefresh: refresh,
-      child: ListView(
+      child: CustomScrollView(
         controller: feedScroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1200),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(pad, wide ? 28 : 12, pad, 40),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!wide) ...[
-                      searchBox(),
-                      const SizedBox(height: 8),
-                    ],
-                    if (search.isEmpty) ...[
-                      PassyStoryCarousel(
-                        onAction: exploreChapter,
-                        onPost: () => compose(),
-                      ),
-                      SizedBox(height: wide ? 28 : 20),
-                      services(wide),
-                      SizedBox(height: wide ? 28 : 20),
-                    ],
-                    if (search.isEmpty && transactionFilter == 'Cho tặng') ...[
-                      FilledButton.icon(
-                        onPressed: () => compose(donation: true),
-                        icon: const Icon(Icons.add),
-                        label: const PassyText('Đăng món cho tặng'),
-                      ),
-                      const SizedBox(height: 20),
-                    ],
-                    if (wide)
-                      Row(
-                        key: resultsRow,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: marketResults(shown, wide)),
-                          const SizedBox(width: 20),
-                          ListenableBuilder(listenable: feedScroll,
-                            child: SizedBox(key: mapSidebar, width: 300,
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  nearbyMap(shown, wide: true),
-                                  const SizedBox(height: 16),
-                                  sidebar(),
-                                ],
-                              ),
-                            ),
-                            builder: (context, child) => Transform.translate(
-                              offset: Offset(0, stickyMapOffset()), child: child),
-                          ),
-                        ],
-                      )
-                    else ...[
-                      nearbyMap(shown, wide: false),
-                      const SizedBox(height: 20),
-                      marketResults(shown, wide),
-                      const SizedBox(height: 32),
-                      sidebar(),
-                    ],
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, wide ? 28 : 12, gutter, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!wide) ...[
+                    searchBox(),
+                    const SizedBox(height: 8),
                   ],
-                ),
+                  if (search.isEmpty) ...[
+                    PassyStoryCarousel(
+                      onAction: exploreChapter,
+                      onPost: () => compose(),
+                    ),
+                    SizedBox(height: wide ? 28 : 20),
+                    services(wide),
+                    SizedBox(height: wide ? 28 : 20),
+                  ],
+                  if (search.isEmpty && transactionFilter == 'Cho tặng') ...[
+                    FilledButton.icon(
+                      onPressed: () => compose(donation: true),
+                      icon: const Icon(Icons.add),
+                      label: const PassyText('Đăng món cho tặng'),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+                  if (!wide) ...[
+                    map,
+                    const SizedBox(height: 20),
+                  ],
+                ],
               ),
             ),
           ),
-          footer(wide),
-          if (!wide) const SizedBox(height: 70),
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            sliver: wide
+                ? SliverCrossAxisGroup(slivers: [
+                    results,
+                    SliverConstrainedCrossAxis(
+                      maxExtent: 320,
+                      sliver: PinnedHeaderSliver(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [map, const SizedBox(height: 16), sidebar()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ])
+                : results,
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, 32, gutter, 40),
+            sliver: SliverToBoxAdapter(child: wide ? null : sidebar()),
+          ),
+          SliverToBoxAdapter(child: footer(wide)),
+          if (!wide) const SliverToBoxAdapter(child: SizedBox(height: 70)),
         ],
       ),
-    ),
-      Positioned(top: 0, left: 0, right: 0,
-        child: ListenableBuilder(listenable: feedScroll,
-          builder: (context, _) => marketToolbarPinned()
-            ? Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1200),
-                child: Padding(padding: EdgeInsets.only(left: pad, right: pad + (wide ? 320 : 0)),
-                  child: marketToolbar(pinned: true))))
-            : const SizedBox.shrink(),
-        ),
-      ),
-    ]);
+    );
   }
 
   Future<void> showPassyStory() async {
@@ -1166,11 +1204,13 @@ class _Home extends State<Home> {
     );
   }
 
-  Widget listingSection(List<Map<String, dynamic>> shown, bool wide) => Column(
-    key: listingAnchor,
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
+  Widget listingSection(List<Map<String, dynamic>> shown, bool wide, double width) {
+    final cols = wide ? (width / 210).floor().clamp(2, 4) : 2;
+    final spacing = wide ? 20.0 : 12.0;
+    return SliverMainAxisGroup(slivers: [
+      SliverToBoxAdapter(child: KeyedSubtree(
+        key: listingAnchor,
+        child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
@@ -1196,10 +1236,16 @@ class _Home extends State<Home> {
           ),
         ],
       ),
-      KeyedSubtree(key: marketToolbarAnchor, child: marketToolbar()),
-      const SizedBox(height: 12),
-      if (shown.isEmpty)
-        Container(
+      )),
+      PinnedHeaderSliver(child: marketToolbar()),
+      const SliverToBoxAdapter(child: SizedBox(height: 12)),
+      if (loading && shown.isEmpty)
+        const SliverToBoxAdapter(child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: CircularProgressIndicator()),
+        ))
+      else if (shown.isEmpty)
+        SliverToBoxAdapter(child: Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
           decoration: BoxDecoration(
@@ -1223,30 +1269,25 @@ class _Home extends State<Home> {
               FilledButton(onPressed: compose, child: const PassyText('Đăng tin ngay')),
             ],
           ),
+        ))
+      else if (marketListView)
+        SliverList.builder(
+          itemCount: shown.length,
+          itemBuilder: (_, index) => marketRow(shown[index]),
         )
       else
-        LayoutBuilder(
-          builder: (_, box) {
-            if (!wide && box.maxWidth < 310) {
-              return Column(children: shown.map(marketRow).toList());
-            }
-            final cols = wide ? (box.maxWidth / 210).floor().clamp(2, 4) : 2;
-            return GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: shown.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: cols,
-                crossAxisSpacing: wide ? 20 : 12,
-                mainAxisSpacing: wide ? 28 : 20,
-                mainAxisExtent: box.maxWidth / cols + 104,
-              ),
-              itemBuilder: (_, i) => card(shown[i]),
-            );
-          },
+        SliverGrid.builder(
+          itemCount: shown.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: spacing,
+            mainAxisSpacing: wide ? 28 : 20,
+            mainAxisExtent: (width - (cols - 1) * spacing) / cols + 110,
+          ),
+          itemBuilder: (_, index) => card(shown[index]),
         ),
-    ],
-  );
+    ]);
+  }
 
   String ago(dynamic iso) {
     final t = DateTime.tryParse('${iso ?? ''}');
@@ -1278,7 +1319,7 @@ class _Home extends State<Home> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ListingImage(path: listing['image_path'] ?? '', size: 96),
+                ListingImage(path: listing['image_path'] ?? '', size: 116, feedCover: true),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -1343,7 +1384,7 @@ class _Home extends State<Home> {
               children: [
                 Opacity(
                   opacity: status == 'Đã bán' ? 0.55 : 1,
-                  child: ListingImage(path: x['image_path'] ?? '', size: double.infinity),
+                  child: ListingImage(path: x['image_path'] ?? '', size: double.infinity, feedCover: true),
                 ),
                 if (status != null)
                   Positioned(
@@ -1431,11 +1472,39 @@ class _Home extends State<Home> {
     ),
   );
 
+  Widget marketSearchSuggestions() => sideCard(
+    'Gợi ý tìm kiếm',
+    Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (final keyword in const [
+          'Bàn học', 'Ghế', 'Quạt', 'Sách', 'Xe đạp', 'Tai nghe', 'Tủ', 'Đèn',
+        ])
+          ActionChip(
+            label: PassyText(keyword),
+            onPressed: () {
+              marketSearchController.text = keyword;
+              setState(() {
+                page = 0;
+                search = keyword;
+                category = 'Tất cả';
+              });
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                final anchor = listingAnchor.currentContext;
+                if (mounted && anchor != null) {
+                  Scrollable.ensureVisible(anchor, duration: const Duration(milliseconds: 220));
+                }
+              });
+            },
+          ),
+      ],
+    ),
+  );
+
   Widget sidebar() {
     return Column(
       children: [
-        if (marketProvince(area) == hanoiProvince) districtDirectory() else
-          ListTile(leading: const Icon(Icons.location_city),title: const Text('Tìm theo tỉnh, phường hoặc xã'), onTap: pickArea),
         sideCard(
           'Giao dịch an toàn',
           Column(
@@ -1877,32 +1946,76 @@ class MarketplaceListingTitle extends StatelessWidget {
   }
 }
 
+bool get _usesStaticFeedThumbnails => kIsWeb;
+
+Uri _feedThumbnailUrl(String name) =>
+    Uri.base.resolve('${passyBasePath(Uri.base)}feed-thumbnails/$name');
+
+Map<String, String> _availableFeedThumbnails = const {};
+
+late final Future<Map<String, String>> _feedThumbnailIndex = () async {
+  try {
+    final response = await http.get(_feedThumbnailUrl('index.json'))
+        .timeout(const Duration(seconds: 2));
+    if (response.statusCode != 200) return <String, String>{};
+    return _availableFeedThumbnails = Map<String, String>.from(jsonDecode(response.body) as Map);
+  } catch (_) {
+    return <String, String>{};
+  }
+}();
+
 class ListingImage extends StatelessWidget {
   final String path;
   final double size;
-  const ListingImage({super.key, required this.path, required this.size});
+  final bool feedCover;
+  const ListingImage({
+    super.key, required this.path, required this.size, this.feedCover = false,
+  });
+
+  Widget _placeholder() => Container(
+    width: size,
+    height: size,
+    color: const Color(0xFFF1ECE6),
+    child: const Icon(Icons.image_outlined),
+  );
+
+  Widget _image(String url, {String? fallback}) => Image.network(
+    url,
+    width: size,
+    height: size,
+    fit: BoxFit.cover,
+    errorBuilder: (_, _, _) => fallback == null ? _placeholder() : _image(fallback),
+  );
+
+  Widget _cover() {
+    if (path.isEmpty) return _placeholder();
+    final bucket = db.storage.from('listing-images');
+    final source = bucket.getPublicUrl(path);
+    if (!feedCover) return _image(source);
+    if (RegExp(r'-feed-v1\.(jpg|png|webp)$').hasMatch(path)) {
+      return _image(bucket.getPublicUrl('$path.feed.jpg'), fallback: source);
+    }
+    if (!_usesStaticFeedThumbnails) return _image(source);
+    return FutureBuilder<Map<String, String>>(
+      future: _feedThumbnailIndex,
+      builder: (_, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) return _placeholder();
+        final name = snapshot.data?[path];
+        if (name == null || !RegExp(r'^[a-f0-9]{24}\.jpg$').hasMatch(name)) {
+          return _image(source);
+        }
+        return _image(
+          _feedThumbnailUrl(name).toString(),
+          fallback: source,
+        );
+      },
+    );
+  }
+
   @override
-  Widget build(BuildContext c) => ClipRRect(
+  Widget build(BuildContext context) => ClipRRect(
     borderRadius: BorderRadius.circular(12),
-    child: path.isEmpty
-        ? Container(
-            width: size,
-            height: size,
-            color: const Color(0xFFF1ECE6),
-            child: const Icon(Icons.image_outlined),
-          )
-        : Image.network(
-            db.storage.from('listing-images').getPublicUrl(path),
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            errorBuilder: (_, e, s) => Container(
-              width: size,
-              height: size,
-              color: const Color(0xFFF1ECE6),
-              child: const Icon(Icons.image_outlined, color: Colors.grey),
-            ),
-          ),
+    child: _cover(),
   );
 }
 
@@ -2716,6 +2829,14 @@ class _Compose extends State<Compose> {
     super.dispose();
   }
 
+  Future<PassyMediaFile> prepareListingPhoto(PassyMediaFile photo) async {
+    if (photo.mime != 'image/jpeg' || photo.bytes.length <= 450000) return photo;
+    final resized = await encodeListingJpeg(photo.bytes, photo.mime, 1600, false);
+    return resized != null && resized.isNotEmpty && resized.length < photo.bytes.length
+        ? (bytes: resized, mime: photo.mime)
+        : photo;
+  }
+
   Future<void> pick({bool camera = false}) async {
     if (picking || busy || (photos.length >= photoLimit && (camera || !videoEnabled || video != null))) return;
     setState(() => picking = true);
@@ -2723,7 +2844,9 @@ class _Compose extends State<Compose> {
       if (camera) {
         final photo = await capturePassyMedia();
         if (photo == null || !mounted) return;
-        setState(() => photos.add((bytes: photo.bytes, mime: photo.mime, captured: kIsWeb)));
+        final prepared = await prepareListingPhoto(photo);
+        if (!mounted) return;
+        setState(() => photos.add((bytes: prepared.bytes, mime: prepared.mime, captured: kIsWeb)));
         return;
       }
       final picked = await pickMixedPassyMedia(
@@ -2734,15 +2857,20 @@ class _Compose extends State<Compose> {
       final clips = picked.files.where((file) => file.mime.startsWith('video/'));
       final selectedVideo = clips.firstOrNull;
       final cover = selectedVideo == null ? null : await listingVideoPoster(selectedVideo.bytes, selectedVideo.mime);
+      final prepared = <PassyMediaFile>[];
+      for (final file in picked.files.where((file) => file.mime.startsWith('image/'))
+          .take(photoLimit - photos.length)) {
+        if (!mounted) return;
+        prepared.add(await prepareListingPhoto(file));
+      }
       if (!mounted) return;
       setState(() {
         if (selectedVideo != null) {
           video = selectedVideo;
           videoCover = cover;
         }
-        photos.addAll(picked.files.where((file) => file.mime.startsWith('image/'))
-          .take(photoLimit - photos.length)
-          .map((file) => (bytes: file.bytes, mime: file.mime, captured: false)));
+        photos.addAll(prepared.map((file) =>
+          (bytes: file.bytes, mime: file.mime, captured: false)));
       });
       if (selectedVideo != null && cover == null && photos.isEmpty) {
         notice(context, 'Chưa lấy được ảnh bìa từ video này. Hãy chọn video khác hoặc thêm một ảnh.');
@@ -2770,30 +2898,50 @@ class _Compose extends State<Compose> {
     }
     setState(() => busy = true);
     final paths = <String>[];
+    final uploaded = <String>[];
     String? videoPath;
     try {
       final uid = db.auth.currentUser!.id;
       final stamp = DateTime.now().microsecondsSinceEpoch;
-      for (final (index, photo) in photos.indexed) {
-        final extension = switch (photo.mime) {
+      final bucket = db.storage.from('listing-images');
+
+      Future<void> uploadPhoto(
+        Uint8List bytes,
+        String mime,
+        String stem, {
+        required bool cover,
+      }) async {
+        final thumbnail = cover ? await encodeListingJpeg(bytes, mime, 480, true) : null;
+        final extension = switch (mime) {
           'image/png' => 'png',
           'image/webp' => 'webp',
           _ => 'jpg',
         };
-        final origin = photo.captured ? '-passy-capture' : '';
-        final path = '$uid/$stamp-$index$origin.$extension';
-        await db.storage.from('listing-images').uploadBinary(
-          path,
-          photo.bytes,
-          fileOptions: FileOptions(contentType: photo.mime),
-        );
+        var path = '$uid/$stem.$extension';
+        if (thumbnail != null && thumbnail.isNotEmpty && thumbnail.length < bytes.length) {
+          final markedPath = '$uid/$stem-feed-v1.$extension';
+          final thumbnailPath = '$markedPath.feed.jpg';
+          try {
+            await bucket.uploadBinary(thumbnailPath, thumbnail,
+              fileOptions: const FileOptions(contentType: 'image/jpeg'));
+            uploaded.add(thumbnailPath);
+            path = markedPath;
+          } catch (_) {
+            // A thumbnail upload failure can still use the full-size cover.
+          }
+        }
+        await bucket.uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime));
+        uploaded.add(path);
         paths.add(path);
       }
+
+      for (final (index, photo) in photos.indexed) {
+        final origin = photo.captured ? '-passy-capture' : '';
+        await uploadPhoto(photo.bytes, photo.mime, '$stamp-$index$origin', cover: index == 0);
+      }
       if (photos.isEmpty) {
-        final coverPath = '$uid/$stamp-video-cover.jpg';
-        await db.storage.from('listing-images').uploadBinary(coverPath, videoCover!,
-          fileOptions: const FileOptions(contentType: 'image/jpeg'));
-        paths.add(coverPath);
+        final poster = await prepareListingPhoto((bytes: videoCover!, mime: 'image/jpeg'));
+        await uploadPhoto(poster.bytes, poster.mime, '$stamp-video-cover', cover: true);
       }
       if (video != null) videoPath = await uploadPassyMedia('listing-videos', video!);
       await db.from('listings').insert({
@@ -2817,9 +2965,9 @@ class _Compose extends State<Compose> {
       if (videoPath != null) {
         try { await db.storage.from('listing-videos').remove([videoPath]); } catch (_) {}
       }
-      if (paths.isNotEmpty) {
+      if (uploaded.isNotEmpty) {
         try {
-          await db.storage.from('listing-images').remove(paths);
+          await db.storage.from('listing-images').remove(uploaded);
         } catch (_) {}
       }
       if (mounted) notice(context, friendly(e));
@@ -2975,7 +3123,7 @@ class _Compose extends State<Compose> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: ['Nội thất', 'Điện tử', 'Gia dụng', 'Đồ em bé', 'Thời trang', 'Sách', 'Thể thao', 'Khác']
+                children: categoryIcons.keys.skip(1)
                     .map(
                       (v) => ChoiceChip(
                         label: PassyText(v),
@@ -3110,16 +3258,22 @@ class _Detail extends State<Detail> {
   final mediaPager = PageController();
   bool saved = false;
   bool savingFavorite = false;
-  String? verifiedOwner;
+  String? verifiedOwner, verifiedModerator;
   late final StreamSubscription<AuthState> detailAuth;
 
   Future<void> _checkOwnerAccess() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
     try {
-      final allowed = await db.rpc('is_passy_owner') == true;
+      final roles = await Future.wait([
+        db.rpc('is_passy_owner'),
+        db.rpc('is_moderator'),
+      ]);
       if (mounted && db.auth.currentUser?.id == uid) {
-        setState(() => verifiedOwner = allowed ? uid : null);
+        setState(() {
+          verifiedOwner = roles[0] == true ? uid : null;
+          verifiedModerator = roles.contains(true) ? uid : null;
+        });
       }
     } catch (_) {
       // The regular listing view remains available when the role check fails.
@@ -3154,7 +3308,7 @@ class _Detail extends State<Detail> {
       final nextUser = db.auth.currentUser?.id;
       if (mounted && currentUser != nextUser) {
         currentUser = nextUser;
-        setState(() => verifiedOwner = null);
+        setState(() { verifiedOwner = null; verifiedModerator = null; });
         if (widget.item['_version'] != null) {
           Navigator.maybePop(context);
         } else {
@@ -3345,16 +3499,14 @@ class _Detail extends State<Detail> {
     }
   }
 
-  Future<void> status(String v) async {
+  Future<void> removeListing({required bool asModerator}) async {
+    if (busy) return;
     setState(() => busy = true);
     try {
-      await db
-          .from('listings')
-          .update({'status': v})
-          .eq('id', widget.item['id']);
-      if (mounted) setState(() => widget.item['status'] = v);
-    } catch (e) {
-      if (mounted) notice(context, friendly(e));
+      await confirmDeleteListing(context, widget.item,
+        asModerator: asModerator,
+        asSenior: verifiedOwner == db.auth.currentUser?.id,
+      );
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -3385,18 +3537,6 @@ class _Detail extends State<Detail> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DropdownButtonFormField<String>(
-            initialValue: x['status'],
-            decoration:  InputDecoration(labelText: tr('Trạng thái tin')),
-            items: const [
-              DropdownMenuItem(value: 'available', child: PassyText('Đang bán')),
-              DropdownMenuItem(value: 'reserved', child: PassyText('Đang hẹn')),
-              DropdownMenuItem(value: 'sold', child: PassyText('Đã bán')),
-              DropdownMenuItem(value: 'hidden', child: PassyText('Ẩn tin')),
-            ],
-            onChanged: busy ? null : (v) => status(v!),
-          ),
-          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(context, MaterialPageRoute(
               builder: (_) => ListingInquiries(item: x),
@@ -3451,7 +3591,10 @@ class _Detail extends State<Detail> {
   @override
   Widget build(BuildContext c) {
     final x = widget.item;
-    final mine = db.auth.currentUser?.id == x['owner_id'];
+    final uid = db.auth.currentUser?.id;
+    final mine = uid != null && uid == x['owner_id'];
+    final readOnly = listingReadOnly(x);
+    final canModerate = uid != null && verifiedModerator == uid;
     final wide = isWide(c);
     final seller = x['profiles']?['name'] ?? 'Thành viên';
     final description = x['description'] as String? ?? '';
@@ -3639,7 +3782,7 @@ class _Detail extends State<Detail> {
         ),
         if (wide) ...[
           const SizedBox(height: 24),
-          action(x, mine),
+          if (!readOnly) action(x, mine),
           if (canOffer)
             TextButton(onPressed: busy ? null : offerPrice, child: const PassyText('Đề xuất giá')),
         ],
@@ -3659,9 +3802,16 @@ class _Detail extends State<Detail> {
           if (verifiedOwner != null && verifiedOwner == db.auth.currentUser?.id)
             IconButton(tooltip: 'Sửa tin với quyền chủ Passy', onPressed: _editAsOwner,
               icon: const Icon(Icons.admin_panel_settings_outlined)),
-          IconButton(tooltip: tr('Sao chép liên kết'), onPressed: share, icon: const Icon(Icons.ios_share)),
-          if (wide && !mine && x['moderated'] != true) _favoriteButton(),
-          if (!mine)
+          if (!readOnly)
+            IconButton(tooltip: tr('Sao chép liên kết'), onPressed: share, icon: const Icon(Icons.ios_share)),
+          if (!readOnly && (mine || canModerate))
+            IconButton(
+              tooltip: 'Xóa bài',
+              onPressed: busy ? null : () => removeListing(asModerator: !mine),
+              icon: const Icon(Icons.delete_outline),
+            ),
+          if (!readOnly && wide && !mine) _favoriteButton(),
+          if (!readOnly && !mine)
             IconButton(tooltip: tr('Báo cáo tin'), onPressed: report, icon: const Icon(Icons.flag_outlined)),
           const SizedBox(width: 8),
         ],
@@ -3687,7 +3837,7 @@ class _Detail extends State<Detail> {
                 Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 32), child: info),
               ],
             ),
-      bottomNavigationBar: wide
+      bottomNavigationBar: wide || readOnly
           ? null
           : SafeArea(
               child: Container(

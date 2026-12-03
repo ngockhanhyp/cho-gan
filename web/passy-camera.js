@@ -39,3 +39,41 @@ window.passyCapturePhoto = async () => {
     stream.getTracks().forEach(track => track.stop());
   }
 };
+
+window.passyEncodeListingJpeg = async (bytes, mime, size, square) => {
+  const blob = new Blob([bytes], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const image = new Image();
+  try {
+    image.src = url;
+    await image.decode();
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+    const edge = Math.min(width, height);
+    const scale = Math.min(1, size / Math.max(width, height));
+    const canvas = document.createElement('canvas');
+    canvas.width = square ? Math.min(size, edge) : Math.max(1, Math.round(width * scale));
+    canvas.height = square ? canvas.width : Math.max(1, Math.round(height * scale));
+    const context = canvas.getContext('2d', { alpha: false });
+    context.fillStyle = 'white';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    if (square) {
+      context.drawImage(image, (width - edge) / 2, (height - edge) / 2, edge, edge,
+        0, 0, canvas.width, canvas.height);
+    } else {
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    }
+    const jpeg = await new Promise((resolve, reject) => {
+      canvas.toBlob(result => result ? resolve(result) : reject(new Error('JPEG encoding failed')),
+        'image/jpeg', square ? .76 : .85);
+    });
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(jpeg);
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};

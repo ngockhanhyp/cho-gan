@@ -25,6 +25,48 @@ extension _AccountHub on _Home {
         .where((item) => favorites.contains(item['id']))
         .toList();
 
+    List<Map<String, dynamic>> purchases() => [
+      for (final thread in threads)
+        if (thread['buyer_id'] == user.id &&
+            (thread['appointments'] as List?)?.any((row) =>
+                row['status'] == 'completed') == true)
+          thread,
+    ]..sort((a, b) => inboxUpdates.timestamp(b).compareTo(inboxUpdates.timestamp(a)));
+
+    void openPurchases() {
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => Scaffold(
+        appBar: AppBar(title: const PassyText('Đã mua')),
+        body: ValueListenableBuilder<int>(
+          valueListenable: inboxRevision,
+          builder: (context, _, _) {
+            final rows = db.auth.currentUser?.id == user.id ? purchases() : <Map<String, dynamic>>[];
+            return PageBody(maxWidth: 820, children: [
+              if (rows.isEmpty)
+                const ListTile(title: PassyText('Chưa có giao dịch mua hoàn tất')),
+              for (final thread in rows) ...[
+                ListTile(
+                  leading: ListingImage(path: thread['listings']['image_path'] ?? '', size: 48),
+                  title: MarketplaceListingTitle(thread['listings'] as Map<String, dynamic>),
+                  subtitle: PassyText(inboxCounterpart(thread, user.id)),
+                  onTap: () => openChatListing(context, thread),
+                  trailing: IconButton(
+                    tooltip: tr('Trò chuyện'),
+                    icon: const Icon(Icons.chat_bubble_outline),
+                    onPressed: () => Navigator.push(context, MaterialPageRoute<void>(
+                      builder: (_) => Chat(thread: thread,
+                        onRead: () => inboxUpdates.markRead(thread['id'] as String),
+                        onMeetingRead: () => inboxUpdates.markMeetingRead(thread['id'] as String)),
+                    )),
+                  ),
+                ),
+                const Divider(height: 1),
+              ],
+            ]);
+          },
+        ),
+      )));
+    }
+
     Future<void> openSettings() async {
       await Navigator.push(
         context,
@@ -80,7 +122,7 @@ extension _AccountHub on _Home {
     ];
     final donation = accountSection == 2;
     final recent = mine
-        .where((item) => listingIsGift(item) == donation)
+        .where((item) => !listingReadOnly(item) && listingIsGift(item) == donation)
         .take(4)
         .toList();
     final main = Column(
@@ -144,6 +186,11 @@ extension _AccountHub on _Home {
                       onOpen: () => openListing(item),
                       inquiryCount: listingInquiryCount(item['id']),
                       onInquiries: () => openInbox(listing: item),
+                      onDelete: !listingReadOnly(item)
+                          ? () async {
+                              if (await confirmDeleteListing(context, item) && mounted) await refresh();
+                            }
+                          : null,
                       onEdit: () async {
                         await Navigator.push(
                           context,
@@ -261,8 +308,12 @@ extension _AccountHub on _Home {
               safetyTips,
             ),
             _AccountMenuAction(Icons.logout_rounded, 'Đăng xuất', () async {
-              await db.auth.signOut();
-              if (mounted) await refresh();
+              try {
+                await db.auth.signOut();
+                if (mounted) notice(context, 'Đã đăng xuất');
+              } catch (error) {
+                if (mounted) notice(context, friendly(error));
+              }
             }, color: const Color(0xFFC62828)),
           ],
         ),
@@ -343,6 +394,10 @@ extension _AccountHub on _Home {
                       '${mine.where((item) => !listingIsGift(item) && item['status'] == 'sold').length} đã bán',
                     ),
                     onPressed: () => openListings(own: true, status: 'sold'),
+                  ),
+                  ActionChip(
+                    label: PassyText('${purchases().length} đã mua'),
+                    onPressed: openPurchases,
                   ),
                   ActionChip(
                     label: const PassyText('Hồ sơ công khai'),
@@ -499,12 +554,13 @@ class _AccountListingRow extends StatelessWidget {
     required this.item,
     required this.onOpen,
     this.onEdit,
+    this.onDelete,
     this.inquiryCount = 0,
     this.onInquiries,
   });
   final Map<String, dynamic> item;
   final VoidCallback onOpen;
-  final VoidCallback? onEdit, onInquiries;
+  final VoidCallback? onEdit, onInquiries, onDelete;
   final int inquiryCount;
 
   @override
@@ -532,17 +588,29 @@ class _AccountListingRow extends StatelessWidget {
           ),
       ],
     ),
-    trailing: onEdit == null
+    trailing: onEdit == null && onDelete == null
         ? const Icon(Icons.chevron_right)
         : PopupMenuButton<String>(
             tooltip: tr('Tùy chọn tin đăng'),
-            onSelected: (action) => action == 'edit' ? onEdit!() : onOpen(),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
+            onSelected: (action) {
+              switch (action) {
+                case 'edit': onEdit!();
+                case 'delete': onDelete?.call();
+                default: onOpen();
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
                 value: 'view',
                 child: PassyText('Xem tin và trạng thái'),
               ),
-              PopupMenuItem(value: 'edit', child: PassyText('Chỉnh sửa tin')),
+              if (onEdit != null)
+                const PopupMenuItem(value: 'edit', child: PassyText('Chỉnh sửa tin')),
+              if (onDelete != null)
+                PopupMenuItem(value: 'delete', child: Text(
+                  'Xóa bài',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                )),
             ],
           ),
     onTap: onOpen,
@@ -584,11 +652,16 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
     item: item,
     onOpen: () => open(item),
     inquiryCount: widget.inquiryCount?.call(item) ?? 0,
-    onInquiries: widget.onInquiries == null ? null : () async {
+    onInquiries: widget.onInquiries == null || listingReadOnly(item) ? null : () async {
       await widget.onInquiries!(item);
       if (mounted) await reload();
     },
-    onEdit: widget.own && item['moderated'] != true
+    onDelete: widget.own && !listingReadOnly(item)
+        ? () async {
+            if (await confirmDeleteListing(context, item) && mounted) await reload();
+          }
+        : null,
+    onEdit: widget.own && !listingReadOnly(item)
         ? () => open(item, edit: true)
         : null,
   );
@@ -614,7 +687,7 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
     final visible = items
         .where(
           (item) =>
-              (status == null || item['status'] == status) &&
+              (status == null ? item['status'] != 'hidden' : item['status'] == status) &&
               '${item['title'] ?? ''}'.toLowerCase().contains(query),
         )
         .toList();
@@ -623,7 +696,7 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
       'available': 'Đang bán',
       'reserved': 'Đang hẹn',
       'sold': 'Đã bán',
-      'hidden': 'Đã ẩn',
+      'hidden': 'Đã xóa',
     };
     return Scaffold(
       appBar: AppBar(

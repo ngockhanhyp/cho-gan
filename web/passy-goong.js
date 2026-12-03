@@ -159,10 +159,16 @@
       });
       return new sdk.Marker({element: button}).setLngLat([longitude, latitude]).addTo(map);
     });
-    map.on('moveend', () => {
+    const reportViewport = () => {
       const center = map.getCenter();
-      onMove(center.lat, center.lng);
-    });
+      const bounds = map.getBounds();
+      onMove(center.lat, center.lng, bounds.getSouth(), bounds.getWest(),
+        bounds.getNorth(), bounds.getEast(), map.getZoom());
+    };
+    if (!preview) {
+      map.on('moveend', reportViewport);
+      reportViewport();
+    }
     return () => {
       markers.forEach(marker => marker.remove());
       dispose();

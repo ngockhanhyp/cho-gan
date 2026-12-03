@@ -1,5 +1,93 @@
 part of 'cloud_app.dart';
 
+bool listingReadOnly(Map<String, dynamic> item) =>
+    item['status'] == 'hidden' || item['moderated'] == true;
+
+Future<bool> confirmDeleteListing(
+  BuildContext context,
+  Map<String, dynamic> item, {
+  bool asModerator = false,
+  bool asSenior = false,
+}) async {
+  final owner = db.auth.currentUser?.id;
+  if (owner == null || listingReadOnly(item) || (!asModerator && item['owner_id'] != owner)) {
+    return false;
+  }
+  var reason = '';
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const PassyText('Xóa bài đăng?'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const PassyText(
+          'Tin sẽ rời bảng tin và chuyển vào mục Đã xóa. Lịch sử trò chuyện và giao dịch vẫn được giữ.',
+        ),
+        if (asModerator) TextField(
+          maxLength: 300,
+          decoration: const InputDecoration(labelText: 'Lý do quản trị'),
+          onChanged: (value) => reason = value.trim(),
+        ),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const PassyText('Quay lại')),
+        TextButton(
+          onPressed: () {
+            if (asModerator && reason.length < 5) {
+              notice(context, 'Nhập lý do quản trị từ 5 ký tự.');
+              return;
+            }
+            Navigator.pop(dialog, true);
+          },
+          style: TextButton.styleFrom(foregroundColor: Theme.of(dialog).colorScheme.error),
+          child: const PassyText('Xóa bài'),
+        ),
+      ],
+    ),
+  );
+  if (!context.mounted || confirmed != true || db.auth.currentUser?.id != owner) return false;
+  try {
+    bool removed;
+    if (asModerator) {
+      try {
+        final result = await db.rpc('staff_remove_market_listing',
+            params: {'target': item['id'], 'reason': reason});
+        removed = result == true;
+      } on PostgrestException catch (error) {
+        if (!asSenior || error.code != 'PGRST202') rethrow;
+        final row = await db.rpc('owner_listing', params: {'target': item['id']});
+        if (row != null && !listingReadOnly(Map<String, dynamic>.from(row))) {
+          await db.rpc('owner_data', params: {
+            'resource': 'listings', 'operation': 'update',
+            'record_key': {'id': item['id']}, 'changes': {'status': 'hidden'},
+            'version': row['_version'], 'reason': reason,
+          });
+          removed = true;
+        } else {
+          removed = false;
+        }
+      }
+    } else {
+      removed = await db.from('listings').update({'status': 'hidden'})
+          .eq('id', item['id']).eq('owner_id', owner)
+          .neq('status', 'hidden').eq('moderated', false).select('id').maybeSingle() != null;
+    }
+    if (!removed) {
+      if (context.mounted) notice(context, 'Không tìm thấy bài đăng của bạn.');
+      return false;
+    }
+    item['status'] = 'hidden';
+    if (context.mounted) notice(context, 'Đã xóa bài đăng');
+    return true;
+  } catch (error) {
+    if (context.mounted) {
+      notice(context, error is PostgrestException && error.code == 'PGRST202'
+          ? 'Quyền xóa tin của quản trị viên đang chờ cập nhật máy chủ.'
+          : friendly(error));
+    }
+  }
+  return false;
+}
+
 class EditListing extends StatefulWidget {
   final Map<String, dynamic> item;
   final bool asOwner;
@@ -37,7 +125,7 @@ class _EditListing extends State<EditListing> {
   }
 
   Future<void> save() async {
-    if (!form.currentState!.validate()) return;
+    if ((!widget.asOwner && listingReadOnly(widget.item)) || !form.currentState!.validate()) return;
     setState(() => busy = true);
     try {
       final values = <String,dynamic>{
@@ -56,7 +144,12 @@ class _EditListing extends State<EditListing> {
           'version': widget.item['_version'], 'reason': reason,
         });
       } else {
-        await db.from('listings').update(values).eq('id', widget.item['id']);
+        final updated = await db.from('listings').update(values).eq('id', widget.item['id'])
+            .neq('status', 'hidden').eq('moderated', false).select('id').maybeSingle();
+        if (updated == null) {
+          if (mounted) notice(context, 'Tin này đã bị xóa hoặc không còn quyền sửa.');
+          return;
+        }
       }
       widget.item.addAll(values);
       if (mounted) Navigator.pop(context, values);
@@ -68,30 +161,12 @@ class _EditListing extends State<EditListing> {
   }
 
   Future<void> withdraw() async {
-    final owner = db.auth.currentUser?.id;
-    if (busy || owner == null || widget.item['owner_id'] != owner) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Gỡ bài đăng?'),
-        content: const Text('Tin sẽ được ẩn khỏi bảng tin. Bạn vẫn có thể xem lại tin và các cuộc trò chuyện liên quan.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Quay lại')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Gỡ bài')),
-        ],
-      ),
-    );
-    if (!mounted || busy || confirmed != true) return;
+    if (busy) return;
     setState(() => busy = true);
     try {
-      final updated = await db.from('listings').update({'status': 'hidden'})
-          .eq('id', widget.item['id']).eq('owner_id', owner).select('id').maybeSingle();
-      if (updated == null) throw StateError('Không tìm thấy bài đăng của bạn.');
-      const changes = {'status': 'hidden'};
-      widget.item.addAll(changes);
-      if (mounted) Navigator.pop(context, changes);
-    } catch (e) {
-      if (mounted) notice(context, friendly(e));
+      if (await confirmDeleteListing(context, widget.item) && mounted) {
+        Navigator.pop(context, const {'status': 'hidden'});
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -100,7 +175,9 @@ class _EditListing extends State<EditListing> {
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const PassyText('Chỉnh sửa tin')),
-    body: Form(
+    body: !widget.asOwner && listingReadOnly(widget.item)
+        ? const Center(child: PassyText('Tin đã xóa chỉ có thể xem.'))
+        : Form(
       key: form,
       child: PageBody(
         maxWidth: 680,
@@ -173,7 +250,7 @@ class _EditListing extends State<EditListing> {
                     DropdownMenuItem(value: 'available', child: Text('Đang bán')),
                     DropdownMenuItem(value: 'reserved', child: Text('Đang hẹn')),
                     DropdownMenuItem(value: 'sold', child: Text('Đã bán')),
-                    DropdownMenuItem(value: 'hidden', child: Text('Ẩn tin')),
+                    DropdownMenuItem(value: 'hidden', child: Text('Đã xóa')),
                   ],
                   onChanged: (value) => status = value!),
                 SwitchListTile(title: const Text('Cho phép trả giá'), value: acceptsOffers,
@@ -190,7 +267,7 @@ class _EditListing extends State<EditListing> {
               ),
               if (!widget.asOwner && status != 'hidden' && widget.item['owner_id'] == db.auth.currentUser?.id)
                 TextButton.icon(onPressed: busy ? null : withdraw,
-                  icon: const Icon(Icons.visibility_off_outlined), label: const Text('Gỡ bài')),
+                  icon: const Icon(Icons.visibility_off_outlined), label: const Text('Xóa bài')),
         ],
       ),
     ),
@@ -291,7 +368,9 @@ class _ListingInquiries extends State<ListingInquiries> {
 MaterialPageRoute<void> _listingDetailRoute(Map<String, dynamic> item) =>
     MaterialPageRoute(
       settings: RouteSettings(name: listingRoute(item['id'] as String)),
-      builder: (_) => Detail(item: item),
+      builder: (_) => item.containsKey('description')
+          ? Detail(item: item)
+          : ListingLink(id: item['id'] as String),
     );
 
 MaterialPageRoute<void> _listingLinkRoute(RouteSettings settings) =>

@@ -62,7 +62,16 @@ Future<({double lat, double lng})> resolvePlaceSuggestion(String id, {required S
 
 class PlaceSearchBox extends StatefulWidget {
   final void Function(double lat, double lng) onSelected;
-  const PlaceSearchBox({super.key, required this.onSelected});
+  final ValueChanged<String>? onQueryChanged;
+  final void Function(String, double, double)? onAddressSelected;
+  final String hint;
+  const PlaceSearchBox({
+    super.key,
+    required this.onSelected,
+    this.onQueryChanged,
+    this.onAddressSelected,
+    this.hint = 'Tìm địa chỉ, tòa nhà hoặc điểm hẹn',
+  });
   @override
   State<PlaceSearchBox> createState() => _PlaceSearchBoxState();
 }
@@ -76,6 +85,7 @@ class _PlaceSearchBoxState extends State<PlaceSearchBox> {
   String token = newPlaceSearchToken();
 
   void search(String text) {
+    widget.onQueryChanged?.call(text);
     delay?.cancel();
     final version = ++revision;
     setState(() {
@@ -101,6 +111,7 @@ class _PlaceSearchBoxState extends State<PlaceSearchBox> {
       final point = await resolvePlaceSuggestion(prediction.id, token: token);
       if (!mounted || version != revision) return;
       widget.onSelected(point.lat, point.lng);
+      widget.onAddressSelected?.call(prediction.label, point.lat, point.lng);
       setState(() {
         input.text = prediction.label;
         matches = [];
@@ -126,7 +137,7 @@ class _PlaceSearchBoxState extends State<PlaceSearchBox> {
         onChanged: search,
         decoration: InputDecoration(
           prefixIcon: const Icon(Icons.search),
-          hintText: 'Tìm địa chỉ, tòa nhà hoặc điểm hẹn',
+          hintText: widget.hint,
           errorText: error,
         ),
       ),
