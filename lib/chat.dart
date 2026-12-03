@@ -204,7 +204,7 @@ class _Chat extends State<Chat> {
     final path = media == null
         ? null
         : '$threadId/$account/$id.${media.mime.split('/').last}';
-    final body = raw.isEmpty ? _imageBody : raw;
+    final body = raw.isEmpty ? _imageBody : capitalizeOpening(raw);
     final row = <String, dynamic>{
       'id': id,
       'conversation_id': threadId,
@@ -420,7 +420,7 @@ class _Chat extends State<Chat> {
   String _quote(Map<String, dynamic> message) {
     if (message['image_path'] != null && message['body'] == _imageBody)
       return 'Hình ảnh';
-    return message['body'] as String? ?? '';
+    return capitalizeOpening(message['body'] as String? ?? '');
   }
 
   Future<void> _report(Map<String, dynamic> message) async {
@@ -563,7 +563,7 @@ class _Chat extends State<Chat> {
 
   Widget _messageTile(Map<String, dynamic> message, double maxWidth) {
     final mine = message['sender_id'] == actor;
-    final body = message['body'] as String? ?? '';
+    final body = capitalizeOpening(message['body'] as String? ?? '');
     final attachment = message['image_path'] as String?;
     final reply = message['reply_to_id'];
     final prior =
@@ -746,7 +746,7 @@ class _Chat extends State<Chat> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                widget.thread['listings']?['title'] ?? '',
+                capitalizeOpening(widget.thread['listings']?['title'] ?? ''),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w600),
@@ -898,6 +898,7 @@ class _Chat extends State<Chat> {
                     onKeyEvent: (_, event) => _composerKey(event),
                     child: TextField(
                       controller: input,
+                      textCapitalization: TextCapitalization.sentences,
                       focusNode: focus,
                       maxLength: 2000,
                       maxLines: 4,

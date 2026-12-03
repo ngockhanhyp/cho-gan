@@ -43,8 +43,8 @@ class _EditListing extends State<EditListing> {
       final values = <String,dynamic>{
         if (pin != listingPin(widget.item)) ...publicPin(pin),
         if (area != widget.item['area']) 'area': area,
-        'title': title.text.trim(),
-        'description': description.text.trim(),
+        'title': capitalizeOpening(title.text.trim()),
+        'description': capitalizeOpening(description.text.trim()),
         'price': parseMarketPrice(price.text)!,
       };
       if (widget.asOwner) {
@@ -117,6 +117,7 @@ class _EditListing extends State<EditListing> {
               const SizedBox(height: 24),
               TextFormField(
                 controller: title,
+                textCapitalization: TextCapitalization.sentences,
                 maxLength: 160,
                 decoration:  InputDecoration(labelText: tr('Tên món đồ')),
                 validator: (v) =>
@@ -138,6 +139,7 @@ class _EditListing extends State<EditListing> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: description,
+                textCapitalization: TextCapitalization.sentences,
                 maxLength: 4000,
                 maxLines: 6,
                 decoration:  InputDecoration(labelText: tr('Mô tả')),

@@ -138,7 +138,7 @@ class InboxUpdates {
     final message = latest[thread['id']];
     if (message == null) return null;
     final prefix = message['sender_id'] == account ? tr('Bạn: ') : '';
-    return "$prefix${message['body']}";
+    return "$prefix${capitalizeOpening(message['body'] as String? ?? '')}";
   }
 
   bool isUnread(dynamic id) => hasUnreadMeeting(id) || isUnreadMessage(id);

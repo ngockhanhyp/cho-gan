@@ -1,5 +1,6 @@
 // Generated from locales/app.json using node tool/generate_locales.cjs.
 const passyTranslations=<String,List<String>>{
+"{0} cuộc chat chưa đọc":["Unread chats: {0}","읽지 않은 채팅 {0}개"],
 "Người hỏi mua":["Buyers who asked","문의를 보낸 사람"],
 "Tôi mua":["Buying","구매"],
 "Tôi bán":["Selling","판매"],
