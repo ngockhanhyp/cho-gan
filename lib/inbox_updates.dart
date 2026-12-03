@@ -177,7 +177,7 @@ class InboxUpdates {
     try {
       prefs ??= await SharedPreferences.getInstance();
       final rows = await db.from('conversations')
-          .select('id,buyer_id,seller_id,created_at,listings(title,price,image_path),messages(id,sender_id,body,created_at),appointments(id,proposer_id,status,meet_at,created_at)')
+          .select('${_Home.inboxFields},messages(id,sender_id,body,created_at),appointments(id,proposer_id,status,meet_at,created_at)')
           .order('created_at', ascending: false, referencedTable: 'messages')
           .limit(1, referencedTable: 'messages')
           .order('created_at', ascending: false, referencedTable: 'appointments')

@@ -617,7 +617,7 @@ class _Home extends State<Home> {
         f = rows.map((e) => e['listing_id'] as String).toSet();
         t = await db
             .from('conversations')
-            .select('*,listings(title,price,image_path,description)')
+            .select(inboxFields)
             .order('created_at', ascending: false);
       }
       if (mounted && version == refreshVersion) {
@@ -1553,28 +1553,51 @@ class _Home extends State<Home> {
     },
   );
 
+  static const inboxFields = '*,listings(title,price,image_path,description,status),'
+      'buyer:profiles!buyer_id(name),seller:profiles!seller_id(name)';
+
+  int listingInquiryCount(Object? id) => threads.where((thread) =>
+      thread['listing_id'] == id &&
+      thread['seller_id'] == db.auth.currentUser?.id &&
+      inboxUpdates.latest.containsKey(thread['id'])).length;
+
+  String inboxCounterpart(Map<String, dynamic> thread, String? uid) {
+    final profile = thread[thread['buyer_id'] == uid ? 'seller' : 'buyer'] as Map?;
+    final name = (profile?['name'] as String?)?.trim();
+    return name == null || name.isEmpty ? tr('Hàng xóm') : name;
+  }
+
   bool inboxOpen = false;
 
-  Future<void> openInbox() async {
+  Future<void> openInbox({Map<String, dynamic>? listing}) async {
     if (inboxOpen) return;
     inboxOpen = true;
+    String? role;
+    var unreadOnly = false;
     try {
       await Navigator.push<void>(context, MaterialPageRoute<void>(
         settings: const RouteSettings(name: '/messages'),
-        builder: (routeContext) => Scaffold(
-          appBar: AppBar(title: const PassyText('Tin nhắn')),
-          body: ValueListenableBuilder<int>(
-            valueListenable: inboxRevision,
-            builder: (_, _, _) => inbox(
-              onLogin: () async {
-                await login();
-                if (routeContext.mounted) await refresh();
-              },
-              onBrowse: () {
-                Navigator.pop(routeContext);
-                browse('Tất cả');
-              },
-              onRefresh: refresh,
+        builder: (routeContext) => StatefulBuilder(
+          builder: (_, update) => Scaffold(
+            appBar: AppBar(title: PassyText(listing == null ? 'Tin nhắn' : 'Người hỏi mua')),
+            body: ValueListenableBuilder<int>(
+              valueListenable: inboxRevision,
+              builder: (_, _, _) => inbox(
+                listing: listing,
+                role: role,
+                unreadOnly: unreadOnly,
+                onRole: (value) => update(() => role = value),
+                onUnread: (value) => update(() => unreadOnly = value),
+                onLogin: () async {
+                  await login();
+                  if (routeContext.mounted) await refresh();
+                },
+                onBrowse: () {
+                  Navigator.pop(routeContext);
+                  browse('Tất cả');
+                },
+                onRefresh: refresh,
+              ),
             ),
           ),
         ),
@@ -1585,18 +1608,49 @@ class _Home extends State<Home> {
   }
 
   Widget inbox({
+    Map<String, dynamic>? listing,
+    String? role,
+    required bool unreadOnly,
+    required ValueChanged<String?> onRole,
+    required ValueChanged<bool> onUnread,
     required VoidCallback onLogin,
     required VoidCallback onBrowse,
     required VoidCallback onRefresh,
   }) {
     final uid = db.auth.currentUser?.id;
-    final ordered = [...threads]..sort((a, b) => inboxUpdates.timestamp(b).compareTo(inboxUpdates.timestamp(a)));
+    final ordered = threads.where((thread) =>
+        (listing == null || (thread['listing_id'] == listing['id'] &&
+            thread['seller_id'] == uid && inboxUpdates.latest.containsKey(thread['id']))) &&
+        (role == null || thread[role] == uid) &&
+        (!unreadOnly || inboxUpdates.isUnread(thread['id']))).toList()..sort((a, b) => inboxUpdates.timestamp(b).compareTo(inboxUpdates.timestamp(a)));
     return PageBody(
       maxWidth: 820,
       children: [
-        const SectionTitle('Trò chuyện', sub: 'Tin nhắn với người mua và người bán'),
-        if (uid != null && inboxNotificationsAvailable)
+        if (listing == null)
+          const SectionTitle('Trò chuyện', sub: 'Tin nhắn với người mua và người bán')
+        else
+          ListTile(
+            leading: ListingImage(path: listing['image_path'] ?? '', size: 48),
+            title: MarketplaceListingTitle(listing),
+            subtitle: StatusBadge((listings.where((row) => row['id'] == listing['id'])
+                .firstOrNull ?? listing)['status'] as String?),
+          ),
+        if (uid != null && listing == null && inboxNotificationsAvailable)
           const InboxNotificationButton(),
+        if (uid != null && threads.isNotEmpty)
+          Wrap(
+            spacing: 8,
+            children: [
+              if (listing == null)
+                for (final (value, label) in <(String?, String)>[
+                  (null, 'Tất cả'), ('seller_id', 'Tôi bán'), ('buyer_id', 'Tôi mua'),
+                ])
+                  ChoiceChip(label: PassyText(label), selected: role == value,
+                      onSelected: (_) => onRole(value)),
+              FilterChip(label: const PassyText('Chưa đọc'),
+                  selected: unreadOnly, onSelected: onUnread),
+            ],
+          ),
         if (uid == null)
           EmptyState(
             icon: Icons.chat_bubble_outline_rounded,
@@ -1604,6 +1658,9 @@ class _Home extends State<Home> {
             text: 'Nhắn tin trực tiếp với hàng xóm để hỏi món đồ và hẹn gặp.',
             action: FilledButton(onPressed: onLogin, child: const PassyText('Đăng nhập')),
           )
+        else if (ordered.isEmpty && (listing != null || threads.isNotEmpty))
+          ListTile(title: PassyText(listing != null && !unreadOnly
+              ? 'Chưa có người hỏi' : 'Không có cuộc trò chuyện phù hợp'))
         else if (threads.isEmpty)
           EmptyState(
             icon: Icons.forum_outlined,
@@ -1649,11 +1706,18 @@ class _Home extends State<Home> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  t['listings']['title'] ?? '',
+                                  inboxCounterpart(t, uid),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                                 ),
+                                if (listing == null)
+                                  Text(t['listings']['title'] ?? '',
+                                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                                if (t['appointments'] case [final meeting, ...])
+                                  if (meeting['status'] == 'accepted')
+                                    const PassyText('Đã chốt lịch hẹn',
+                                        style: TextStyle(color: brand, fontSize: 12)),
                                 const SizedBox(height: 3),
                                 Text(
                                   inboxUpdates.preview(t) ?? '${t['buyer_id'] == uid ? tr('Bạn hỏi mua') : tr('Có người hỏi mua')} · ${money(t['listings']['price'])}',

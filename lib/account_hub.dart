@@ -49,6 +49,9 @@ extension _AccountHub on _Home {
                 ? mine.where((item) => listingIsGift(item) == donation).toList()
                 : saved,
             own: own,
+            inquiryRevision: own ? inboxRevision : null,
+            inquiryCount: own ? (item) => listingInquiryCount(item['id']) : null,
+            onInquiries: own ? (item) => openInbox(listing: item) : null,
             initialStatus: status,
             onPost: own ? () => compose(donation: donation) : null,
             reload: () async {
@@ -139,6 +142,8 @@ extension _AccountHub on _Home {
                     _AccountListingRow(
                       item: item,
                       onOpen: () => openListing(item),
+                      inquiryCount: listingInquiryCount(item['id']),
+                      onInquiries: () => openInbox(listing: item),
                       onEdit: () async {
                         await Navigator.push(
                           context,
@@ -494,10 +499,13 @@ class _AccountListingRow extends StatelessWidget {
     required this.item,
     required this.onOpen,
     this.onEdit,
+    this.inquiryCount = 0,
+    this.onInquiries,
   });
   final Map<String, dynamic> item;
   final VoidCallback onOpen;
-  final VoidCallback? onEdit;
+  final VoidCallback? onEdit, onInquiries;
+  final int inquiryCount;
 
   @override
   Widget build(BuildContext context) => ListTile(
@@ -516,6 +524,12 @@ class _AccountListingRow extends StatelessWidget {
         ),
         const SizedBox(height: 3),
         StatusBadge(item['status'] as String?),
+        if (inquiryCount > 0 && onInquiries != null)
+          TextButton.icon(
+            onPressed: onInquiries,
+            icon: const Icon(Icons.chat_bubble_outline, size: 15),
+            label: PassyText('$inquiryCount người hỏi'),
+          ),
       ],
     ),
     trailing: onEdit == null
@@ -543,6 +557,9 @@ class _AccountListingsPage extends StatefulWidget {
     required this.initialStatus,
     required this.reload,
     this.onPost,
+    this.inquiryCount,
+    this.inquiryRevision,
+    this.onInquiries,
   });
   final String title;
   final List<Map<String, dynamic>> items;
@@ -550,6 +567,9 @@ class _AccountListingsPage extends StatefulWidget {
   final String? initialStatus;
   final Future<List<Map<String, dynamic>>> Function() reload;
   final Future<void> Function()? onPost;
+  final ValueListenable<int>? inquiryRevision;
+  final int Function(Map<String, dynamic>)? inquiryCount;
+  final Future<void> Function(Map<String, dynamic>)? onInquiries;
 
   @override
   State<_AccountListingsPage> createState() => _AccountListingsPageState();
@@ -559,6 +579,19 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
   late List<Map<String, dynamic>> items = widget.items;
   late String? status = widget.initialStatus;
   String search = '';
+
+  Widget listingRow(Map<String, dynamic> item) => _AccountListingRow(
+    item: item,
+    onOpen: () => open(item),
+    inquiryCount: widget.inquiryCount?.call(item) ?? 0,
+    onInquiries: widget.onInquiries == null ? null : () async {
+      await widget.onInquiries!(item);
+      if (mounted) await reload();
+    },
+    onEdit: widget.own && item['moderated'] != true
+        ? () => open(item, edit: true)
+        : null,
+  );
 
   Future<void> reload() async {
     final current = await widget.reload();
@@ -646,13 +679,13 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
                 children: [
                   for (final (index, item) in visible.indexed) ...[
                     if (index > 0) const Divider(height: 1),
-                    _AccountListingRow(
-                      item: item,
-                      onOpen: () => open(item),
-                      onEdit: widget.own && item['moderated'] != true
-                          ? () => open(item, edit: true)
-                          : null,
-                    ),
+                    if (widget.inquiryRevision case final revision?)
+                      ValueListenableBuilder<int>(
+                        valueListenable: revision,
+                        builder: (_, _, _) => listingRow(item),
+                      )
+                    else
+                      listingRow(item),
                   ],
                 ],
               ),
