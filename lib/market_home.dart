@@ -31,7 +31,8 @@ String marketDistrict(String area) {
   return area;
 }
 
-TileLayer marketTiles() => TileLayer(
+TileLayer marketTiles({bool preview = false}) => TileLayer(
+  panBuffer: preview ? 0 : 1,
   urlTemplate: const String.fromEnvironment(
     'PASSY_MAP_TILE_URL', defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   ),
@@ -69,17 +70,6 @@ const marketSortLabels = {
 };
 
 extension MarketHome on _Home {
-  double stickyMapOffset() {
-    final row = resultsRow.currentContext?.findRenderObject();
-    final side = mapSidebar.currentContext?.findRenderObject();
-    if (!feedScroll.hasClients || row is! RenderBox || side is! RenderBox ||
-        !row.hasSize || !side.hasSize) return 0;
-    final viewport = RenderAbstractViewport.of(row);
-    final top = viewport.getOffsetToReveal(row, 0).offset;
-    return (feedScroll.offset - top + 12).clamp(0.0,
-      (row.size.height - side.size.height).clamp(0.0, double.infinity)).toDouble();
-  }
-
   List<Map<String, dynamic>> refineMarketRows(List<Map<String, dynamic>> source) {
     final rows = source.where((row) =>
         (!availableOnly || row['status'] == 'available') &&
@@ -95,24 +85,32 @@ extension MarketHome on _Home {
     return rows;
   }
 
-  bool marketToolbarPinned() {
-    final toolbar = marketToolbarAnchor.currentContext?.findRenderObject();
-    final results = listingAnchor.currentContext?.findRenderObject();
-    if (!feedScroll.hasClients || toolbar is! RenderBox || results is! RenderBox ||
-        !toolbar.hasSize || !results.hasSize) return false;
-    final viewport = RenderAbstractViewport.of(toolbar);
-    final start = viewport.getOffsetToReveal(toolbar, 0).offset;
-    final end = viewport.getOffsetToReveal(results, 0).offset + results.size.height;
-    return feedScroll.offset > start && feedScroll.offset + toolbar.size.height < end;
+  Future<void> restoreMarketView() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (mounted && !marketViewChanged &&
+          prefs.getBool(_Home.marketViewPreference) == true) {
+        setState(() => marketListView = true);
+      }
+    } catch (_) {}
   }
 
-  Widget marketToolbar({bool pinned = false}) {
+  Future<void> setMarketView(bool list) async {
+    marketViewChanged = true;
+    if (list == marketListView) return;
+    setState(() => marketListView = list);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_Home.marketViewPreference, marketListView);
+    } catch (_) {}
+  }
+
+  Widget marketToolbar() {
     final active = (transactionFilter != 'Tất cả' ? 1 : 0) +
         (marketSort != 'default' ? 1 : 0) + (availableOnly ? 1 : 0) +
         (passyHandledOnly ? 1 : 0) + (area != nationwideMarket || browseCenter != null ? 1 : 0);
     return Material(
       color: Colors.white,
-      elevation: pinned ? 2 : 0,
       surfaceTintColor: Colors.transparent,
       child: SizedBox(height: 54, child: Row(children: [
         Expanded(child: ScrollConfiguration(
@@ -139,6 +137,25 @@ extension MarketHome on _Home {
           onPressed: openMarketFilters,
           icon: const Icon(Icons.tune, size: 18),
           label: Text(active == 0 ? 'Lọc' : 'Lọc ($active)'),
+        ),
+        const SizedBox(width: 4),
+        PopupMenuButton<bool>(
+          tooltip: 'Kiểu hiển thị',
+          icon: Icon(marketListView ? Icons.view_agenda_outlined : Icons.grid_view),
+          initialValue: marketListView,
+          onSelected: setMarketView,
+          itemBuilder: (_) => [
+            CheckedPopupMenuItem(
+              value: false,
+              checked: !marketListView,
+              child: const PassyText('Lưới'),
+            ),
+            CheckedPopupMenuItem(
+              value: true,
+              checked: marketListView,
+              child: const PassyText('Danh sách'),
+            ),
+          ],
         ),
       ])),
     );
@@ -247,12 +264,12 @@ extension MarketHome on _Home {
     if (locationChanged) await applyMarketLocation(selectedArea, selectedPoint);
   }
 
-  Widget marketResults(List<Map<String,dynamic>> rows, bool wide) {
+  Widget marketResults(List<Map<String,dynamic>> rows, bool wide, double width) {
     final center = browseCenter;
-    if (center == null) return listingSection(rows, wide);
+    if (center == null) return listingSection(rows, wide, width);
     return _NearbyResults(center: center, radius: browseRadius, category: category,
       search: search, mode: transactionFilter, refreshVersion: refreshVersion,
-      refine: refineMarketRows, list: (items) => listingSection(items, wide), onMove: (p) => setState(() => browseCenter = p));
+      refine: refineMarketRows, list: (items) => listingSection(items, wide, width), onMove: (p) => setState(() => browseCenter = p));
   }
 
   Widget nearbyMap(List<Map<String, dynamic>> visibleListings, {required bool wide, bool full = false}) {
@@ -292,7 +309,7 @@ extension MarketHome on _Home {
         : 10.0;
     final previewGroups = _ListingPinGroups.fromEntries(groups.entries.take(6));
     final points = _mapListingPoints(groups);
-    final previewPoints = _mapListingPoints(previewGroups);
+    final previewPoints = _mapListingPoints(previewGroups, photos: false);
     void openGroup(int index) =>
         _openMapListings(context, groups.values.elementAt(index), openListing);
 
@@ -328,7 +345,7 @@ extension MarketHome on _Home {
               ),
             ),
             children: [
-              marketTiles(),
+              marketTiles(preview: preview),
               MarkerLayer(
                 markers: [
                     for (final (index, entry) in (preview ? previewGroups : groups).entries.indexed)
@@ -343,12 +360,15 @@ extension MarketHome on _Home {
                             color: Colors.white,
                             shape: BoxShape.circle,
                           ),
-                          child: Padding(
+                          child: preview
+                              ? Center(child: Icon(Icons.place, color: brand, size: 24))
+                              : Padding(
                             padding: const EdgeInsets.all(2),
                             child: ClipOval(
                               child: ListingImage(
                                 path: entry.value.first['image_path'] ?? '',
                                 size: 40,
+                                feedCover: true,
                               ),
                             ),
                           ),
@@ -484,28 +504,6 @@ extension MarketHome on _Home {
       )),
     );
   }
-
-  Widget mobileMarketLocation() => Row(
-    children: [
-      Expanded(
-        child: OutlinedButton.icon(
-          onPressed: () => openMapMenu(false, showFullShortcut: false),
-          icon: const Icon(Icons.place_outlined, size: 18),
-          label: Text(
-            displayMarketArea(marketMapLabel, short: true),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ),
-      const SizedBox(width: 8),
-      TextButton.icon(
-        onPressed: () => openFullMarketMap(false),
-        icon: const Icon(Icons.map_outlined, size: 18),
-        label: const PassyText('Bản đồ'),
-      ),
-    ],
-  );
 
   Future<void> openFullMarketMap(bool wide) => Navigator.push<void>(
     context,

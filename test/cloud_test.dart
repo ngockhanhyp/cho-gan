@@ -24,6 +24,23 @@ void main() {
       4,
     ).subtract(Duration(minutes: index)).toIso8601String(),
   };
+  Future<void> revealInFeed(WidgetTester tester, Finder target) async {
+    final feed = tester.widget<CustomScrollView>(
+      find.byType(CustomScrollView).first,
+    );
+    final scroll = feed.controller!;
+    for (
+      var offset = 0.0;
+      target.hitTestable().evaluate().isEmpty && offset < 1600;
+      offset += 70
+    ) {
+      scroll.jumpTo(
+        offset.clamp(0, scroll.position.maxScrollExtent).toDouble(),
+      );
+      await tester.pump();
+    }
+  }
+
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({'passy.intro.v1.welcome': true});
     await Supabase.initialize(
@@ -62,6 +79,7 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(const ChoGan());
     await t.pumpAndSettle();
+    await revealInFeed(t, find.text('Chưa có món nào ở đây'));
     expect(
       find.text('Chưa có món nào ở đây'),
       findsOneWidget,
@@ -118,22 +136,9 @@ void main() {
 
       await t.pumpWidget(const ChoGan());
       await t.pumpAndSettle();
+      await revealInFeed(t, find.text('24 món'));
       expect(find.text('24 món'), findsOneWidget);
-      final feed = t.widget<CustomScrollView>(
-        find.byType(CustomScrollView).first,
-      );
-      final controller = feed.controller!;
-      final firstProduct = find.text('Món mẫu 0');
-      for (
-        var offset = 0.0;
-        firstProduct.evaluate().isEmpty && offset < 1500;
-        offset += 80
-      ) {
-        controller.jumpTo(
-          offset.clamp(0, controller.position.maxScrollExtent).toDouble(),
-        );
-        await t.pump();
-      }
+      await revealInFeed(t, find.text('Món mẫu 0'));
       expect(
         find.descendant(
           of: find.byType(SliverMainAxisGroup),
@@ -149,6 +154,51 @@ void main() {
       expect(t.takeException(), isNull);
     },
   );
+
+  for (final width in [390.0, 1280.0]) {
+    testWidgets(
+      'Marketplace switches between lazy grid and list at $width px',
+      (t) async {
+        t.view.physicalSize = Size(width, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        remainingListings = Completer<void>()..complete();
+        addTearDown(() => remainingListings = null);
+
+        final productGrid = find.byWidgetPredicate(
+          (widget) =>
+              widget is SliverGrid &&
+              widget.delegate is SliverChildBuilderDelegate,
+        );
+        await t.pumpWidget(const ChoGan());
+        await t.pumpAndSettle();
+        expect(productGrid, findsOneWidget);
+        final mode = find.byTooltip('Kiểu hiển thị');
+        await revealInFeed(t, mode);
+        await t.tap(mode);
+        await t.pumpAndSettle();
+        expect(find.byType(CheckedPopupMenuItem<bool>), findsNWidgets(2));
+        await t.tap(find.text('Danh sách'));
+        await t.pumpAndSettle();
+        expect(productGrid, findsNothing);
+        expect(find.byType(SliverList), findsOneWidget);
+        expect(
+          (await SharedPreferences.getInstance()).getBool(
+            'passy.market.list-view',
+          ),
+          isTrue,
+        );
+
+        await t.tap(mode);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Lưới'));
+        await t.pumpAndSettle();
+        expect(productGrid, findsOneWidget);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('Invalid listing link has a readable fallback', (t) async {
     await t.pumpWidget(const MaterialApp(home: ListingLink(id: 'missing')));

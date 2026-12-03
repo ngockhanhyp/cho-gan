@@ -18,15 +18,16 @@ _ListingPinGroups _groupListingPins(Iterable<Map<String, dynamic>> rows) {
   return groups;
 }
 
-String _mapListingPoints(_ListingPinGroups groups) => jsonEncode([
+String _mapListingPoints(_ListingPinGroups groups, {bool photos = true}) => jsonEncode([
   for (final entry in groups.entries)
     [
       entry.key.latitude,
       entry.key.longitude,
       entry.value.length,
-      if (entry.value.first['image_path'] case final String path)
-        if (path.isNotEmpty)
-          db.storage.from('listing-images').getPublicUrl(path),
+      if (photos)
+        if (entry.value.first['image_path'] case final String path)
+          if (path.isNotEmpty)
+            db.storage.from('listing-images').getPublicUrl(path),
     ],
 ]);
 
@@ -279,13 +280,15 @@ class _NearbyResultsState extends State<_NearbyResults> {
       FutureBuilder<List<Map<String, dynamic>>>(
         future: result,
         builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done)
-            return const LinearProgressIndicator();
-          if (snapshot.hasError)
-            return TextButton(
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const SliverToBoxAdapter(child: LinearProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return SliverToBoxAdapter(child: TextButton(
               onPressed: () => setState(() => result = fetch()),
               child: const Text('Chưa tải được tin quanh đây · Thử lại'),
-            );
+            ));
+          }
           final rows = widget.refine(snapshot.requireData);
           final groups = _groupListingPins(rows);
           void openGroup(List<Map<String, dynamic>> items) =>
@@ -312,7 +315,8 @@ class _NearbyResultsState extends State<_NearbyResults> {
                 ),
               );
           final points = _mapListingPoints(groups);
-          return Column(
+          return SliverMainAxisGroup(slivers: [
+            SliverToBoxAdapter(child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               OutlinedButton.icon(
@@ -385,9 +389,10 @@ class _NearbyResultsState extends State<_NearbyResults> {
                 const Text(
                   'Chưa có món được ghim trong bán kính này. Bạn có thể tăng bán kính hoặc xem tin theo khu vực.',
                 ),
-              widget.list(rows),
-            ],
-          );
+              ],
+            )),
+            widget.list(rows),
+          ]);
         },
       );
 }

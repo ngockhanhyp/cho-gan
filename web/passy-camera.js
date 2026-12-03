@@ -63,8 +63,16 @@ window.passyEncodeListingJpeg = async (bytes, mime, size, square) => {
     } else {
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
     }
-    const data = canvas.toDataURL('image/jpeg', square ? .76 : .85);
-    return data.split(',')[1];
+    const jpeg = await new Promise((resolve, reject) => {
+      canvas.toBlob(result => result ? resolve(result) : reject(new Error('JPEG encoding failed')),
+        'image/jpeg', square ? .76 : .85);
+    });
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(jpeg);
+    });
   } finally {
     URL.revokeObjectURL(url);
   }

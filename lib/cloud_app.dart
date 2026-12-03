@@ -9,7 +9,6 @@ import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb, mapEquals
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
-import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -479,9 +478,9 @@ class _Home extends State<Home> {
   bool passyHandledOnly = false;
   String marketSort = 'default';
   final feedScroll = ScrollController();
-  final resultsRow = GlobalKey();
-  final mapSidebar = GlobalKey();
-  final marketToolbarAnchor = GlobalKey();
+  bool marketListView = false;
+  bool marketViewChanged = false;
+  static const marketViewPreference = 'passy.market.list-view';
   bool showAllDistricts = false;
   bool introductionOpen = false;
   final listingAnchor = GlobalKey();
@@ -539,6 +538,7 @@ class _Home extends State<Home> {
   void initState() {
     super.initState();
     if (_usesStaticFeedThumbnails) unawaited(_feedThumbnailIndex);
+    unawaited(restoreMarketView());
     refresh();
     inboxUpdates.start();
     unawaited(refreshStaff());
@@ -980,139 +980,81 @@ class _Home extends State<Home> {
   Widget feed(bool wide) {
     final shown = visibleMarketRows();
     final pad = wide ? 24.0 : 16.0;
-    final lazyListings = !wide && browseCenter == null && shown.isNotEmpty;
-    final mobileGridWidth = MediaQuery.sizeOf(context).width - pad * 2;
-    return Stack(children: [RefreshIndicator(
+    final width = MediaQuery.sizeOf(context).width;
+    final gutter = pad + ((width - 1200) / 2).clamp(0.0, double.infinity);
+    final resultsWidth = width - gutter * 2 - (wide ? 320 : 0);
+    final results = marketResults(shown, wide, resultsWidth);
+    final map = RepaintBoundary(child: nearbyMap(shown, wide: wide));
+    return RefreshIndicator(
       onRefresh: refresh,
       child: CustomScrollView(
         controller: feedScroll,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1200),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(pad, wide ? 28 : 12, pad, lazyListings ? 0 : 40),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (!wide) ...[
-                      searchBox(),
-                      const SizedBox(height: 8),
-                    ],
-                    if (search.isEmpty) ...[
-                      PassyStoryCarousel(
-                        onAction: exploreChapter,
-                        onPost: () => compose(),
-                      ),
-                      SizedBox(height: wide ? 28 : 20),
-                      services(wide),
-                      SizedBox(height: wide ? 28 : 20),
-                    ],
-                    if (search.isEmpty && transactionFilter == 'Cho tặng') ...[
-                      FilledButton.icon(
-                        onPressed: () => compose(donation: true),
-                        icon: const Icon(Icons.add),
-                        label: const PassyText('Đăng món cho tặng'),
-                      ),
-                      const SizedBox(height: 20),
-                    ],
-                    if (wide)
-                      Row(
-                        key: resultsRow,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: marketResults(shown, wide)),
-                          const SizedBox(width: 20),
-                          ListenableBuilder(listenable: feedScroll,
-                            child: SizedBox(key: mapSidebar, width: 300,
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  nearbyMap(shown, wide: true),
-                                  const SizedBox(height: 16),
-                                  sidebar(),
-                                ],
-                              ),
-                            ),
-                            builder: (context, child) => Transform.translate(
-                              offset: Offset(0, stickyMapOffset()), child: child),
-                          ),
-                        ],
-                      )
-                    else ...[
-                      if (kIsWeb)
-                        mobileMarketLocation()
-                      else
-                        nearbyMap(shown, wide: false),
-                      const SizedBox(height: 20),
-                      if (lazyListings)
-                        listingSection(shown, false, headerOnly: true)
-                      else
-                        marketResults(shown, wide),
-                      if (!lazyListings) ...[
-                        const SizedBox(height: 32),
-                        sidebar(),
-                      ],
-                    ],
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, wide ? 28 : 12, gutter, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!wide) ...[
+                    searchBox(),
+                    const SizedBox(height: 8),
                   ],
-                ),
+                  if (search.isEmpty) ...[
+                    PassyStoryCarousel(
+                      onAction: exploreChapter,
+                      onPost: () => compose(),
+                    ),
+                    SizedBox(height: wide ? 28 : 20),
+                    services(wide),
+                    SizedBox(height: wide ? 28 : 20),
+                  ],
+                  if (search.isEmpty && transactionFilter == 'Cho tặng') ...[
+                    FilledButton.icon(
+                      onPressed: () => compose(donation: true),
+                      icon: const Icon(Icons.add),
+                      label: const PassyText('Đăng món cho tặng'),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+                  if (!wide) ...[
+                    map,
+                    const SizedBox(height: 20),
+                  ],
+                ],
               ),
             ),
-          )),
-          if (lazyListings) ...[
-            SliverMainAxisGroup(slivers: [
-              PinnedHeaderSliver(
-                child: ColoredBox(
-                  color: Colors.white,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: pad),
-                    child: marketToolbar(),
-                  ),
-                ),
-              ),
-              const SliverToBoxAdapter(child: SizedBox(height: 12)),
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: pad),
-                sliver: mobileGridWidth < 310
-                    ? SliverList.builder(
-                        itemCount: shown.length,
-                        itemBuilder: (_, index) => marketRow(shown[index]),
-                      )
-                    : SliverGrid.builder(
-                        itemCount: shown.length,
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 20,
-                          mainAxisExtent: mobileGridWidth / 2 + 104,
+          ),
+          SliverPadding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
+            sliver: wide
+                ? SliverCrossAxisGroup(slivers: [
+                    results,
+                    SliverConstrainedCrossAxis(
+                      maxExtent: 320,
+                      sliver: PinnedHeaderSliver(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [map, const SizedBox(height: 16), sidebar()],
+                          ),
                         ),
-                        itemBuilder: (_, index) => card(shown[index]),
                       ),
-              ),
-            ]),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(pad, 32, pad, 40),
-                child: sidebar(),
-              ),
-            ),
-          ],
+                    ),
+                  ])
+                : results,
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(gutter, 32, gutter, 40),
+            sliver: SliverToBoxAdapter(child: wide ? null : sidebar()),
+          ),
           SliverToBoxAdapter(child: footer(wide)),
           if (!wide) const SliverToBoxAdapter(child: SizedBox(height: 70)),
         ],
       ),
-    ),
-      if (!lazyListings)
-        Positioned(top: 0, left: 0, right: 0,
-        child: ListenableBuilder(listenable: feedScroll,
-          builder: (context, _) => marketToolbarPinned()
-            ? Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1200),
-                child: Padding(padding: EdgeInsets.only(left: pad, right: pad + (wide ? 320 : 0)),
-                  child: marketToolbar(pinned: true))))
-            : const SizedBox.shrink(),
-        ),
-      ),
-    ]);
+    );
   }
 
   Future<void> showPassyStory() async {
@@ -1246,11 +1188,13 @@ class _Home extends State<Home> {
     );
   }
 
-  Widget listingSection(List<Map<String, dynamic>> shown, bool wide, {bool headerOnly = false}) => Column(
-    key: listingAnchor,
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
+  Widget listingSection(List<Map<String, dynamic>> shown, bool wide, double width) {
+    final cols = wide ? (width / 210).floor().clamp(2, 4) : 2;
+    final spacing = wide ? 20.0 : 12.0;
+    return SliverMainAxisGroup(slivers: [
+      SliverToBoxAdapter(child: KeyedSubtree(
+        key: listingAnchor,
+        child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
@@ -1276,19 +1220,16 @@ class _Home extends State<Home> {
           ),
         ],
       ),
-      if (!headerOnly) ...[
-        KeyedSubtree(key: marketToolbarAnchor, child: marketToolbar()),
-        const SizedBox(height: 12),
-      ],
-      if (headerOnly)
-        const SizedBox.shrink()
-      else if (loading && shown.isEmpty)
-        const Padding(
+      )),
+      PinnedHeaderSliver(child: marketToolbar()),
+      const SliverToBoxAdapter(child: SizedBox(height: 12)),
+      if (loading && shown.isEmpty)
+        const SliverToBoxAdapter(child: Padding(
           padding: EdgeInsets.all(24),
           child: Center(child: CircularProgressIndicator()),
-        )
+        ))
       else if (shown.isEmpty)
-        Container(
+        SliverToBoxAdapter(child: Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
           decoration: BoxDecoration(
@@ -1312,30 +1253,25 @@ class _Home extends State<Home> {
               FilledButton(onPressed: compose, child: const PassyText('Đăng tin ngay')),
             ],
           ),
+        ))
+      else if (marketListView)
+        SliverList.builder(
+          itemCount: shown.length,
+          itemBuilder: (_, index) => marketRow(shown[index]),
         )
       else
-        LayoutBuilder(
-          builder: (_, box) {
-            if (!wide && box.maxWidth < 310) {
-              return Column(children: shown.map(marketRow).toList());
-            }
-            final cols = wide ? (box.maxWidth / 210).floor().clamp(2, 4) : 2;
-            return GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: shown.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: cols,
-                crossAxisSpacing: wide ? 20 : 12,
-                mainAxisSpacing: wide ? 28 : 20,
-                mainAxisExtent: box.maxWidth / cols + 104,
-              ),
-              itemBuilder: (_, i) => card(shown[i]),
-            );
-          },
+        SliverGrid.builder(
+          itemCount: shown.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cols,
+            crossAxisSpacing: spacing,
+            mainAxisSpacing: wide ? 28 : 20,
+            mainAxisExtent: (width - (cols - 1) * spacing) / cols + 110,
+          ),
+          itemBuilder: (_, index) => card(shown[index]),
         ),
-    ],
-  );
+    ]);
+  }
 
   String ago(dynamic iso) {
     final t = DateTime.tryParse('${iso ?? ''}');
@@ -2844,6 +2780,14 @@ class _Compose extends State<Compose> {
     super.dispose();
   }
 
+  Future<PassyMediaFile> prepareListingPhoto(PassyMediaFile photo) async {
+    if (photo.mime != 'image/jpeg' || photo.bytes.length <= 450000) return photo;
+    final resized = await encodeListingJpeg(photo.bytes, photo.mime, 1600, false);
+    return resized != null && resized.isNotEmpty && resized.length < photo.bytes.length
+        ? (bytes: resized, mime: photo.mime)
+        : photo;
+  }
+
   Future<void> pick({bool camera = false}) async {
     if (picking || busy || (photos.length >= photoLimit && (camera || !videoEnabled || video != null))) return;
     setState(() => picking = true);
@@ -2851,7 +2795,9 @@ class _Compose extends State<Compose> {
       if (camera) {
         final photo = await capturePassyMedia();
         if (photo == null || !mounted) return;
-        setState(() => photos.add((bytes: photo.bytes, mime: photo.mime, captured: kIsWeb)));
+        final prepared = await prepareListingPhoto(photo);
+        if (!mounted) return;
+        setState(() => photos.add((bytes: prepared.bytes, mime: prepared.mime, captured: kIsWeb)));
         return;
       }
       final picked = await pickMixedPassyMedia(
@@ -2862,15 +2808,20 @@ class _Compose extends State<Compose> {
       final clips = picked.files.where((file) => file.mime.startsWith('video/'));
       final selectedVideo = clips.firstOrNull;
       final cover = selectedVideo == null ? null : await listingVideoPoster(selectedVideo.bytes, selectedVideo.mime);
+      final prepared = <PassyMediaFile>[];
+      for (final file in picked.files.where((file) => file.mime.startsWith('image/'))
+          .take(photoLimit - photos.length)) {
+        if (!mounted) return;
+        prepared.add(await prepareListingPhoto(file));
+      }
       if (!mounted) return;
       setState(() {
         if (selectedVideo != null) {
           video = selectedVideo;
           videoCover = cover;
         }
-        photos.addAll(picked.files.where((file) => file.mime.startsWith('image/'))
-          .take(photoLimit - photos.length)
-          .map((file) => (bytes: file.bytes, mime: file.mime, captured: false)));
+        photos.addAll(prepared.map((file) =>
+          (bytes: file.bytes, mime: file.mime, captured: false)));
       });
       if (selectedVideo != null && cover == null && photos.isEmpty) {
         notice(context, 'Chưa lấy được ảnh bìa từ video này. Hãy chọn video khác hoặc thêm một ảnh.');
@@ -2906,16 +2857,12 @@ class _Compose extends State<Compose> {
       final bucket = db.storage.from('listing-images');
 
       Future<void> uploadPhoto(
-        Uint8List original,
+        Uint8List bytes,
         String mime,
         String stem, {
         required bool cover,
       }) async {
-        final thumbnail = cover ? await encodeListingJpeg(original, mime, 480, true) : null;
-        final resized = mime == 'image/jpeg' && original.length > 450000
-            ? await encodeListingJpeg(original, mime, 1600, false)
-            : null;
-        final bytes = resized != null && resized.length < original.length ? resized : original;
+        final thumbnail = cover ? await encodeListingJpeg(bytes, mime, 480, true) : null;
         final extension = switch (mime) {
           'image/png' => 'png',
           'image/webp' => 'webp',
@@ -2944,7 +2891,8 @@ class _Compose extends State<Compose> {
         await uploadPhoto(photo.bytes, photo.mime, '$stamp-$index$origin', cover: index == 0);
       }
       if (photos.isEmpty) {
-        await uploadPhoto(videoCover!, 'image/jpeg', '$stamp-video-cover', cover: true);
+        final poster = await prepareListingPhoto((bytes: videoCover!, mime: 'image/jpeg'));
+        await uploadPhoto(poster.bytes, poster.mime, '$stamp-video-cover', cover: true);
       }
       if (video != null) videoPath = await uploadPassyMedia('listing-videos', video!);
       await db.from('listings').insert({
