@@ -1729,7 +1729,7 @@ class _Home extends State<Home> {
         children: [
           if (unread > 0) const Icon(Icons.circle, size: 9, color: brand),
           const SizedBox(width: 8),
-          const Icon(Icons.unfold_more, size: 19),
+          const Icon(Icons.expand_more, size: 19),
         ],
       ),
       title: MarketplaceListingTitle(item, maxLines: 1, overflow: TextOverflow.ellipsis),
