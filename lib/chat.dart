@@ -241,10 +241,15 @@ class _Chat extends State<Chat> {
     try {
       if (widget.preview) {
         final original = appointments.firstWhere((row) => row['id'] == meeting['id']);
-        setState(() => original['status'] = switch (action) {
-          'accept' => 'accepted',
-          'complete' => 'completed',
-          _ => 'cancelled',
+        setState(() {
+          switch (action) {
+            case 'accept': original['status'] = 'accepted';
+            case 'complete': original['seller_done'] = true;
+            case 'preview_buyer_complete':
+              original['buyer_done'] = true;
+              original['status'] = 'completed';
+            default: original['status'] = 'cancelled';
+          }
         });
       } else {
         await db.rpc('respond_meeting', params: {'meeting': meeting['id'], 'action': action});
@@ -290,6 +295,9 @@ class _Chat extends State<Chat> {
                   FilledButton(onPressed: meetingBusy || done ? null : () => respondInChat(meeting, 'complete'),
                     child: PassyText(done ? 'Đã xác nhận · chờ bên kia'
                         : meetingSeller ? 'Đã giao món' : 'Đã nhận món')),
+                if (widget.preview && status == 'accepted' && !future && done)
+                  TextButton(onPressed: () => respondInChat(meeting, 'preview_buyer_complete'),
+                    child: const PassyText('Mô phỏng người mua đã nhận món')),
                 if (status == 'accepted' || (status == 'proposed' && future))
                   TextButton(onPressed: meetingBusy ? null : () => respondInChat(meeting, 'cancel'),
                     child: PassyText(future ? 'Hủy hẹn' : 'Không giao dịch')),

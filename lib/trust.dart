@@ -31,22 +31,7 @@ Future<({String place, DateTime time})?> pickMeeting(
 ) async {
     if (!preview && db.auth.currentUser?.id != thread['seller_id']) return null;
     final now = DateTime.now();
-    var at = suggested;
-    if (at == null) {
-      final day = await showDatePicker(
-        context: context, initialDate: now, firstDate: now,
-        lastDate: now.add(const Duration(days: 89)),
-      );
-      if (day == null || !context.mounted) return null;
-      final time = await showTimePicker(context: context,
-        initialTime: const TimeOfDay(hour: 18, minute: 0));
-      if (time == null || !context.mounted) return null;
-      at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
-    }
-    if (!at.isAfter(DateTime.now())) {
-      notice(context, 'Chọn giờ trong tương lai.');
-      return null;
-    }
+    var meetingTime = suggested ?? now.add(const Duration(hours: 1));
     final listingDescription = thread['listings']?['description'] as String? ?? '';
     final defaultPlace = preview ? null : defaultAccountPlace(db.auth.currentUser);
     final location = TextEditingController(
@@ -54,15 +39,35 @@ Future<({String place, DateTime time})?> pickMeeting(
           : displayMarketArea(defaultPlace.location.area),
     );
     LatLng? meetingPin = defaultPlace?.location.point;
-    final meetingTime = at;
     final place = await showDialog<String>(context: context, builder: (c) =>
       StatefulBuilder(builder: (dialog, redraw) {
         final pin = meetingPin;
         final coords = pin == null ? '' : '${pin.latitude.toStringAsFixed(6)},${pin.longitude.toStringAsFixed(6)}';
-        return AlertDialog(title: const PassyText('Địa điểm gặp'),
+        return AlertDialog(title: const PassyText('Hẹn gặp'),
           content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(MaterialLocalizations.of(dialog).formatFullDate(meetingTime)),
-            Text(TimeOfDay.fromDateTime(meetingTime).format(dialog)),
+            TextButton.icon(
+              icon: const Icon(Icons.calendar_today_outlined),
+              label: Text(MaterialLocalizations.of(dialog).formatFullDate(meetingTime)),
+              onPressed: () async {
+                final day = await showDatePicker(context: dialog,
+                  initialDate: meetingTime, firstDate: now,
+                  lastDate: now.add(const Duration(days: 90)));
+                if (day == null || !dialog.mounted) return;
+                redraw(() => meetingTime = DateTime(day.year, day.month, day.day,
+                    meetingTime.hour, meetingTime.minute));
+              },
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.schedule),
+              label: Text(TimeOfDay.fromDateTime(meetingTime).format(dialog)),
+              onPressed: () async {
+                final time = await showTimePicker(context: dialog,
+                    initialTime: TimeOfDay.fromDateTime(meetingTime));
+                if (time == null || !dialog.mounted) return;
+                redraw(() => meetingTime = DateTime(meetingTime.year,
+                    meetingTime.month, meetingTime.day, time.hour, time.minute));
+              },
+            ),
             TextField(controller: location, maxLength: 200, decoration: const InputDecoration(hintText: 'Tên điểm hẹn')),
             TextButton.icon(icon: const Icon(Icons.place), label: Text(pin == null ? 'Gửi ghim trong cuộc hẹn' : 'Sửa ghim điểm hẹn'),
               onPressed: () async {
@@ -87,6 +92,11 @@ Future<({String place, DateTime time})?> pickMeeting(
           ])), actions: [
             TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
             FilledButton(onPressed: () {
+              if (!meetingTime.isAfter(DateTime.now()) ||
+                  meetingTime.isAfter(DateTime.now().add(const Duration(days: 90)))) {
+                notice(c, 'Chọn giờ hẹn trong 90 ngày tới.');
+                return;
+              }
               final text = [location.text.trim(), if(pin != null) '📍 $coords'].where((s)=>s.isNotEmpty).join('\n');
               if(text.length < 3 || text.length > 200){notice(c,'Điểm hẹn cần từ 3 đến 200 ký tự, bao gồm ghim.');return;}
               Navigator.pop(c,text);
