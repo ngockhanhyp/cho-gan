@@ -173,16 +173,23 @@ void main() {
         );
         await t.pumpWidget(const ChoGan());
         await t.pumpAndSettle();
-        expect(productGrid, findsOneWidget);
         final mode = find.byTooltip('Kiểu hiển thị');
         await revealInFeed(t, mode);
+        expect(productGrid, findsOneWidget);
         await t.tap(mode);
         await t.pumpAndSettle();
         expect(find.byType(CheckedPopupMenuItem<bool>), findsNWidgets(2));
         await t.tap(find.text('Danh sách'));
         await t.pumpAndSettle();
         expect(productGrid, findsNothing);
-        expect(find.byType(SliverList), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is SliverList &&
+                widget.delegate is SliverChildBuilderDelegate,
+          ),
+          findsOneWidget,
+        );
         expect(
           (await SharedPreferences.getInstance()).getBool(
             'passy.market.list-view',
