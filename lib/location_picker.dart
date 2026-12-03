@@ -629,8 +629,17 @@ final _marketAreaSearchIndex = [
       ),
 ];
 
+final _marketAreasBySearchableProvince = {
+  for (final province in marketAreasByProvince.entries)
+    _areaLookupKey(province.key): province.value,
+};
+
 List<String> searchMarketAreaLabels(String query, {int limit = 25}) {
-  final words = _searchKey(query).split(RegExp(r'[^a-z0-9]+'))
+  final normalized = _searchKey(query);
+  final provinceAreas = _marketAreasBySearchableProvince[_areaLookupKey(query)];
+  if (provinceAreas != null) return provinceAreas.take(limit).toList();
+
+  final words = normalized.split(RegExp(r'[^a-z0-9]+'))
       .where((word) => word.isNotEmpty).toList();
   if (words.isEmpty) return const [];
   final phrase = words.join(' ');
