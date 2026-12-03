@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -11,6 +12,7 @@ import 'package:cho_gan/cloud_app.dart';
 
 void main() {
   Completer<void>? remainingListings;
+  int nearbyRequests = 0;
   Map<String, dynamic> listing(int index) => {
     'id': 'fixture-$index',
     'title': 'Món mẫu $index',
@@ -48,6 +50,10 @@ void main() {
       publishableKey: 'test-public-key',
       httpClient: MockClient((request) async {
         var rows = <Map<String, dynamic>>[];
+        if (request.url.path.endsWith('/rpc/nearby_market_listings')) {
+          nearbyRequests++;
+          rows = [listing(98)];
+        }
         if (remainingListings case final pending?) {
           if (request.url.path.endsWith('/listings')) {
             if (request.url.queryParameters['limit'] == '24') {
@@ -201,6 +207,41 @@ void main() {
       },
     );
   }
+
+  testWidgets('Opening and moving the map only searches after confirmation', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const ChoGan());
+    await t.pumpAndSettle();
+    final openMap = find.byTooltip('Mở bản đồ');
+    await revealInFeed(t, openMap);
+    await t.tap(openMap);
+    await t.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText == 'Tìm món đồ quanh đây',
+      ),
+      findsOneWidget,
+    );
+    final searchArea = find.text('Tìm trong khu vực này');
+    expect(searchArea, findsNothing);
+    final before = nearbyRequests;
+    await t.drag(find.byType(FlutterMap).last, const Offset(-130, 20));
+    await t.pumpAndSettle();
+    expect(searchArea, findsOneWidget);
+    expect(nearbyRequests, before);
+    await t.tap(searchArea);
+    await t.pumpAndSettle();
+    expect(nearbyRequests, before + 1);
+    expect(find.text('Món mẫu 98'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('Invalid listing link has a readable fallback', (t) async {
     await t.pumpWidget(const MaterialApp(home: ListingLink(id: 'missing')));

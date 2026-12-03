@@ -69,10 +69,9 @@ class InboxUpdates {
           ? 'Passy đã duyệt một yêu cầu ký gửi.'
           : 'Yêu cầu ký gửi của bạn có cập nhật.';
       if (ModalRoute.of(home.context)?.isCurrent ?? false) {
-        ScaffoldMessenger.of(home.context).showSnackBar(SnackBar(
-          content: Text(message),
+        notice(home.context, message,
           action: SnackBarAction(label: 'Xem', onPressed: () => home.exploreChapter(1)),
-        ));
+        );
       }
       await showInboxNotification(message);
     } catch (_) {
@@ -112,13 +111,12 @@ class InboxUpdates {
           ? 'Một đóng góp của bạn đã được bàn giao.'
           : 'Hiện vật bạn góp có cập nhật lộ trình.';
       if (ModalRoute.of(home.context)?.isCurrent ?? false) {
-        ScaffoldMessenger.of(home.context).showSnackBar(SnackBar(
-          content: Text(message),
+        notice(home.context, message,
           action: SnackBarAction(
             label: 'Xem',
             onPressed: () => Navigator.pushNamed(home.context, '/donation'),
           ),
-        ));
+        );
       }
       await showInboxNotification(message);
     } catch (_) {
@@ -236,10 +234,9 @@ class InboxUpdates {
       if (meetingChanged || messageChanged) {
         final message = meetingChanged ? 'Có cập nhật lịch hẹn trong Trò chuyện.' : 'Bạn có tin nhắn mới trong Trò chuyện.';
         if (ModalRoute.of(home.context)?.isCurrent ?? false) {
-          ScaffoldMessenger.of(home.context).showSnackBar(SnackBar(
-            content: Text(message),
+          notice(home.context, message,
             action: SnackBarAction(label: 'Xem', onPressed: () => home.go(2)),
-          ));
+          );
         }
         await showInboxNotification(message);
       }

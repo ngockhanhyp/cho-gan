@@ -1,5 +1,45 @@
 part of 'cloud_app.dart';
 
+Future<bool> confirmDeleteListing(BuildContext context, Map<String, dynamic> item) async {
+  final owner = db.auth.currentUser?.id;
+  if (owner == null || item['owner_id'] != owner) return false;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const PassyText('Xóa bài đăng?'),
+      content: const PassyText(
+        'Bài đăng sẽ bị xóa vĩnh viễn. Nếu tin đã có trò chuyện, báo cáo hoặc giao dịch liên quan, bạn có thể gỡ bài để giữ lịch sử.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const PassyText('Quay lại')),
+        TextButton(
+          onPressed: () => Navigator.pop(dialog, true),
+          style: TextButton.styleFrom(foregroundColor: Theme.of(dialog).colorScheme.error),
+          child: const PassyText('Xóa bài'),
+        ),
+      ],
+    ),
+  );
+  if (!context.mounted || confirmed != true || db.auth.currentUser?.id != owner) return false;
+  try {
+    final deleted = await db.rpc('delete_own_listing', params: {'listing': item['id']});
+    if (!context.mounted) return deleted == true;
+    notice(context, deleted == true ? 'Đã xóa bài đăng' : 'Tin này không thể xóa.');
+    return deleted == true;
+  } on PostgrestException catch (error) {
+    if (context.mounted) {
+      notice(context, switch (error.code) {
+        '23503' => 'Tin có lịch sử liên quan. Bạn vẫn có thể gỡ bài.',
+        'PGRST202' => 'Chức năng xóa bài chưa được bật trên máy chủ.',
+        _ => friendly(error),
+      });
+    }
+  } catch (error) {
+    if (context.mounted) notice(context, friendly(error));
+  }
+  return false;
+}
+
 class EditListing extends StatefulWidget {
   final Map<String, dynamic> item;
   final bool asOwner;

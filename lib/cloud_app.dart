@@ -91,8 +91,21 @@ String friendly(Object e) {
   return 'Không kết nối được. Kiểm tra mạng và thử lại.';
 }
 
-void notice(BuildContext c, String text) =>
-    ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: PassyText(text)));
+void notice(BuildContext context, String text, {SnackBarAction? action}) {
+  final messenger = ScaffoldMessenger.of(context);
+  final width = MediaQuery.sizeOf(context).width;
+  final inset = ((width - 420) / 2).clamp(12.0, double.infinity);
+  messenger
+    ..clearSnackBars()
+    ..showSnackBar(SnackBar(
+      content: PassyText(text),
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.fromLTRB(inset, 0, inset, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      duration: Duration(seconds: action == null ? 2 : 3),
+      action: action,
+    ));
+}
 
 const ink = Color(0xFF1A1C20);
 const muted = Color(0xFF6B7078);
@@ -708,14 +721,6 @@ class _Home extends State<Home> {
   }
 
   static const areas = passyAreas;
-
-  Future<void> pickArea() async {
-    final selected = await showLocationPicker(context, currentArea: area, remember: false);
-    if (selected != null && mounted) {
-      setState(() { area = selected; wholeProvince = false; browseCenter = null; marketAreaPoint = null; });
-      await refresh();
-    }
-  }
 
   Future<void> compose({bool donation = false}) async {
     if (!await login() || !mounted) return;
@@ -1458,11 +1463,6 @@ class _Home extends State<Home> {
   Widget sidebar() {
     return Column(
       children: [
-        ListTile(
-          leading: const Icon(Icons.location_city),
-          title: const PassyText('Tìm theo tỉnh, phường hoặc xã'),
-          onTap: pickArea,
-        ),
         sideCard(
           'Giao dịch an toàn',
           Column(

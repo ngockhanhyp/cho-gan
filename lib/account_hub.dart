@@ -186,6 +186,11 @@ extension _AccountHub on _Home {
                       onOpen: () => openListing(item),
                       inquiryCount: listingInquiryCount(item['id']),
                       onInquiries: () => openInbox(listing: item),
+                      onDelete: item['moderated'] != true && item['handled_by_passy'] != true
+                          ? () async {
+                              if (await confirmDeleteListing(context, item) && mounted) await refresh();
+                            }
+                          : null,
                       onEdit: () async {
                         await Navigator.push(
                           context,
@@ -303,8 +308,12 @@ extension _AccountHub on _Home {
               safetyTips,
             ),
             _AccountMenuAction(Icons.logout_rounded, 'Đăng xuất', () async {
-              await db.auth.signOut();
-              if (mounted) await refresh();
+              try {
+                await db.auth.signOut();
+                if (mounted) notice(context, 'Đã đăng xuất');
+              } catch (error) {
+                if (mounted) notice(context, friendly(error));
+              }
             }, color: const Color(0xFFC62828)),
           ],
         ),
@@ -545,12 +554,13 @@ class _AccountListingRow extends StatelessWidget {
     required this.item,
     required this.onOpen,
     this.onEdit,
+    this.onDelete,
     this.inquiryCount = 0,
     this.onInquiries,
   });
   final Map<String, dynamic> item;
   final VoidCallback onOpen;
-  final VoidCallback? onEdit, onInquiries;
+  final VoidCallback? onEdit, onInquiries, onDelete;
   final int inquiryCount;
 
   @override
@@ -582,13 +592,24 @@ class _AccountListingRow extends StatelessWidget {
         ? const Icon(Icons.chevron_right)
         : PopupMenuButton<String>(
             tooltip: tr('Tùy chọn tin đăng'),
-            onSelected: (action) => action == 'edit' ? onEdit!() : onOpen(),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
+            onSelected: (action) {
+              switch (action) {
+                case 'edit': onEdit!();
+                case 'delete': onDelete?.call();
+                default: onOpen();
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(
                 value: 'view',
                 child: PassyText('Xem tin và trạng thái'),
               ),
-              PopupMenuItem(value: 'edit', child: PassyText('Chỉnh sửa tin')),
+              const PopupMenuItem(value: 'edit', child: PassyText('Chỉnh sửa tin')),
+              if (onDelete != null)
+                PopupMenuItem(value: 'delete', child: Text(
+                  'Xóa bài',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                )),
             ],
           ),
     onTap: onOpen,
@@ -634,6 +655,11 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
       await widget.onInquiries!(item);
       if (mounted) await reload();
     },
+    onDelete: widget.own && item['moderated'] != true && item['handled_by_passy'] != true
+        ? () async {
+            if (await confirmDeleteListing(context, item) && mounted) await reload();
+          }
+        : null,
     onEdit: widget.own && item['moderated'] != true
         ? () => open(item, edit: true)
         : null,
