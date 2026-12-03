@@ -591,6 +591,7 @@ class ModerationPage extends StatefulWidget {
 }
 
 class _ModerationPage extends State<ModerationPage> {
+  bool reopenQueueAvailable = false;
   List<Map<String, dynamic>> reports = [];
   String? error;
   bool loading = true;
@@ -604,6 +605,12 @@ class _ModerationPage extends State<ModerationPage> {
     try {
       if (await db.rpc('has_passy_staff_permission', params: {'permission': 'reports'}) != true) {
         throw const AuthException('Tài khoản chưa được cấp quyền quản trị.');
+      }
+      try {
+        await db.from('chat_reopen_requests').select('conversation_id').limit(0);
+        if (mounted) setState(() => reopenQueueAvailable = true);
+      } catch (_) {
+        // The shared backend may be on the previous schema during staging.
       }
       final r = await db
           .from('reports')
@@ -645,9 +652,60 @@ class _ModerationPage extends State<ModerationPage> {
     }
   }
 
+  Future<void> openReopenQueue() async {
+    try {
+      final rows = await db.from('chat_reopen_requests')
+          .select('conversation_id,reason,requested_at')
+          .isFilter('decided_at', null).order('requested_at');
+      if (!mounted) return;
+      await showDialog<void>(context: context, builder: (dialog) => SimpleDialog(
+        title: const PassyText('Yêu cầu mở lại trò chuyện'),
+        children: [
+          if (rows.isEmpty) const ListTile(title: PassyText('Chưa có yêu cầu')),
+          for (final row in rows)
+            ListTile(
+              title: Text(row['reason'] as String),
+              subtitle: Text(row['conversation_id'] as String),
+              onTap: () async {
+                final decision = await showDialog<bool>(
+                  context: dialog, builder: (confirm) => AlertDialog(
+                    title: const PassyText('Xử lý yêu cầu'),
+                    content: Text(row['reason'] as String),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(confirm, false),
+                          child: const PassyText('Từ chối')),
+                      FilledButton(onPressed: () => Navigator.pop(confirm, true),
+                          child: const PassyText('Mở lại trò chuyện')),
+                    ],
+                  ));
+                if (decision == null || !dialog.mounted) return;
+                try {
+                  await db.rpc('decide_chat_reopen',
+                      params: {'target': row['conversation_id'], 'approve': decision});
+                  if (dialog.mounted) Navigator.pop(dialog);
+                  if (mounted) await openReopenQueue();
+                } catch (error) {
+                  if (mounted) notice(context, friendly(error));
+                }
+              },
+            ),
+        ],
+      ));
+    } catch (error) {
+      if (mounted) notice(context, friendly(error));
+    }
+  }
+
   @override
   Widget build(BuildContext c) => Scaffold(
-    appBar: AppBar(title: const PassyText('Quản trị báo cáo')),
+    appBar: AppBar(title: const PassyText('Quản trị báo cáo'), actions: [
+      if (reopenQueueAvailable)
+        IconButton(
+          tooltip: tr('Yêu cầu mở lại trò chuyện'),
+          icon: const Icon(Icons.lock_open),
+          onPressed: openReopenQueue,
+        ),
+    ]),
     body: loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
