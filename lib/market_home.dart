@@ -485,14 +485,41 @@ extension MarketHome on _Home {
     );
   }
 
+  Widget mobileMarketLocation() => Row(
+    children: [
+      Expanded(
+        child: OutlinedButton.icon(
+          onPressed: () => openMapMenu(false, showFullShortcut: false),
+          icon: const Icon(Icons.place_outlined, size: 18),
+          label: Text(
+            displayMarketArea(marketMapLabel, short: true),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+      const SizedBox(width: 8),
+      TextButton.icon(
+        onPressed: () => openFullMarketMap(false),
+        icon: const Icon(Icons.map_outlined, size: 18),
+        label: const PassyText('Bản đồ'),
+      ),
+    ],
+  );
+
+  Future<void> openFullMarketMap(bool wide) => Navigator.push<void>(
+    context,
+    MaterialPageRoute(builder: (_) => Scaffold(
+      appBar: AppBar(title: const Text('Bản đồ')),
+      body: nearbyMap(visibleMarketRows(acrossAreas: browseCenter != null), wide: wide, full: true),
+    )),
+  );
+
   Future<void> openMapMenu(bool wide, {bool showFullShortcut = true}) async {
     final result = await pickMarketMapLocation(context, showFullShortcut: showFullShortcut);
     if (!mounted || result == null) return;
     if (result.full) {
-      await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => Scaffold(
-        appBar: AppBar(title: const Text('Bản đồ')),
-        body: nearbyMap(visibleMarketRows(acrossAreas: browseCenter != null), wide: wide, full: true),
-      )));
+      await openFullMarketMap(wide);
       return;
     }
     await applyMarketLocation(

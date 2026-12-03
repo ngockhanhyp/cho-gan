@@ -541,7 +541,9 @@ class _Home extends State<Home> {
     inboxUpdates.start();
     unawaited(refreshStaff());
     staffTimer = Timer.periodic(const Duration(seconds: 20), (_) => refreshStaff(announce: true));
-    if (kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) => requestFirstVisitLocation());
+    if (kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && isWide(context)) unawaited(requestFirstVisitLocation());
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => maybeIntroducePassy());
     if (widget.authMessage != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -552,7 +554,10 @@ class _Home extends State<Home> {
     auth = db.auth.onAuthStateChange.listen((state) {
       if (mounted && centerAccount != db.auth.currentUser?.id) {
         centerAccount = db.auth.currentUser?.id;
-        setState(() => browseCenter = null);
+        setState(() {
+          browseCenter = null;
+          favorites = {};
+        });
       }
       refresh();
       unawaited(refreshStaff());
@@ -584,76 +589,99 @@ class _Home extends State<Home> {
 
   Future<void> refresh() async {
     final version = ++refreshVersion;
-    unawaited(refreshNearbyPreview());
     final currentArea = area;
     final expanded = wholeProvince;
+    final uid = db.auth.currentUser?.id;
+    bool current() => mounted && version == refreshVersion && db.auth.currentUser?.id == uid;
+
+    var publicRows = <Map<String, dynamic>>[];
+    var ownRows = <Map<String, dynamic>>[];
+    void showListings() {
+      if (!current()) return;
+      final merged = {for (final row in [...publicRows, ...ownRows]) row['id']: row};
+      final ordered = merged.values.toList()
+        ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
+      setState(() {
+        listings = ordered;
+        loading = false;
+        error = null;
+      });
+    }
+
+    Future<void> loadAccount() async {
+      if (!current()) return;
+      if (uid == null) {
+        if (favorites.isNotEmpty) setState(() => favorites = {});
+        unawaited(inboxUpdates.load());
+        return;
+      }
+      await Future.wait([
+        inboxUpdates.load(),
+        () async {
+          try {
+            ownRows = await db.from('listings').select('*,profiles!owner_id(name)')
+                .eq('owner_id', uid).order('created_at', ascending: false);
+            if (publicRows.isNotEmpty || (current() && !loading)) showListings();
+          } catch (_) {
+            // Account data can be retried independently of the public feed.
+          }
+        }(),
+        () async {
+          try {
+            final rows = await db.from('favorites').select('listing_id').eq('user_id', uid);
+            if (current()) setState(() => favorites = rows.map((row) => row['listing_id'] as String).toSet());
+          } catch (_) {
+            // Keep the current favorite state across a network interruption.
+          }
+        }(),
+      ]);
+    }
+
     try {
-      var data = await db
-          .from('listings')
-          .select('*,profiles!owner_id(name)')
-          .order('created_at', ascending: false)
-          .limit(200);
-      final province = marketProvince(currentArea);
-      if (isListingMarketArea(currentArea) || currentArea == hanoiMarket) {
+      final local = isListingMarketArea(currentArea) || currentArea == hanoiMarket;
+      final firstBatch = !local && listings.isEmpty;
+      final latest = db.from('listings').select('*,profiles!owner_id(name)')
+          .order('created_at', ascending: false).order('id', ascending: false);
+      if (local) {
+        final province = marketProvince(currentArea);
         final labels = expanded || currentArea == hanoiMarket
             ? {...?marketAreasByProvince[province], currentArea,
                 if (province == hanoiProvince) ...passyAreas}.toList()
             : [currentArea];
-        final chunks = await Future.wait([
+        final batches = await Future.wait([
+          latest.limit(200),
           for (var start = 0; start < labels.length; start += 40)
             db.from('listings').select('*,profiles!owner_id(name)')
                 .inFilter('area', labels.skip(start).take(40).toList())
                 .order('created_at', ascending: false).limit(200),
         ]);
-        final merged = {for (final item in [...data, ...chunks.expand((rows) => rows)]) item['id']: item};
-        data = merged.values.toList()
-          ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
+        publicRows = batches.expand((batch) => batch).toList();
+      } else if (firstBatch) {
+        publicRows = await latest.limit(24);
+      } else {
+        publicRows = await latest.limit(200);
       }
-      List<Map<String, dynamic>> t = [];
-      Set<String> f = {};
-      if (db.auth.currentUser != null) {
-        final mine = await db.from('listings').select('*,profiles!owner_id(name)')
-            .eq('owner_id', db.auth.currentUser!.id).order('created_at', ascending: false);
-        final merged = {for (final item in [...data, ...mine]) item['id']: item};
-        data = merged.values.toList()
-          ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
-        final rows = await db.from('favorites').select('listing_id');
-        f = rows.map((e) => e['listing_id'] as String).toSet();
-        t = await db
-            .from('conversations')
-            .select(inboxFields)
-            .order('created_at', ascending: false);
-      }
-      if (mounted && version == refreshVersion) {
-        setState(() {
-          listings = data;
-          threads = t
-              .map(
-                (row) => {
-                  ...row,
-                  'listings':
-                      row['listings'] ??
-                      {
-                        'title': 'Tin không còn hiển thị',
-                        'price': 0,
-                        'image_path': '',
-                      },
-                },
-              )
-              .toList();
-          favorites = f;
-          loading = false;
-          error = null;
-        });
-        inboxRevision.value++;
-      }
+      if (!current()) return;
+      showListings();
+      if (!kIsWeb || isWide(context)) unawaited(refreshNearbyPreview());
+      await Future.wait([
+        loadAccount(),
+        if (firstBatch && publicRows.length == 24)
+          () async {
+            try {
+              final remaining = await latest.range(24, 199);
+              publicRows = [...publicRows, ...remaining];
+              showListings();
+            } catch (_) {
+              // Keep the first page available if the rest fails to load.
+            }
+          }(),
+      ]);
     } catch (e) {
-      if (mounted && version == refreshVersion) {
-        setState(() {
-          error = friendly(e);
-          loading = false;
-        });
-      }
+      if (current()) setState(() {
+        error = friendly(e);
+        loading = false;
+      });
     }
   }
 
@@ -949,17 +977,19 @@ class _Home extends State<Home> {
   Widget feed(bool wide) {
     final shown = visibleMarketRows();
     final pad = wide ? 24.0 : 16.0;
+    final lazyListings = !wide && browseCenter == null && shown.isNotEmpty;
+    final mobileGridWidth = MediaQuery.sizeOf(context).width - pad * 2;
     return Stack(children: [RefreshIndicator(
       onRefresh: refresh,
-      child: ListView(
+      child: CustomScrollView(
         controller: feedScroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          Center(
+        slivers: [
+          SliverToBoxAdapter(child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1200),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(pad, wide ? 28 : 12, pad, 40),
+                padding: EdgeInsets.fromLTRB(pad, wide ? 28 : 12, pad, lazyListings ? 0 : 40),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1007,23 +1037,70 @@ class _Home extends State<Home> {
                         ],
                       )
                     else ...[
-                      nearbyMap(shown, wide: false),
+                      if (kIsWeb)
+                        mobileMarketLocation()
+                      else
+                        nearbyMap(shown, wide: false),
                       const SizedBox(height: 20),
-                      marketResults(shown, wide),
-                      const SizedBox(height: 32),
-                      sidebar(),
+                      if (lazyListings)
+                        listingSection(shown, false, headerOnly: true)
+                      else
+                        marketResults(shown, wide),
+                      if (!lazyListings) ...[
+                        const SizedBox(height: 32),
+                        sidebar(),
+                      ],
                     ],
                   ],
                 ),
               ),
             ),
-          ),
-          footer(wide),
-          if (!wide) const SizedBox(height: 70),
+          )),
+          if (lazyListings) ...[
+            SliverMainAxisGroup(slivers: [
+              PinnedHeaderSliver(
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: pad),
+                    child: marketToolbar(),
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 12)),
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: pad),
+                sliver: mobileGridWidth < 310
+                    ? SliverList.builder(
+                        itemCount: shown.length,
+                        itemBuilder: (_, index) => marketRow(shown[index]),
+                      )
+                    : SliverGrid.builder(
+                        itemCount: shown.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 20,
+                          mainAxisExtent: mobileGridWidth / 2 + 104,
+                        ),
+                        itemBuilder: (_, index) => card(shown[index]),
+                      ),
+              ),
+            ]),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(pad, 32, pad, 40),
+                child: sidebar(),
+              ),
+            ),
+          ],
+          SliverToBoxAdapter(child: footer(wide)),
+          if (!wide) const SliverToBoxAdapter(child: SizedBox(height: 70)),
         ],
       ),
     ),
-      Positioned(top: 0, left: 0, right: 0,
+      if (!lazyListings)
+        Positioned(top: 0, left: 0, right: 0,
         child: ListenableBuilder(listenable: feedScroll,
           builder: (context, _) => marketToolbarPinned()
             ? Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1200),
@@ -1166,7 +1243,7 @@ class _Home extends State<Home> {
     );
   }
 
-  Widget listingSection(List<Map<String, dynamic>> shown, bool wide) => Column(
+  Widget listingSection(List<Map<String, dynamic>> shown, bool wide, {bool headerOnly = false}) => Column(
     key: listingAnchor,
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -1196,9 +1273,18 @@ class _Home extends State<Home> {
           ),
         ],
       ),
-      KeyedSubtree(key: marketToolbarAnchor, child: marketToolbar()),
-      const SizedBox(height: 12),
-      if (shown.isEmpty)
+      if (!headerOnly) ...[
+        KeyedSubtree(key: marketToolbarAnchor, child: marketToolbar()),
+        const SizedBox(height: 12),
+      ],
+      if (headerOnly)
+        const SizedBox.shrink()
+      else if (loading && shown.isEmpty)
+        const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (shown.isEmpty)
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
