@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f5ed">
+  <meta name="description" content="Đi một vòng trong cửa hàng ký gửi Passy 40 m². Khám phá góc thời trang, góc nhà và góc chụp ảnh.">
+  <title>Cửa hàng ảo 3D | Passy</title>
+  <link rel="icon" href="../favicon.png">
+  <link rel="stylesheet" href="showroom.css">
+  <script type="module" src="showroom.js"></script>
+</head>
+<body>
+  <header class="header">
+    <a class="brand" href="../?app=1" aria-label="Về trang chủ Passy">passy<span aria-hidden="true">✦</span></a>
+    <a class="home" href="../?app=1">Về chợ Passy <span aria-hidden="true">↗</span></a>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <h1 id="title">Ghé phòng trưng bày Passy.</h1>
+        <p>Một vòng quanh 40 m² dành cho những món đồ được dùng tiếp.</p>
+      </div>
+      <span class="edition">Phối cảnh thiết kế</span>
+    </section>
+    <section class="tour" aria-label="Tham quan cửa hàng">
+      <div class="viewport" id="viewport">
+        <img class="cover" src="cover.webp" alt="Phối cảnh nội thất Passy với giá áo, đồ gia dụng gỗ và ánh sáng ấm">
+        <div class="canvas" id="scene" tabindex="-1" hidden></div>
+        <div class="markers" id="markers" hidden></div>
+        <div class="launch" id="launch">
+          <button class="primary" id="start" type="button"><span aria-hidden="true">↗</span> Tham quan 360°</button>
+        </div>
+        <div class="toolbar" id="toolbar" hidden>
+          <span class="current" id="current" aria-live="polite">Lối vào</span>
+          <button id="motion" type="button" aria-label="Ánh sáng chuyển động">☼</button>
+          <button id="plan-toggle" type="button" aria-controls="plan" aria-expanded="false">Sơ đồ</button>
+          <button id="return-cover" type="button">Ảnh</button>
+          <button id="reset" type="button" title="Về lối vào" aria-label="Về lối vào">↺</button>
+        </div>
+        <div class="plan" id="plan" hidden>
+          <span>Sơ đồ 5 × 8 m</span>
+          <div class="plan-room" id="plan-room">
+            <i class="plan-fixture rack" title="Giá áo" aria-hidden="true"></i>
+            <i class="plan-fixture cabinet" title="Tủ đồ gia dụng" aria-hidden="true"></i>
+            <i class="plan-fixture table" title="Ghế chụp sản phẩm" aria-hidden="true"></i>
+            <i id="plan-location" aria-hidden="true"></i>
+          </div>
+        </div>
+        <div class="walk" id="walk" hidden aria-label="Điều khiển di chuyển">
+          <button data-move="left" type="button" aria-label="Đi sang trái">←</button>
+          <button data-move="forward" type="button" aria-label="Đi tới">↑</button>
+          <button data-move="back" type="button" aria-label="Đi lùi">↓</button>
+          <button data-move="right" type="button" aria-label="Đi sang phải">→</button>
+        </div>
+      </div>
+      <nav class="stops" id="stops" aria-label="Các điểm dừng"></nav>
+      <p class="hint" id="hint" role="status">Kéo hoặc dùng phím mũi tên để nhìn quanh. Chọn điểm dừng để đổi vị trí.</p>
+    </section>
+    <section class="collection" aria-labelledby="items-title">
+      <div class="collection-heading"><h2 id="items-title">Những món trong tour</h2><span>Đồ trưng bày minh họa</span></div>
+      <div class="items" id="items"></div>
+    </section>
+  </main>
+  <dialog id="detail">
+    <div class="detail-content">
+      <form method="dialog"><button class="close" aria-label="Đóng chi tiết">×</button></form>
+      <img id="detail-image" class="detail-image" alt="">
+      <span id="detail-zone"></span>
+      <h2 id="detail-title"></h2>
+      <p id="detail-text"></p>
+      <a class="primary" href="../?app=1">Khám phá đồ đang bán trên Passy ↗</a>
+    </div>
+  </dialog>
+  <footer><a href="../story.html">Câu chuyện Passy</a></footer>
+</body>
+</html>

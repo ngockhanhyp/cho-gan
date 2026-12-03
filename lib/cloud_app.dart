@@ -5,7 +5,7 @@ import 'dart:math' show Random;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'package:http/http.dart' as http;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -54,13 +54,14 @@ part 'market_price.dart';
 part 'inbox_updates.dart';
 part 'chat.dart';
 part 'passy_story.dart';
+part 'donation.dart';
 
 const brand = Color(0xFFFF6F32);
 final db = Supabase.instance.client;
 String? authRedirectUrl() =>
     kIsWeb ? Uri.base.resolve(passyBasePath(Uri.base)).toString() : null;
 String money(dynamic value) => value == 0
-    ? tr('Quyên góp')
+    ? tr('Cho tặng')
     : '${value.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} ${PassyLocale.current.value.languageCode == 'vi' ? 'đ' : 'VND'}';
 String friendly(Object e) {
   if (e is AuthException) {
@@ -436,6 +437,15 @@ class ChoGan extends StatelessWidget {
       if (n == '/consignment-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
         return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentRequestPage.preview());
       }
+      if (n == '/donation-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+        return MaterialPageRoute(settings: settings, builder: (_) => const DonationPage(preview: true));
+      }
+      if (n == '/donation-register-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+        return MaterialPageRoute(settings: settings, builder: (_) => const DonationPage(preview: true, registerOnOpen: true));
+      }
+      if (n == '/donation-register' || n == '/donation') {
+        return MaterialPageRoute(settings: settings, builder: (_) => DonationPage(registerOnOpen: n == '/donation-register'));
+      }
       if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentLandingPage());
       if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const OwnerConsole());
       if (isListingAddress(n)) return _listingLinkRoute(settings);
@@ -470,7 +480,6 @@ class _Home extends State<Home> {
   bool showAllDistricts = false;
   bool introductionOpen = false;
   final listingAnchor = GlobalKey();
-  final donationAnchor = GlobalKey();
   int accountSection = 0;
   late final inboxUpdates = InboxUpdates(this);
   final inboxRevision = ValueNotifier(0);
@@ -608,7 +617,7 @@ class _Home extends State<Home> {
         f = rows.map((e) => e['listing_id'] as String).toSet();
         t = await db
             .from('conversations')
-            .select('*,listings(title,price,image_path,description)')
+            .select(inboxFields)
             .order('created_at', ascending: false);
       }
       if (mounted && version == refreshVersion) {
@@ -703,8 +712,8 @@ class _Home extends State<Home> {
     setState(() {
       page = 0;
       search = '';
-      category = cat == 'Quyên góp' ? 'Tất cả' : cat;
-      transactionFilter = cat == 'Quyên góp' ? 'Quyên góp' : 'Tất cả';
+      category = cat == 'Cho tặng' ? 'Tất cả' : cat;
+      transactionFilter = cat == 'Cho tặng' ? 'Cho tặng' : 'Tất cả';
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final target = listingAnchor.currentContext;
@@ -924,7 +933,7 @@ class _Home extends State<Home> {
               (acrossAreas || marketIncludesListing(area, x['area'] as String, wholeProvince: wholeProvince)) &&
               (category == 'Tất cả' || x['category'] == category) &&
               (transactionFilter == 'Tất cả' ||
-                  (transactionFilter == 'Quyên góp'
+                  (transactionFilter == 'Cho tặng'
                       ? listingIsGift(x)
                       : !listingIsGift(x))) &&
               x['title'].toString().toLowerCase().contains(
@@ -963,13 +972,11 @@ class _Home extends State<Home> {
                       services(wide),
                       SizedBox(height: wide ? 28 : 20),
                     ],
-                    if (search.isEmpty && transactionFilter == 'Quyên góp') ...[
-                      PassyChapterPanel(key: donationAnchor, chapter: passyChapters[2], compact: true,
-                        secondary: FilledButton.icon(
-                          onPressed: () => compose(donation: true),
-                          icon: const Icon(Icons.add),
-                          label: const PassyText('Đăng món quyên góp'),
-                        ),
+                    if (search.isEmpty && transactionFilter == 'Cho tặng') ...[
+                      FilledButton.icon(
+                        onPressed: () => compose(donation: true),
+                        icon: const Icon(Icons.add),
+                        label: const PassyText('Đăng món cho tặng'),
                       ),
                       const SizedBox(height: 20),
                     ],
@@ -1069,16 +1076,14 @@ class _Home extends State<Home> {
       case 1:
         Navigator.pushNamed(context, '/consignment');
       case 2:
-        setState(() {
-          page = 0;
-          search = '';
-          category = 'Tất cả';
-          transactionFilter = 'Quyên góp';
-        });
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final target = donationAnchor.currentContext;
-          if (target != null) Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 250));
-        });
+        if (kIsWeb) {
+          unawaited(launchUrl(
+            Uri.base.resolve('${passyBasePath(Uri.base)}quyen-gop/'),
+            webOnlyWindowName: '_self',
+          ));
+        } else {
+          Navigator.pushNamed(context, '/donation');
+        }
       case 3:
         go(1);
     }
@@ -1088,7 +1093,7 @@ class _Home extends State<Home> {
     final items = <(String, String, String, int)>[
       ('shop', 'Mua bán đồ cũ', 'Tìm món ngay gần bạn', 0),
       ('parcel', 'Ký gửi tại Passy', 'Passy bán giúp bạn', 1),
-      ('gift', 'Quyên góp', 'Trao món còn dùng tốt', 2),
+      ('gift', 'Quyên góp', 'Gửi hiện vật đến nơi cần', 2),
       ('apartments', 'Cộng đồng', 'Làm quen hàng xóm', 3),
     ];
     return Column(
@@ -1168,8 +1173,8 @@ class _Home extends State<Home> {
             child: PassyText(
               search.isNotEmpty
                   ? 'Kết quả cho “$search”'
-                  : transactionFilter == 'Quyên góp'
-                  ? 'Đồ quyên góp quanh bạn'
+                  : transactionFilter == 'Cho tặng'
+                  ? 'Đồ cho tặng quanh bạn'
                   : browseCenter != null ? 'Món đồ trong vòng $browseRadius km'
                   : area == nationwideMarket
                   ? 'Đồ cũ mới đăng toàn quốc'
@@ -1548,28 +1553,51 @@ class _Home extends State<Home> {
     },
   );
 
+  static const inboxFields = '*,listings(title,price,image_path,description,status),'
+      'buyer:profiles!buyer_id(name),seller:profiles!seller_id(name)';
+
+  int listingInquiryCount(Object? id) => threads.where((thread) =>
+      thread['listing_id'] == id &&
+      thread['seller_id'] == db.auth.currentUser?.id &&
+      inboxUpdates.latest.containsKey(thread['id'])).length;
+
+  String inboxCounterpart(Map<String, dynamic> thread, String? uid) {
+    final profile = thread[thread['buyer_id'] == uid ? 'seller' : 'buyer'] as Map?;
+    final name = (profile?['name'] as String?)?.trim();
+    return name == null || name.isEmpty ? tr('Hàng xóm') : capitalizeOpening(name);
+  }
+
   bool inboxOpen = false;
 
-  Future<void> openInbox() async {
+  Future<void> openInbox({Map<String, dynamic>? listing}) async {
     if (inboxOpen) return;
     inboxOpen = true;
+    String? role;
+    var unreadOnly = false;
     try {
       await Navigator.push<void>(context, MaterialPageRoute<void>(
         settings: const RouteSettings(name: '/messages'),
-        builder: (routeContext) => Scaffold(
-          appBar: AppBar(title: const PassyText('Tin nhắn')),
-          body: ValueListenableBuilder<int>(
-            valueListenable: inboxRevision,
-            builder: (_, _, _) => inbox(
-              onLogin: () async {
-                await login();
-                if (routeContext.mounted) await refresh();
-              },
-              onBrowse: () {
-                Navigator.pop(routeContext);
-                browse('Tất cả');
-              },
-              onRefresh: refresh,
+        builder: (routeContext) => StatefulBuilder(
+          builder: (_, update) => Scaffold(
+            appBar: AppBar(title: PassyText(listing == null ? 'Tin nhắn' : 'Người hỏi mua')),
+            body: ValueListenableBuilder<int>(
+              valueListenable: inboxRevision,
+              builder: (_, _, _) => inbox(
+                listing: listing,
+                role: role,
+                unreadOnly: unreadOnly,
+                onRole: (value) => update(() => role = value),
+                onUnread: (value) => update(() => unreadOnly = value),
+                onLogin: () async {
+                  await login();
+                  if (routeContext.mounted) await refresh();
+                },
+                onBrowse: () {
+                  Navigator.pop(routeContext);
+                  browse('Tất cả');
+                },
+                onRefresh: refresh,
+              ),
             ),
           ),
         ),
@@ -1580,18 +1608,55 @@ class _Home extends State<Home> {
   }
 
   Widget inbox({
+    Map<String, dynamic>? listing,
+    String? role,
+    required bool unreadOnly,
+    required ValueChanged<String?> onRole,
+    required ValueChanged<bool> onUnread,
     required VoidCallback onLogin,
     required VoidCallback onBrowse,
     required VoidCallback onRefresh,
   }) {
     final uid = db.auth.currentUser?.id;
-    final ordered = [...threads]..sort((a, b) => inboxUpdates.timestamp(b).compareTo(inboxUpdates.timestamp(a)));
+    final ordered = threads.where((thread) =>
+        (listing == null || (thread['listing_id'] == listing['id'] &&
+            thread['seller_id'] == uid && inboxUpdates.latest.containsKey(thread['id']))) &&
+        (role == null || thread[role] == uid) &&
+        (!unreadOnly || inboxUpdates.isUnread(thread['id']))).toList()..sort((a, b) => inboxUpdates.timestamp(b).compareTo(inboxUpdates.timestamp(a)));
+    final groups = <Object?, List<Map<String, dynamic>>>{};
+    for (final thread in ordered) {
+      final key = thread['listing_id'] ?? thread['id'];
+      (groups[key] ??= []).add(thread);
+    }
+
     return PageBody(
       maxWidth: 820,
       children: [
-        const SectionTitle('Trò chuyện', sub: 'Tin nhắn với người mua và người bán'),
-        if (uid != null && inboxNotificationsAvailable)
+        if (listing == null)
+          const SectionTitle('Trò chuyện', sub: 'Tin nhắn với người mua và người bán')
+        else
+          ListTile(
+            leading: ListingImage(path: listing['image_path'] ?? '', size: 48),
+            title: MarketplaceListingTitle(listing),
+            subtitle: StatusBadge((listings.where((row) => row['id'] == listing['id'])
+                .firstOrNull ?? listing)['status'] as String?),
+          ),
+        if (uid != null && listing == null && inboxNotificationsAvailable)
           const InboxNotificationButton(),
+        if (uid != null && threads.isNotEmpty)
+          Wrap(
+            spacing: 8,
+            children: [
+              if (listing == null)
+                for (final (value, label) in <(String?, String)>[
+                  (null, 'Tất cả'), ('seller_id', 'Tôi bán'), ('buyer_id', 'Tôi mua'),
+                ])
+                  ChoiceChip(label: PassyText(label), selected: role == value,
+                      onSelected: (_) => onRole(value)),
+              FilterChip(label: const PassyText('Chưa đọc'),
+                  selected: unreadOnly, onSelected: onUnread),
+            ],
+          ),
         if (uid == null)
           EmptyState(
             icon: Icons.chat_bubble_outline_rounded,
@@ -1599,6 +1664,9 @@ class _Home extends State<Home> {
             text: 'Nhắn tin trực tiếp với hàng xóm để hỏi món đồ và hẹn gặp.',
             action: FilledButton(onPressed: onLogin, child: const PassyText('Đăng nhập')),
           )
+        else if (ordered.isEmpty && (listing != null || threads.isNotEmpty))
+          ListTile(title: PassyText(listing != null && !unreadOnly
+              ? 'Chưa có người hỏi' : 'Không có cuộc trò chuyện phù hợp'))
         else if (threads.isEmpty)
           EmptyState(
             icon: Icons.forum_outlined,
@@ -1617,57 +1685,16 @@ class _Home extends State<Home> {
             ),
             child: Column(
               children: [
-                for (final (i, t) in ordered.indexed) ...[
-                  if (i > 0) const Divider(indent: 84),
-                  InkWell(
-                    onTap: () async {
-                      inboxUpdates.markRead(t['id'] as String);
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => Chat(thread: t, onRead: () => inboxUpdates.markRead(t['id'] as String),
-                          onMeetingRead: () => inboxUpdates.markMeetingRead(t['id'] as String))),
-                      );
-                      onRefresh();
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 56,
-                            height: 56,
-                            child: ListingImage(path: t['listings']['image_path'] ?? '', size: 56),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  t['listings']['title'] ?? '',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  inboxUpdates.preview(t) ?? '${t['buyer_id'] == uid ? tr('Bạn hỏi mua') : tr('Có người hỏi mua')} · ${money(t['listings']['price'])}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: muted, fontSize: 13),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (inboxUpdates.isUnread(t['id'])) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.circle, color: brand, size: 9)),
-                          PassyText(timeAgo(inboxUpdates.timestamp(t)), style: const TextStyle(color: muted, fontSize: 12)),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.chevron_right, color: Colors.black26),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+                if (listing != null)
+                  for (final (i, thread) in ordered.indexed) ...[
+                    if (i > 0) const Divider(height: 1, indent: 14),
+                    inboxThreadRow(thread, uid, onRefresh),
+                  ]
+                else
+                  for (final (i, entry) in groups.entries.indexed) ...[
+                    if (i > 0) const Divider(height: 1),
+                    inboxListingGroup(entry.key, entry.value, uid, onRefresh),
+                  ],
               ],
             ),
           ),
@@ -1675,7 +1702,125 @@ class _Home extends State<Home> {
     );
   }
 
+  Widget inboxListingGroup(
+    Object? key,
+    List<Map<String, dynamic>> group,
+    String? uid,
+    VoidCallback onRefresh,
+  ) {
+    final newest = group.first;
+    final item = newest['listings'] as Map<String, dynamic>;
+    final selling = newest['seller_id'] == uid;
+    final total = listingInquiryCount(newest['listing_id']);
+    final unread = group.where((thread) => inboxUpdates.isUnread(thread['id'])).length;
+    final countLabel = selling
+        ? '${total > 0 ? total : group.length} người hỏi'
+        : 'Tôi mua';
+    return ExpansionTile(
+      key: PageStorageKey(('listing-chat', key)),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+      childrenPadding: const EdgeInsets.only(left: 54),
+      leading: InkWell(
+        onTap: () => openChatListing(context, newest),
+        child: ListingImage(path: item['image_path'] ?? '', size: 44),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (unread > 0) const Icon(Icons.circle, size: 9, color: brand),
+          const SizedBox(width: 8),
+          const Icon(Icons.expand_more, size: 19),
+        ],
+      ),
+      title: MarketplaceListingTitle(item, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: PassyText(
+        unread > 0 ? '${tr(countLabel)} · ${tr('$unread cuộc chat chưa đọc')}' : countLabel,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      children: [
+        for (final (i, thread) in group.indexed) ...[
+          if (i > 0) const Divider(height: 1, indent: 14),
+          inboxThreadRow(thread, uid, onRefresh),
+        ],
+      ],
+    );
+  }
+
+  Widget inboxThreadRow(
+    Map<String, dynamic> t,
+    String? uid,
+    VoidCallback onRefresh,
+  ) => InkWell(
+      onTap: () async {
+        inboxUpdates.markRead(t['id'] as String);
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => Chat(thread: t, onRead: () => inboxUpdates.markRead(t['id'] as String),
+            onMeetingRead: () => inboxUpdates.markMeetingRead(t['id'] as String))),
+        );
+        onRefresh();
+      },
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    inboxCounterpart(t, uid),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                  ),
+                  if (t['appointments'] case [final meeting, ...])
+                    if (meeting['status'] == 'accepted')
+                      const PassyText('Đã chốt lịch hẹn',
+                          style: TextStyle(color: brand, fontSize: 12)),
+                  const SizedBox(height: 3),
+                  Text(
+                    inboxUpdates.preview(t) ?? '${t['buyer_id'] == uid ? tr('Bạn hỏi mua') : tr('Có người hỏi mua')} · ${money(t['listings']['price'])}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: muted, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+            if (inboxUpdates.isUnread(t['id'])) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.circle, color: brand, size: 9)),
+            PassyText(timeAgo(inboxUpdates.timestamp(t)), style: const TextStyle(color: muted, fontSize: 12)),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right, color: Colors.black26),
+          ],
+        ),
+      ),
+    );
+
   Widget profile() => accountHub();
+}
+
+void openChatListing(BuildContext context, Map<String, dynamic> thread) {
+  final id = thread['listing_id'] as String?;
+  if (id == null) return;
+  Navigator.push(context, _listingLinkRoute(RouteSettings(name: listingRoute(id))));
+}
+
+String capitalizeOpening(String text) {
+  // Keep links, handles and other leading tokens intact.
+  if (RegExp(r'^\s*(?:\S+://|www\.|[@#]|\S+@\S+\.)', caseSensitive: false)
+      .hasMatch(text)) return text;
+  var offset = 0;
+  for (final rune in text.runes) {
+    final letter = String.fromCharCode(rune);
+    final upper = letter.toUpperCase();
+    if (upper != letter.toLowerCase()) {
+      return text.replaceRange(offset, offset + letter.length, upper);
+    }
+    offset += letter.length;
+  }
+  return text;
 }
 
 Widget passyHandledMark({double height = 20}) => SvgPicture.asset(
@@ -1700,7 +1845,7 @@ class MarketplaceListingTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title = listing['title'] as String? ?? '';
+    final title = capitalizeOpening(listing['title'] as String? ?? '');
     if (listing['handled_by_passy'] != true) {
       return Text(title, maxLines: maxLines, overflow: overflow, style: style);
     }
@@ -2524,7 +2669,7 @@ class _Compose extends State<Compose> {
   @override
   void initState() {
     super.initState();
-    if (widget.donation) transactionMode = 'Quyên góp';
+    if (widget.donation) transactionMode = 'Cho tặng';
     final place = defaultAccountPlace(db.auth.currentUser);
     if (place != null) {
       listingArea = place.location.area;
@@ -2649,12 +2794,12 @@ class _Compose extends State<Compose> {
       if (video != null) videoPath = await uploadPassyMedia('listing-videos', video!);
       await db.from('listings').insert({
         'owner_id': uid,
-        'title': title.text.trim(),
+        'title': capitalizeOpening(title.text.trim()),
         'description': [
           'Tình trạng: $condition',
-          description.text.trim(),
+          capitalizeOpening(description.text.trim()),
         ].join('\n\n'),
-        'price': transactionMode == 'Quyên góp' ? 0 : parseMarketPrice(price.text)!,
+        'price': transactionMode == 'Cho tặng' ? 0 : parseMarketPrice(price.text)!,
         'category': category,
         'area': listingArea,
         ...publicPin(pickupPoint),
@@ -2798,6 +2943,7 @@ class _Compose extends State<Compose> {
               const SizedBox(height: 20),
               TextFormField(
                 controller: title,
+                textCapitalization: TextCapitalization.sentences,
                 maxLength: 160,
                 decoration:  InputDecoration(hintText: tr('Ví dụ: Ghế gỗ còn mới, bàn học gấp gọn')),
                 validator: (v) =>
@@ -2808,12 +2954,12 @@ class _Compose extends State<Compose> {
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(value: 'Bán', label: PassyText('Bán'), icon: Icon(Icons.sell_outlined)),
-                  ButtonSegment(value: 'Quyên góp', label: PassyText('Quyên góp'), icon: Icon(Icons.volunteer_activism_outlined)),
+                  ButtonSegment(value: 'Cho tặng', label: PassyText('Cho tặng'), icon: Icon(Icons.volunteer_activism_outlined)),
                 ],
                 selected: {transactionMode},
                 onSelectionChanged: busy ? null : (selection) => setState(() {
                   transactionMode = selection.first;
-                  if (transactionMode == 'Quyên góp') {
+                  if (transactionMode == 'Cho tặng') {
                     price.text = '0';
                   } else if (price.text == '0') {
                     price.clear();
@@ -2871,13 +3017,13 @@ class _Compose extends State<Compose> {
                   ),
                   onChanged: (value) {
                     if (value == '0') {
-                      setState(() => transactionMode = 'Quyên góp');
+                      setState(() => transactionMode = 'Cho tặng');
                     }
                   },
                   validator: (v) {
                     final n = parseMarketPrice(v ?? '');
                     return n == null || n <= 0 || n > 100000000000
-                        ? tr('Nhập giá hợp lệ hoặc chọn Quyên góp')
+                        ? tr('Nhập giá hợp lệ hoặc chọn Cho tặng')
                         : null;
                   },
                 ),
@@ -2899,6 +3045,7 @@ class _Compose extends State<Compose> {
               label('Mô tả'),
               TextFormField(
                 controller: description,
+                textCapitalization: TextCapitalization.sentences,
                 maxLines: 6,
                 maxLength: 3800,
                 decoration:  InputDecoration(
@@ -3244,6 +3391,14 @@ class _Detail extends State<Detail> {
               DropdownMenuItem(value: 'hidden', child: PassyText('Ẩn tin')),
             ],
             onChanged: busy ? null : (v) => status(v!),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => ListingInquiries(item: x),
+            )),
+            icon: const Icon(Icons.forum_outlined),
+            label: const PassyText('Người hỏi mua'),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(

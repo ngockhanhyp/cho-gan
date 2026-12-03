@@ -50,7 +50,7 @@ Future<void> _openMapListings(
               leading: ListingImage(path: row['image_path'] ?? '', size: 48),
               title: Text(row['title']),
               subtitle: Text(
-                listingIsGift(row) ? 'Quyên góp' : money(row['price']),
+                listingIsGift(row) ? 'Cho tặng' : money(row['price']),
               ),
               onTap: () => Navigator.pop(sheet, row),
             ),
@@ -252,7 +252,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
         'kind': widget.category == 'Tất cả' ? '' : widget.category,
         'sale_mode': widget.mode == 'Tất cả'
             ? ''
-            : widget.mode == 'Quyên góp'
+            : widget.mode == 'Cho tặng'
             ? 'gift'
             : 'sale',
       },

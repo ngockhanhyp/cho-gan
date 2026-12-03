@@ -5,6 +5,7 @@ class Chat extends StatefulWidget {
     super.key,
     required this.thread,
     this.onRead,
+    this.onLatestRead,
     this.onMeetingRead,
     this.draft = '',
   }) : preview = false;
@@ -17,11 +18,13 @@ class Chat extends StatefulWidget {
         'listings': {'title': 'Đèn bàn gỗ', 'price': 350000},
       },
       onRead = null,
+      onLatestRead = null,
       onMeetingRead = null,
       draft = '';
 
   final Map<String, dynamic> thread;
   final VoidCallback? onRead, onMeetingRead;
+  final ValueChanged<String>? onLatestRead;
   final String draft;
   final bool preview;
 
@@ -71,12 +74,36 @@ class _Chat extends State<Chat> {
 
   String? get actor =>
       widget.preview ? 'preview-self' : db.auth.currentUser?.id;
+  String? counterpartName;
+  String get counterpartRole => widget.thread['buyer_id'] == actor ? 'seller' : 'buyer';
+  String? get counterpartId => widget.thread['${counterpartRole}_id'] as String?;
+  String get displayName => capitalizeOpening(counterpartName ?? tr('Hàng xóm'));
+
+  Future<void> loadCounterpart() async {
+    final id = counterpartId;
+    if (id == null || counterpartName != null) return;
+    try {
+      final profile = await db.from('profiles').select('name').eq('id', id).maybeSingle();
+      final name = (profile?['name'] as String?)?.trim();
+      if (mounted && counterpartId == id && name != null && name.isNotEmpty) {
+        setState(() => counterpartName = name);
+      }
+    } catch (_) {
+      // The conversation remains accessible using the default display name.
+    }
+  }
+
   String get threadId => widget.thread['id'] as String;
   bool get hasExtras => enhanced == true;
 
   @override
   void initState() {
     super.initState();
+    if (!widget.preview) {
+      final name = ((widget.thread[counterpartRole] as Map?)?['name'] as String?)?.trim();
+      counterpartName = name?.isNotEmpty == true ? name : null;
+      loadCounterpart();
+    }
     if (widget.preview) {
       enhanced = true;
       messages = [
@@ -145,7 +172,10 @@ class _Chat extends State<Chat> {
         };
         error = null;
       });
-      if (ModalRoute.of(context)?.isCurrent ?? false) widget.onRead?.call();
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        widget.onRead?.call();
+        if (rows.firstOrNull?['id'] case final String id) widget.onLatestRead?.call(id);
+      }
     } catch (e) {
       if (mounted && account == actor && version == revision) {
         setState(() => error = friendly(e));
@@ -204,7 +234,7 @@ class _Chat extends State<Chat> {
     final path = media == null
         ? null
         : '$threadId/$account/$id.${media.mime.split('/').last}';
-    final body = raw.isEmpty ? _imageBody : raw;
+    final body = raw.isEmpty ? _imageBody : capitalizeOpening(raw);
     final row = <String, dynamic>{
       'id': id,
       'conversation_id': threadId,
@@ -420,7 +450,7 @@ class _Chat extends State<Chat> {
   String _quote(Map<String, dynamic> message) {
     if (message['image_path'] != null && message['body'] == _imageBody)
       return 'Hình ảnh';
-    return message['body'] as String? ?? '';
+    return capitalizeOpening(message['body'] as String? ?? '');
   }
 
   Future<void> _report(Map<String, dynamic> message) async {
@@ -563,7 +593,7 @@ class _Chat extends State<Chat> {
 
   Widget _messageTile(Map<String, dynamic> message, double maxWidth) {
     final mine = message['sender_id'] == actor;
-    final body = message['body'] as String? ?? '';
+    final body = capitalizeOpening(message['body'] as String? ?? '');
     final attachment = message['image_path'] as String?;
     final reply = message['reply_to_id'];
     final prior =
@@ -730,7 +760,10 @@ class _Chat extends State<Chat> {
     ),
     child: Row(
       children: [
-        SizedBox(
+        InkWell(
+          onTap: widget.preview ? null : () => openChatListing(context, widget.thread),
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
           width: 44,
           height: 44,
           child: widget.preview
@@ -740,13 +773,14 @@ class _Chat extends State<Chat> {
                   size: 44,
                 ),
         ),
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                widget.thread['listings']?['title'] ?? '',
+                capitalizeOpening(widget.thread['listings']?['title'] ?? ''),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w600),
@@ -898,6 +932,7 @@ class _Chat extends State<Chat> {
                     onKeyEvent: (_, event) => _composerKey(event),
                     child: TextField(
                       controller: input,
+                      textCapitalization: TextCapitalization.sentences,
                       focusNode: focus,
                       maxLength: 2000,
                       maxLines: 4,
@@ -955,7 +990,23 @@ class _Chat extends State<Chat> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: PassyText(widget.preview ? 'Trò chuyện thử' : 'Trò chuyện'),
+      title: widget.preview
+          ? const PassyText('Trò chuyện thử')
+          : InkWell(
+              onTap: counterpartId == null ? null : () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => MemberPage(id: counterpartId!, name: displayName)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Avatar(name: displayName, size: 32),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(displayName, overflow: TextOverflow.ellipsis)),
+                  const Icon(Icons.chevron_right, size: 16),
+                ],
+              ),
+            ),
     ),
     body: Center(
       child: ConstrainedBox(

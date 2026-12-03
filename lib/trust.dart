@@ -366,7 +366,8 @@ class MemberPage extends StatefulWidget {
 }
 
 class _MemberPage extends State<MemberPage> {
-  List<Map<String, dynamic>> reviews = [];
+  List<Map<String, dynamic>> reviews = [], publicListings = [];
+  Map<String, dynamic>? publicProfile;
   bool blocked = false, loading = true;
   String? error;
   @override
@@ -377,6 +378,13 @@ class _MemberPage extends State<MemberPage> {
 
   Future<void> load() async {
     try {
+      final profile = db.from('profiles').select('name,area')
+          .eq('id', widget.id).maybeSingle();
+      final items = db.from('listings').select('*,profiles!owner_id(name)')
+          .eq('owner_id', widget.id).eq('moderated', false)
+          .inFilter('status', ['available', 'reserved'])
+          .order('created_at', ascending: false);
+      final data = await Future.wait<dynamic>([profile, items]);
       final r = await db
           .from('reviews')
           .select('*,profiles!reviewer_id(name)')
@@ -395,7 +403,10 @@ class _MemberPage extends State<MemberPage> {
       }
       if (mounted) {
         setState(() {
+          publicProfile = data[0] as Map<String, dynamic>?;
+          publicListings = List<Map<String, dynamic>>.from(data[1] as List);
           reviews = r;
+          error = null;
           blocked = b;
           loading = false;
         });
@@ -439,9 +450,9 @@ class _MemberPage extends State<MemberPage> {
 
   @override
   Widget build(BuildContext c) => Scaffold(
-    appBar: AppBar(title: Text(widget.name)),
-    body: ListView(
-      padding: const EdgeInsets.all(24),
+    appBar: AppBar(title: const PassyText('Hồ sơ công khai')),
+    body: PageBody(
+      maxWidth: 820,
       children: [
         const CircleAvatar(
           radius: 40,
@@ -449,11 +460,14 @@ class _MemberPage extends State<MemberPage> {
         ),
         const SizedBox(height: 20),
         Text(
-          widget.name,
+          capitalizeOpening(publicProfile?['name'] as String? ?? widget.name),
           textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
         ),
-        const SizedBox(height: 8),
+        if ((publicProfile?['area'] as String?)?.trim().isNotEmpty == true)
+          Text(displayMarketArea(publicProfile!['area'] as String), textAlign: TextAlign.center),
+        const SizedBox(height: 16),
+        const SectionTitle('Độ uy tín'),
         Text(
           reviews.isEmpty
               ? tr('Chưa có đánh giá')
@@ -472,6 +486,21 @@ class _MemberPage extends State<MemberPage> {
           ),
         if (loading) const Center(child: CircularProgressIndicator()),
         if (error != null) PassyText(error!),
+        if (!loading && error == null) ...[
+          const SectionTitle('Món đang trưng bày'),
+          if (publicListings.isEmpty)
+            const ListTile(title: PassyText('Chưa có món đang trưng bày')),
+          for (final item in publicListings)
+            ListTile(
+              leading: ListingImage(path: item['image_path'] ?? '', size: 48),
+              title: MarketplaceListingTitle(item),
+              subtitle: Text(money(item['price'])),
+              trailing: StatusBadge(item['status'] as String?),
+              onTap: () => Navigator.push(c, _listingDetailRoute(item)),
+            ),
+          const SizedBox(height: 16),
+          const SectionTitle('Đánh giá giao dịch'),
+        ],
         ...reviews.map(
           (r) => ListTile(
             title: Text(
