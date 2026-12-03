@@ -67,16 +67,23 @@ async function setupTour() {
   const camera = new T.PerspectiveCamera(64,1,.01,4);
   camera.rotation.order='YXZ';
   const material = new T.ShaderMaterial({
-    uniforms:{panorama:{value:null}, time:{value:0}, windowU:{value:.35}, sunlightU:{value:.4}},
+    uniforms:{panorama:{value:null}, time:{value:0}, curtain:{value:0}, windowU:{value:.35}, sunlightU:{value:.4}},
     side:T.BackSide,
     vertexShader:`varying vec3 direction;
       void main(){direction=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`uniform sampler2D panorama;
-      uniform float time, windowU, sunlightU;
+      uniform float time, windowU, sunlightU, curtain;
       varying vec3 direction;
       void main(){vec3 d=normalize(direction);
         vec2 uv=vec2(0.5+atan(d.x,-d.z)/6.2831853,0.5+asin(clamp(d.y,-1.0,1.0))/3.14159265);
-        vec3 color=texture2D(panorama,uv).rgb;
+        // Only the exposed folds below the clothes on the rack can sway.
+        float folds=smoothstep(.219,.232,uv.x)*(1.-smoothstep(.327,.339,uv.x));
+        float hem=.302+.052*(uv.x-.219);
+        float fabric=smoothstep(hem,hem+.014,uv.y)*(1.-smoothstep(.400,.436,uv.y));
+        float breeze=smoothstep(.18,.83,sin(time*.69));
+        float sway=curtain*folds*fabric*breeze;
+        vec2 foldOffset=vec2(.0038*sin(time*1.57-uv.x*66.),.0014*sin(time*1.28-uv.x*48.));
+        vec3 color=texture2D(panorama,uv+foldOffset*sway).rgb;
         // Modulate existing daylight on the curtain and sunlit floorboards.
         vec2 windowDist=(uv-vec2(windowU,.53))/vec2(.12,.13);
         vec2 floorDist=(uv-vec2(sunlightU,.30))/vec2(.26,.20);
@@ -109,13 +116,13 @@ async function setupTour() {
   function updateMotion(){
     clearInterval(timer);
     motionButton.setAttribute('aria-pressed',String(motion));
-    motionButton.title=motion?'Dừng ánh sáng chuyển động':'Bật ánh sáng chuyển động';
+    motionButton.title=motion?'Dừng chuyển động trong phòng':'Bật chuyển động trong phòng';
     motionButton.setAttribute('aria-label',motionButton.title);
     if(motion && !document.hidden && !ui.scene.hidden){
       timer=setInterval(()=>{
-        material.uniforms.time.value+=.1;
+        material.uniforms.time.value+=.04;
         renderer.render(scene,camera);
-      },100);
+      },40);
     }
   }
   motionButton.onclick=()=>{motion=!motion;updateMotion();};
@@ -141,6 +148,7 @@ async function setupTour() {
       material.uniforms.panorama.value?.dispose();
       material.uniforms.panorama.value=texture;
       current=index;
+      material.uniforms.curtain.value=index===1 ? 1 : 0;
       material.uniforms.windowU.value=[.353,.275,.216,.168][index];
       material.uniforms.sunlightU.value=[.43,.38,.32,.26][index];
       const stop=stops[index];
