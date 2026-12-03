@@ -155,11 +155,118 @@
     }
   }
 
+  function animateOpening() {
+    const cover = $$('.cover-photo');
+    const returning = $$('.return-ribbon .ribbon-tile');
+    const departing = $$('.departure-ribbon .ribbon-tile');
+    // Store equal-length samples so wheel events never measure layout or SVG geometry.
+    function arc(pathData, width, height) {
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', pathData);
+      const length = path.getTotalLength();
+      return Array.from({length: 121}, (_, i) => {
+        const point = path.getPointAtLength(length * i / 120);
+        return {x: point.x / width, y: point.y / height};
+      });
+    }
+    const loop = arc('M62 697 C487 653 1076 493 1279 339 S1409 23 1264 6 C1014 -24 454 77 -27 653', 1405, 698);
+    const sweep = arc('M-2 1 C316 440 883 623 1537 623', 1512, 625);
+    const bounded = gsap.utils.clamp(0, 1);
+    function at(curve, t) {
+      const index = bounded(t) * (curve.length - 1);
+      const low = Math.floor(index), high = Math.ceil(index);
+      const weight = index - low;
+      return {x: curve[low].x + weight * (curve[high].x - curve[low].x),
+        y: curve[low].y + weight * (curve[high].y - curve[low].y)};
+    }
+    const vector = (curve, t, span) => {
+      const a = at(curve, t), b = at(curve, t + span);
+      return {x: b.x - a.x, y: b.y - a.y};
+    };
+    const entrance = gsap.timeline();
+    entrance.fromTo('.hero .ln > span', {yPercent: 50, rotation: 5, autoAlpha: 0},
+      {yPercent: 0, rotation: 0, autoAlpha: 1, duration: 0.5, stagger: 0.15, ease: 'power1.out'});
+    cover.forEach((tile, i) => {
+      const u = i / (cover.length - 1);
+      const travel = 0.06 - 0.04 * u;
+      const delta = vector(loop, u * (0.5 - travel), travel);
+      entrance.fromTo(tile.firstElementChild,
+        {x: -delta.x * innerWidth, y: -delta.y * innerWidth * 0.497, scale: 0, opacity: 0},
+        {x: 0, y: 0, scale: 1, opacity: 1, duration: 0.7, ease: 'power3.out'}, 0.95 + u * 0.7);
+    });
+
+    ScrollTrigger.create({trigger: '.hero', start: 'top top', end: 'bottom center', pin: true, pinSpacing: false});
+    gsap.to('.hero-title', {scale: 0.75, opacity: 0, ease: 'none',
+      scrollTrigger: {trigger: '.opening-story', start: 'center 90%', end: 'center top', scrub: 0.5}});
+    gsap.to('.logo', {autoAlpha: 0, scrollTrigger: {trigger: '.hero', start: 'top top', end: '+=40%', scrub: true}});
+
+    const returnStart = 1.7;
+    const departureStart = returnStart + (returning.length - 1) * 0.5 + 2.5;
+    const duration = departureStart + (departing.length - 1) * 0.5 + 1;
+    const driftDuration = duration + departureStart;
+    const clock = {time: 0, drift: 0};
+    let frames = [];
+    function measure() {
+      const width = document.documentElement.clientWidth;
+      const curveHeight = width * 698 / 1405;
+      const stage = $('.opening-plates');
+      function tangent(curve, u, aspect) {
+        const d = vector(curve, Math.max(0, u - 0.01), 0.02);
+        const length = Math.hypot(d.x, d.y * aspect) || 1;
+        return {x: d.x / length, y: d.y * aspect / length};
+      }
+      frames = cover.map((tile, i) => {
+        const x = ((width - stage.offsetWidth) / 2 + tile.offsetLeft + tile.offsetWidth / 2) / width + 0.02;
+        const y = ((stage.parentElement.clientHeight - stage.offsetHeight) / 2 + tile.offsetTop + tile.offsetHeight / 2 - (innerHeight - curveHeight) / 2) / curveHeight;
+        let closest = 0;
+        for (let k = 1; k <= 72; k++) {
+          if (Math.hypot(loop[k].x - x, loop[k].y - y) < Math.hypot(loop[closest].x - x, loop[closest].y - y)) closest = k;
+        }
+        const u = i / (cover.length - 1);
+        const origin = closest / 120;
+        const length = Math.min(0.6 - origin, 0.06 - 0.04 * i / cover.length);
+        return {tile, start: 0.2 * i, cover: true, origin, length, width, curveHeight,
+          driftStart: 0, tangent: tangent(loop, 0.06 + u * 0.54, 0.497)};
+      });
+      function ribbon(items, curve, start, from, aspect) {
+        items.forEach((tile, i) => {
+          const direction = tangent(curve, from + i / (items.length - 1) * (1 - from), aspect);
+          frames.push({tile, start: start + i * 0.5, dx: -direction.x * width * 0.15,
+            dy: -direction.y * width * 0.15, driftStart: start, tangent: direction});
+        });
+      }
+      ribbon(returning, loop, returnStart, 0.6, 0.497);
+      ribbon(departing, sweep, departureStart, 0, 625 / 1512);
+      for (const frame of frames) frame.driftDistance = width * 0.2;
+      render();
+    }
+    const shrink = gsap.parseEase('power2.inOut');
+    const reveal = gsap.parseEase('power2.out');
+    function render() {
+      for (const frame of frames) {
+        const elapsed = clock.time - frame.start;
+        const shift = frame.cover ? shrink(bounded(elapsed / 0.8)) : 1 - reveal(bounded(elapsed));
+        const scale = 1 - shift;
+        const drift = frame.driftDistance * bounded((clock.drift - frame.driftStart) / duration);
+        const delta = frame.cover ? vector(loop, frame.origin, frame.length * shift) : null;
+        const x = (delta ? delta.x * frame.width : frame.dx * shift) + frame.tangent.x * drift;
+        const y = (delta ? delta.y * frame.curveHeight : frame.dy * shift) + frame.tangent.y * drift;
+        frame.tile.style.transform = `translate3d(${x}px,${y}px,0) scale(${scale})`;
+        frame.tile.style.opacity = frame.cover ? Math.min(1, scale / 0.4) : scale;
+      }
+    }
+    measure();
+    const bounds = {trigger: '.opening-story', start: 'top top', endTrigger: '.departure-ribbon', scrub: 0.1};
+    gsap.to(clock, {time: duration, ease: 'none', onUpdate: render,
+      scrollTrigger: {...bounds, end: () => innerWidth < 768 ? 'bottom 25%' : 'bottom center', onRefresh: measure}});
+    gsap.to(clock, {drift: driftDuration, ease: 'none', onUpdate: render,
+      scrollTrigger: {...bounds, end: 'bottom top'}});
+  }
+
   /* ---------- Chế độ chuyển động ---------- */
   function initMotion() {
     gsap.registerPlugin(ScrollTrigger);
     const small = matchMedia('(max-width: 760px)').matches;
-    const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
     const lenis = new Lenis({ duration: 1.2, easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), smoothWheel: true, syncTouch: false });
     state.lenis = lenis;
@@ -172,45 +279,7 @@
     const heads = $$('.split').map((el) => ({ el, words: splitWords(el, true) }));
     const quoteWords = splitWords($('.quote-text'), false);
 
-    /* --- Hero: chữ trượt lên, ảnh bung ra --- */
-    const intro = gsap.timeline({ defaults: { ease: 'expo.out' } });
-    intro
-      .from('.hero .ln > span', { yPercent: 118, autoAlpha: 0, duration: 1.5, stagger: 0.09 }, 0.1)
-      .from('.hero .plate .pi', { scale: 0.76, autoAlpha: 0, duration: 0.95, ease: 'power3.out', stagger: 0.055 }, 0.3)
-      .from('.top, .menu-btn', { autoAlpha: 0, y: -12, duration: 1 }, 0.6)
-      .from('.hero-hint', { autoAlpha: 0, duration: 1 }, 1.4);
-    gsap.set('.hero .plate', { autoAlpha: 1 });
-
-    // The photographs clear first. The title then recedes with the document.
-    const htl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: {
-      trigger: '.hero', start: 'top top', end: '+=55%', pin: true,
-      scrub: true, anticipatePin: 1, invalidateOnRefresh: true
-    } });
-    gsap.to('.hero-title', { scale: 0.78, opacity: 0.15, ease: 'none',
-      scrollTrigger: { trigger: '.intro', start: 'top 110%', end: 'top 15%', scrub: true } });
-    gsap.to('.logo', { autoAlpha: 0, scrollTrigger: {
-      trigger: '.hero', start: 'top top', end: '+=40%', scrub: true } });
-    const byLeft = (list) => list.slice().sort((p, q) => p.offsetLeft - q.offsetLeft);
-    const backs = byLeft($$('.plates.back .plate')).reverse();      // phải → trái
-    backs.forEach((p, i) => {
-      const u = backs.length > 1 ? i / (backs.length - 1) : 0;
-      htl.to(p, { x: () => -innerWidth * (0.195 - 0.055 * u), y: () => innerHeight * (0.1 + 0.2 * u), duration: 1, ease: 'power1.out' }, 0);
-      htl.to(p, { scale: 0, duration: 0.3, ease: 'power2.in' }, 0.65);
-    });
-    $$('.plates.front .plate').forEach((p) => {
-      htl.to(p, { x: () => innerWidth * 0.55 - (p.offsetLeft + p.offsetWidth / 2), y: () => innerHeight * 0.45 - (p.offsetTop + p.offsetHeight / 2), duration: 1, ease: 'power1.out' }, 0);
-      htl.to(p, { scale: 0, duration: 0.4, ease: 'power2.in' }, 0);
-    });
-    if (canHover) {
-      const movers = $$('.hero .plate').map((p) => {
-        const pi = $('.pi', p);
-        return { d: Number(p.dataset.depth) || 0.5, x: gsap.quickTo(pi, 'x', { duration: 1.1, ease: 'power3.out' }), y: gsap.quickTo(pi, 'y', { duration: 1.1, ease: 'power3.out' }) };
-      });
-      addEventListener('pointermove', (e) => {
-        const nx = e.clientX / innerWidth - 0.5, ny = e.clientY / innerHeight - 0.5;
-        movers.forEach((m) => { m.x(nx * -56 * m.d); m.y(ny * -40 * m.d); });
-      }, { passive: true });
-    }
+    animateOpening();
 
     /* --- Đường dọc, tiêu đề, đoạn văn --- */
     gsap.fromTo('.vline .stem', { scaleY: 0 }, { scaleY: 1, ease: 'none', scrollTrigger: { trigger: '.vline', start: 'top 88%', end: 'bottom 50%', scrub: true } });
@@ -220,12 +289,12 @@
 
     /* --- Image trail: mỗi ảnh tự có một vector (đo từ web gốc), dịch theo tiến độ cuộn rồi dừng; ảnh luôn thẳng đứng --- */
     $$('.trail').forEach((trail, ti) => {
-      const dirX = ti % 2 ? -1 : 1;
+      const dirX = (ti + 1) % 2 ? -1 : 1;
       const its = $$('.tr', trail).sort((p, q) => p.offsetLeft - q.offsetLeft);
       if (dirX < 0) its.reverse();
       its.forEach((it, i) => {
         const u = its.length > 1 ? i / (its.length - 1) : 0;
-        const dx = () => dirX * innerWidth * (ti % 2 ? 0.18 + 0.12 * u : 0.12 + 0.08 * u);
+        const dx = () => dirX * innerWidth * ((ti + 1) % 2 ? 0.18 + 0.12 * u : 0.12 + 0.08 * u);
         const dy = () => innerHeight * (0.34 - 0.32 * u);
         gsap.fromTo(it, { x: 0, y: 0 }, { x: dx, y: dy, ease: 'sine.out', scrollTrigger: { trigger: trail, start: 'top 90%', end: () => '+=' + Math.round(innerHeight * 2.2), scrub: 0.5, invalidateOnRefresh: true } });
       });
