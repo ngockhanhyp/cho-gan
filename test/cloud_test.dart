@@ -257,6 +257,47 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('Deleted listing details are read only', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Detail(
+          item: {
+            ...listing(0),
+            'owner_id': 'seller',
+            'status': 'hidden',
+            'description': 'Mô tả của tin đã xóa',
+            'image_path': '',
+          },
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Mô tả của tin đã xóa'), findsOneWidget);
+    expect(find.byTooltip('Xóa bài'), findsNothing);
+    expect(find.byTooltip('Báo cáo tin'), findsNothing);
+    expect(find.byTooltip('Sao chép liên kết'), findsNothing);
+    expect(find.text('Chỉnh sửa tin'), findsNothing);
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('Homepage keyword suggestion runs the marketplace search', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(1280, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(const ChoGan());
+    await t.pumpAndSettle();
+    final keyword = find.widgetWithText(ActionChip, 'Bàn học');
+    await revealInFeed(t, keyword);
+    await t.tap(keyword);
+    await t.pumpAndSettle();
+    expect(find.text('Kết quả cho “Bàn học”'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Invalid listing link has a readable fallback', (t) async {
     await t.pumpWidget(const MaterialApp(home: ListingLink(id: 'missing')));
     await t.pumpAndSettle();

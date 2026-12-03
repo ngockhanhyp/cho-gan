@@ -88,7 +88,7 @@ extension _AccountHub on _Home {
                 ? (donation ? 'Cho tặng' : 'Tin của tôi')
                 : 'Món đã lưu',
             items: own
-                ? mine.where((item) => item['status'] != 'hidden' && listingIsGift(item) == donation).toList()
+                ? mine.where((item) => listingIsGift(item) == donation).toList()
                 : saved,
             own: own,
             inquiryRevision: own ? inboxRevision : null,
@@ -122,7 +122,7 @@ extension _AccountHub on _Home {
     ];
     final donation = accountSection == 2;
     final recent = mine
-        .where((item) => listingIsGift(item) == donation)
+        .where((item) => !listingReadOnly(item) && listingIsGift(item) == donation)
         .take(4)
         .toList();
     final main = Column(
@@ -186,7 +186,7 @@ extension _AccountHub on _Home {
                       onOpen: () => openListing(item),
                       inquiryCount: listingInquiryCount(item['id']),
                       onInquiries: () => openInbox(listing: item),
-                      onDelete: item['status'] != 'hidden' && item['moderated'] != true && item['handled_by_passy'] != true
+                      onDelete: !listingReadOnly(item)
                           ? () async {
                               if (await confirmDeleteListing(context, item) && mounted) await refresh();
                             }
@@ -588,7 +588,7 @@ class _AccountListingRow extends StatelessWidget {
           ),
       ],
     ),
-    trailing: onEdit == null
+    trailing: onEdit == null && onDelete == null
         ? const Icon(Icons.chevron_right)
         : PopupMenuButton<String>(
             tooltip: tr('Tùy chọn tin đăng'),
@@ -604,7 +604,8 @@ class _AccountListingRow extends StatelessWidget {
                 value: 'view',
                 child: PassyText('Xem tin và trạng thái'),
               ),
-              const PopupMenuItem(value: 'edit', child: PassyText('Chỉnh sửa tin')),
+              if (onEdit != null)
+                const PopupMenuItem(value: 'edit', child: PassyText('Chỉnh sửa tin')),
               if (onDelete != null)
                 PopupMenuItem(value: 'delete', child: Text(
                   'Xóa bài',
@@ -651,16 +652,16 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
     item: item,
     onOpen: () => open(item),
     inquiryCount: widget.inquiryCount?.call(item) ?? 0,
-    onInquiries: widget.onInquiries == null ? null : () async {
+    onInquiries: widget.onInquiries == null || listingReadOnly(item) ? null : () async {
       await widget.onInquiries!(item);
       if (mounted) await reload();
     },
-    onDelete: widget.own && item['status'] != 'hidden' && item['moderated'] != true && item['handled_by_passy'] != true
+    onDelete: widget.own && !listingReadOnly(item)
         ? () async {
             if (await confirmDeleteListing(context, item) && mounted) await reload();
           }
         : null,
-    onEdit: widget.own && item['moderated'] != true
+    onEdit: widget.own && !listingReadOnly(item)
         ? () => open(item, edit: true)
         : null,
   );

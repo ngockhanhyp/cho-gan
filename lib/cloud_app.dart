@@ -492,6 +492,7 @@ class _Home extends State<Home> {
   bool passyHandledOnly = false;
   String marketSort = 'default';
   final feedScroll = ScrollController();
+  final marketSearchController = TextEditingController();
   bool marketListView = false;
   bool marketViewChanged = false;
   static const marketViewPreference = 'passy.market.list-view';
@@ -599,6 +600,7 @@ class _Home extends State<Home> {
     inboxUpdates.dispose();
     inboxRevision.dispose();
     feedScroll.dispose();
+    marketSearchController.dispose();
     super.dispose();
   }
 
@@ -749,6 +751,7 @@ class _Home extends State<Home> {
   }
 
   void browse(String cat) {
+    marketSearchController.clear();
     setState(() {
       page = 0;
       search = '';
@@ -884,6 +887,7 @@ class _Home extends State<Home> {
   );
 
   Widget searchBox({bool compact = false}) => TextField(
+    controller: marketSearchController,
     onChanged: (v) => setState(() {
       search = v;
       page = 0;
@@ -989,7 +993,14 @@ class _Home extends State<Home> {
     final gutter = pad + ((width - 1200) / 2).clamp(0.0, double.infinity);
     final resultsWidth = width - gutter * 2 - (wide ? 320 : 0);
     final results = marketResults(shown, wide, resultsWidth);
-    final map = RepaintBoundary(child: nearbyMap(shown, wide: wide));
+    final map = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RepaintBoundary(child: nearbyMap(shown, wide: wide)),
+        const SizedBox(height: 12),
+        marketSearchSuggestions(),
+      ],
+    );
     return RefreshIndicator(
       onRefresh: refresh,
       child: CustomScrollView(
@@ -1457,6 +1468,36 @@ class _Home extends State<Home> {
         PassyText(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
         child,
+      ],
+    ),
+  );
+
+  Widget marketSearchSuggestions() => sideCard(
+    'Gợi ý tìm kiếm',
+    Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (final keyword in const [
+          'Bàn học', 'Ghế', 'Quạt', 'Sách', 'Xe đạp', 'Tai nghe', 'Tủ', 'Đèn',
+        ])
+          ActionChip(
+            label: PassyText(keyword),
+            onPressed: () {
+              marketSearchController.text = keyword;
+              setState(() {
+                page = 0;
+                search = keyword;
+                category = 'Tất cả';
+              });
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                final anchor = listingAnchor.currentContext;
+                if (mounted && anchor != null) {
+                  Scrollable.ensureVisible(anchor, duration: const Duration(milliseconds: 220));
+                }
+              });
+            },
+          ),
       ],
     ),
   );
@@ -3214,16 +3255,22 @@ class _Detail extends State<Detail> {
   final mediaPager = PageController();
   bool saved = false;
   bool savingFavorite = false;
-  String? verifiedOwner;
+  String? verifiedOwner, verifiedModerator;
   late final StreamSubscription<AuthState> detailAuth;
 
   Future<void> _checkOwnerAccess() async {
     final uid = db.auth.currentUser?.id;
     if (uid == null) return;
     try {
-      final allowed = await db.rpc('is_passy_owner') == true;
+      final roles = await Future.wait([
+        db.rpc('is_passy_owner'),
+        db.rpc('is_moderator'),
+      ]);
       if (mounted && db.auth.currentUser?.id == uid) {
-        setState(() => verifiedOwner = allowed ? uid : null);
+        setState(() {
+          verifiedOwner = roles[0] == true ? uid : null;
+          verifiedModerator = roles.contains(true) ? uid : null;
+        });
       }
     } catch (_) {
       // The regular listing view remains available when the role check fails.
@@ -3258,7 +3305,7 @@ class _Detail extends State<Detail> {
       final nextUser = db.auth.currentUser?.id;
       if (mounted && currentUser != nextUser) {
         currentUser = nextUser;
-        setState(() => verifiedOwner = null);
+        setState(() { verifiedOwner = null; verifiedModerator = null; });
         if (widget.item['_version'] != null) {
           Navigator.maybePop(context);
         } else {
@@ -3449,16 +3496,14 @@ class _Detail extends State<Detail> {
     }
   }
 
-  Future<void> status(String v) async {
+  Future<void> removeListing({required bool asModerator}) async {
+    if (busy) return;
     setState(() => busy = true);
     try {
-      await db
-          .from('listings')
-          .update({'status': v})
-          .eq('id', widget.item['id']);
-      if (mounted) setState(() => widget.item['status'] = v);
-    } catch (e) {
-      if (mounted) notice(context, friendly(e));
+      await confirmDeleteListing(context, widget.item,
+        asModerator: asModerator,
+        asSenior: verifiedOwner == db.auth.currentUser?.id,
+      );
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -3489,18 +3534,6 @@ class _Detail extends State<Detail> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DropdownButtonFormField<String>(
-            initialValue: x['status'],
-            decoration:  InputDecoration(labelText: tr('Trạng thái tin')),
-            items: const [
-              DropdownMenuItem(value: 'available', child: PassyText('Đang bán')),
-              DropdownMenuItem(value: 'reserved', child: PassyText('Đang hẹn')),
-              DropdownMenuItem(value: 'sold', child: PassyText('Đã bán')),
-              DropdownMenuItem(value: 'hidden', child: PassyText('Đã xóa')),
-            ],
-            onChanged: busy ? null : (v) => status(v!),
-          ),
-          const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: () => Navigator.push(context, MaterialPageRoute(
               builder: (_) => ListingInquiries(item: x),
@@ -3555,7 +3588,10 @@ class _Detail extends State<Detail> {
   @override
   Widget build(BuildContext c) {
     final x = widget.item;
-    final mine = db.auth.currentUser?.id == x['owner_id'];
+    final uid = db.auth.currentUser?.id;
+    final mine = uid != null && uid == x['owner_id'];
+    final readOnly = listingReadOnly(x);
+    final canModerate = uid != null && verifiedModerator == uid;
     final wide = isWide(c);
     final seller = x['profiles']?['name'] ?? 'Thành viên';
     final description = x['description'] as String? ?? '';
@@ -3743,7 +3779,7 @@ class _Detail extends State<Detail> {
         ),
         if (wide) ...[
           const SizedBox(height: 24),
-          action(x, mine),
+          if (!readOnly) action(x, mine),
           if (canOffer)
             TextButton(onPressed: busy ? null : offerPrice, child: const PassyText('Đề xuất giá')),
         ],
@@ -3763,9 +3799,16 @@ class _Detail extends State<Detail> {
           if (verifiedOwner != null && verifiedOwner == db.auth.currentUser?.id)
             IconButton(tooltip: 'Sửa tin với quyền chủ Passy', onPressed: _editAsOwner,
               icon: const Icon(Icons.admin_panel_settings_outlined)),
-          IconButton(tooltip: tr('Sao chép liên kết'), onPressed: share, icon: const Icon(Icons.ios_share)),
-          if (wide && !mine && x['moderated'] != true) _favoriteButton(),
-          if (!mine)
+          if (!readOnly)
+            IconButton(tooltip: tr('Sao chép liên kết'), onPressed: share, icon: const Icon(Icons.ios_share)),
+          if (!readOnly && (mine || canModerate))
+            IconButton(
+              tooltip: 'Xóa bài',
+              onPressed: busy ? null : () => removeListing(asModerator: !mine),
+              icon: const Icon(Icons.delete_outline),
+            ),
+          if (!readOnly && wide && !mine) _favoriteButton(),
+          if (!readOnly && !mine)
             IconButton(tooltip: tr('Báo cáo tin'), onPressed: report, icon: const Icon(Icons.flag_outlined)),
           const SizedBox(width: 8),
         ],
@@ -3791,7 +3834,7 @@ class _Detail extends State<Detail> {
                 Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 32), child: info),
               ],
             ),
-      bottomNavigationBar: wide
+      bottomNavigationBar: wide || readOnly
           ? null
           : SafeArea(
               child: Container(
