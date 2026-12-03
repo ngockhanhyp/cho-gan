@@ -25,6 +25,79 @@ DateTime? meetingTimeFromMessage(String message, DateTime now) {
       ? result : null;
 }
 
+Future<({String place, DateTime time})?> pickMeeting(
+  BuildContext context, Map<String, dynamic> thread,
+  {DateTime? suggested, bool preview = false}
+) async {
+    if (!preview && db.auth.currentUser?.id != thread['seller_id']) return null;
+    final now = DateTime.now();
+    var at = suggested;
+    if (at == null) {
+      final day = await showDatePicker(
+        context: context, initialDate: now, firstDate: now,
+        lastDate: now.add(const Duration(days: 89)),
+      );
+      if (day == null || !context.mounted) return null;
+      final time = await showTimePicker(context: context,
+        initialTime: const TimeOfDay(hour: 18, minute: 0));
+      if (time == null || !context.mounted) return null;
+      at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    }
+    if (!at.isAfter(DateTime.now())) {
+      notice(context, 'Chọn giờ trong tương lai.');
+      return null;
+    }
+    final listingDescription = thread['listings']?['description'] as String? ?? '';
+    final defaultPlace = preview ? null : defaultAccountPlace(db.auth.currentUser);
+    final location = TextEditingController(
+      text: defaultPlace == null ? _suggestedPickup(listingDescription)
+          : displayMarketArea(defaultPlace.location.area),
+    );
+    LatLng? meetingPin = defaultPlace?.location.point;
+    final meetingTime = at;
+    final place = await showDialog<String>(context: context, builder: (c) =>
+      StatefulBuilder(builder: (dialog, redraw) {
+        final pin = meetingPin;
+        final coords = pin == null ? '' : '${pin.latitude.toStringAsFixed(6)},${pin.longitude.toStringAsFixed(6)}';
+        return AlertDialog(title: const PassyText('Địa điểm gặp'),
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(MaterialLocalizations.of(dialog).formatFullDate(meetingTime)),
+            Text(TimeOfDay.fromDateTime(meetingTime).format(dialog)),
+            TextField(controller: location, maxLength: 200, decoration: const InputDecoration(hintText: 'Tên điểm hẹn')),
+            TextButton.icon(icon: const Icon(Icons.place), label: Text(pin == null ? 'Gửi ghim trong cuộc hẹn' : 'Sửa ghim điểm hẹn'),
+              onPressed: () async {
+                final next = await chooseMarketPoint(dialog, initial: pin, title: 'Chọn điểm hẹn chính xác');
+                if (dialog.mounted && next != null) redraw(() => meetingPin = next);
+              }),
+            if (!preview)
+              TextButton.icon(
+                icon: const Icon(Icons.place_outlined),
+                label: const PassyText('Chọn địa chỉ đã lưu hoặc trên bản đồ'),
+                onPressed: () async {
+                  final choice = await pickListingPlace(dialog,
+                    currentArea: defaultPlace?.location.area ?? '', initial: pin);
+                  if (!dialog.mounted || choice == null) return;
+                  redraw(() {
+                    meetingPin = choice.location.point;
+                    location.text = displayMarketArea(choice.location.area);
+                  });
+                },
+              ),
+            if (pin != null) TextButton(onPressed: () => redraw(() => meetingPin = null), child: Text('Bỏ ghim · $coords')),
+          ])), actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
+            FilledButton(onPressed: () {
+              final text = [location.text.trim(), if(pin != null) '📍 $coords'].where((s)=>s.isNotEmpty).join('\n');
+              if(text.length < 3 || text.length > 200){notice(c,'Điểm hẹn cần từ 3 đến 200 ký tự, bao gồm ghim.');return;}
+              Navigator.pop(c,text);
+            }, child: const Text('Gửi lời hẹn')),
+          ]);
+      }));
+    location.dispose();
+    if (place == null || !context.mounted) return null;
+  return (place: place, time: meetingTime);
+}
+
 class MeetingPage extends StatefulWidget {
   final Map<String, dynamic> thread;
   final VoidCallback? onRead;
@@ -113,72 +186,9 @@ class _MeetingPage extends State<MeetingPage> {
   }
 
   Future<void> propose({DateTime? suggested}) async {
-    if (!widget.preview && db.auth.currentUser?.id != widget.thread['seller_id']) return;
-    final now = DateTime.now();
-    var at = suggested;
-    if (at == null) {
-      final day = await showDatePicker(
-        context: context, initialDate: now, firstDate: now,
-        lastDate: now.add(const Duration(days: 89)),
-      );
-      if (day == null || !mounted) return;
-      final time = await showTimePicker(context: context,
-        initialTime: const TimeOfDay(hour: 18, minute: 0));
-      if (time == null || !mounted) return;
-      at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
-    }
-    if (!at.isAfter(DateTime.now())) {
-      notice(context, 'Chọn giờ trong tương lai.');
-      return;
-    }
-    final listingDescription = widget.thread['listings']?['description'] as String? ?? '';
-    final defaultPlace = widget.preview ? null : defaultAccountPlace(db.auth.currentUser);
-    final location = TextEditingController(
-      text: defaultPlace == null ? _suggestedPickup(listingDescription)
-          : displayMarketArea(defaultPlace.location.area),
-    );
-    LatLng? meetingPin = defaultPlace?.location.point;
-    final meetingTime = at;
-    final place = await showDialog<String>(context: context, builder: (c) =>
-      StatefulBuilder(builder: (dialog, redraw) {
-        final pin = meetingPin;
-        final coords = pin == null ? '' : '${pin.latitude.toStringAsFixed(6)},${pin.longitude.toStringAsFixed(6)}';
-        return AlertDialog(title: const PassyText('Địa điểm gặp'),
-          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(MaterialLocalizations.of(dialog).formatFullDate(meetingTime)),
-            Text(TimeOfDay.fromDateTime(meetingTime).format(dialog)),
-            TextField(controller: location, maxLength: 200, decoration: const InputDecoration(hintText: 'Tên điểm hẹn')),
-            TextButton.icon(icon: const Icon(Icons.place), label: Text(pin == null ? 'Gửi ghim trong cuộc hẹn' : 'Sửa ghim điểm hẹn'),
-              onPressed: () async {
-                final next = await chooseMarketPoint(dialog, initial: pin, title: 'Chọn điểm hẹn chính xác');
-                if (dialog.mounted && next != null) redraw(() => meetingPin = next);
-              }),
-            if (!widget.preview)
-              TextButton.icon(
-                icon: const Icon(Icons.place_outlined),
-                label: const PassyText('Chọn địa chỉ đã lưu hoặc trên bản đồ'),
-                onPressed: () async {
-                  final choice = await pickListingPlace(dialog,
-                    currentArea: defaultPlace?.location.area ?? '', initial: pin);
-                  if (!dialog.mounted || choice == null) return;
-                  redraw(() {
-                    meetingPin = choice.location.point;
-                    location.text = displayMarketArea(choice.location.area);
-                  });
-                },
-              ),
-            if (pin != null) TextButton(onPressed: () => redraw(() => meetingPin = null), child: Text('Bỏ ghim · $coords')),
-          ])), actions: [
-            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
-            FilledButton(onPressed: () {
-              final text = [location.text.trim(), if(pin != null) '📍 $coords'].where((s)=>s.isNotEmpty).join('\n');
-              if(text.length < 3 || text.length > 200){notice(c,'Điểm hẹn cần từ 3 đến 200 ký tự, bao gồm ghim.');return;}
-              Navigator.pop(c,text);
-            }, child: const Text('Gửi lời hẹn')),
-          ]);
-      }));
-    location.dispose();
-    if (place == null || !mounted) return;
+    final choice = await pickMeeting(context, widget.thread,
+        suggested: suggested, preview: widget.preview);
+    if (choice == null || !mounted) return;
     if (widget.preview) {
       notice(context, 'Đã tạo lịch hẹn mẫu.');
       return;
@@ -189,8 +199,8 @@ class _MeetingPage extends State<MeetingPage> {
         'propose_meeting',
         params: {
           'thread': widget.thread['id'],
-          'location': place,
-          'meeting_time': meetingTime.toUtc().toIso8601String(),
+          'location': choice.place,
+          'meeting_time': choice.time.toUtc().toIso8601String(),
         },
       );
       await load();
