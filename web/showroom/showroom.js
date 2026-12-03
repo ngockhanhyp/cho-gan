@@ -80,9 +80,9 @@ async function setupTour() {
         float folds=smoothstep(.219,.232,uv.x)*(1.-smoothstep(.327,.339,uv.x));
         float hem=.302+.052*(uv.x-.219);
         float fabric=smoothstep(hem,hem+.014,uv.y)*(1.-smoothstep(.400,.436,uv.y));
-        float breeze=smoothstep(.18,.83,sin(time*.69));
-        float sway=curtain*folds*fabric*breeze;
-        vec2 foldOffset=vec2(.0038*sin(time*1.57-uv.x*66.),.0014*sin(time*1.28-uv.x*48.));
+        float breeze=curtain;
+        float sway=folds*fabric*breeze;
+        vec2 foldOffset=vec2(.00085*sin(uv.x*66.),.0004*sin(uv.x*48.));
         vec3 color=texture2D(panorama,uv+foldOffset*sway).rgb;
         // Modulate existing daylight on the curtain and sunlit floorboards.
         vec2 windowDist=(uv-vec2(windowU,.53))/vec2(.12,.13);
@@ -113,15 +113,22 @@ async function setupTour() {
   const preference=matchMedia('(prefers-reduced-motion: reduce)');
   let motion=!preference.matches;
   let timer;
+  let lastTurn=-Infinity;
   function updateMotion(){
     clearInterval(timer);
+    lastTurn=-Infinity;
+    material.uniforms.curtain.value=0;
+    render();
     motionButton.setAttribute('aria-pressed',String(motion));
     motionButton.title=motion?'Dừng chuyển động trong phòng':'Bật chuyển động trong phòng';
     motionButton.setAttribute('aria-label',motionButton.title);
     if(motion && !document.hidden && !ui.scene.hidden){
       timer=setInterval(()=>{
         material.uniforms.time.value+=.04;
-        renderer.render(scene,camera);
+        const elapsed=(performance.now()-lastTurn)/1000;
+        const phase=Math.min(elapsed/1.1,1);
+        material.uniforms.curtain.value=phase<1 ? Math.sin(Math.PI*phase)**2 : 0;
+        if(material.uniforms.panorama.value)renderer.render(scene,camera);
       },40);
     }
   }
@@ -148,7 +155,8 @@ async function setupTour() {
       material.uniforms.panorama.value?.dispose();
       material.uniforms.panorama.value=texture;
       current=index;
-      material.uniforms.curtain.value=index===1 ? 1 : 0;
+      lastTurn=-Infinity;
+      material.uniforms.curtain.value=0;
       material.uniforms.windowU.value=[.353,.275,.216,.168][index];
       material.uniforms.sunlightU.value=[.43,.38,.32,.26][index];
       const stop=stops[index];
@@ -165,6 +173,8 @@ async function setupTour() {
     }catch{if(token===sequence)ui.hint.textContent='Chưa tải được ảnh. Chọn lại điểm dừng để thử lại.';}
   }
   function rotate(x,y){
+    const now=performance.now();
+    if(current===1 && motion && Math.hypot(x,y)>.004 && now-lastTurn>1350)lastTurn=now;
     camera.rotation.y+=x;camera.rotation.x=T.MathUtils.clamp(camera.rotation.x+y,-1.52,1.52);render();
   }
   ui.scene.onpointerdown=e=>{drag=[e.clientX,e.clientY];ui.scene.setPointerCapture(e.pointerId);};
