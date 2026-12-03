@@ -88,7 +88,7 @@ extension _AccountHub on _Home {
                 ? (donation ? 'Cho tặng' : 'Tin của tôi')
                 : 'Món đã lưu',
             items: own
-                ? mine.where((item) => listingIsGift(item) == donation).toList()
+                ? mine.where((item) => item['status'] != 'hidden' && listingIsGift(item) == donation).toList()
                 : saved,
             own: own,
             inquiryRevision: own ? inboxRevision : null,
@@ -186,7 +186,7 @@ extension _AccountHub on _Home {
                       onOpen: () => openListing(item),
                       inquiryCount: listingInquiryCount(item['id']),
                       onInquiries: () => openInbox(listing: item),
-                      onDelete: item['moderated'] != true && item['handled_by_passy'] != true
+                      onDelete: item['status'] != 'hidden' && item['moderated'] != true && item['handled_by_passy'] != true
                           ? () async {
                               if (await confirmDeleteListing(context, item) && mounted) await refresh();
                             }
@@ -655,7 +655,7 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
       await widget.onInquiries!(item);
       if (mounted) await reload();
     },
-    onDelete: widget.own && item['moderated'] != true && item['handled_by_passy'] != true
+    onDelete: widget.own && item['status'] != 'hidden' && item['moderated'] != true && item['handled_by_passy'] != true
         ? () async {
             if (await confirmDeleteListing(context, item) && mounted) await reload();
           }
@@ -686,7 +686,7 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
     final visible = items
         .where(
           (item) =>
-              (status == null || item['status'] == status) &&
+              (status == null ? item['status'] != 'hidden' : item['status'] == status) &&
               '${item['title'] ?? ''}'.toLowerCase().contains(query),
         )
         .toList();
@@ -695,7 +695,7 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
       'available': 'Đang bán',
       'reserved': 'Đang hẹn',
       'sold': 'Đã bán',
-      'hidden': 'Đã ẩn',
+      'hidden': 'Đã xóa',
     };
     return Scaffold(
       appBar: AppBar(

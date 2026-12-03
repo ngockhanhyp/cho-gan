@@ -8,7 +8,7 @@ Future<bool> confirmDeleteListing(BuildContext context, Map<String, dynamic> ite
     builder: (dialog) => AlertDialog(
       title: const PassyText('Xóa bài đăng?'),
       content: const PassyText(
-        'Bài đăng sẽ bị xóa vĩnh viễn. Nếu tin đã có trò chuyện, báo cáo hoặc giao dịch liên quan, bạn có thể gỡ bài để giữ lịch sử.',
+        'Tin sẽ rời bảng tin và chuyển vào mục Đã xóa. Lịch sử trò chuyện và giao dịch vẫn được giữ.',
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(dialog), child: const PassyText('Quay lại')),
@@ -22,18 +22,15 @@ Future<bool> confirmDeleteListing(BuildContext context, Map<String, dynamic> ite
   );
   if (!context.mounted || confirmed != true || db.auth.currentUser?.id != owner) return false;
   try {
-    final deleted = await db.rpc('delete_own_listing', params: {'listing': item['id']});
-    if (!context.mounted) return deleted == true;
-    notice(context, deleted == true ? 'Đã xóa bài đăng' : 'Tin này không thể xóa.');
-    return deleted == true;
-  } on PostgrestException catch (error) {
-    if (context.mounted) {
-      notice(context, switch (error.code) {
-        '23503' => 'Tin có lịch sử liên quan. Bạn vẫn có thể gỡ bài.',
-        'PGRST202' => 'Chức năng xóa bài chưa được bật trên máy chủ.',
-        _ => friendly(error),
-      });
+    final deleted = await db.from('listings').update({'status': 'hidden'})
+        .eq('id', item['id']).eq('owner_id', owner).select('id').maybeSingle();
+    if (deleted == null) {
+      if (context.mounted) notice(context, 'Không tìm thấy bài đăng của bạn.');
+      return false;
     }
+    item['status'] = 'hidden';
+    if (context.mounted) notice(context, 'Đã xóa bài đăng');
+    return true;
   } catch (error) {
     if (context.mounted) notice(context, friendly(error));
   }
@@ -108,30 +105,12 @@ class _EditListing extends State<EditListing> {
   }
 
   Future<void> withdraw() async {
-    final owner = db.auth.currentUser?.id;
-    if (busy || owner == null || widget.item['owner_id'] != owner) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Gỡ bài đăng?'),
-        content: const Text('Tin sẽ được ẩn khỏi bảng tin. Bạn vẫn có thể xem lại tin và các cuộc trò chuyện liên quan.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Quay lại')),
-          FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Gỡ bài')),
-        ],
-      ),
-    );
-    if (!mounted || busy || confirmed != true) return;
+    if (busy) return;
     setState(() => busy = true);
     try {
-      final updated = await db.from('listings').update({'status': 'hidden'})
-          .eq('id', widget.item['id']).eq('owner_id', owner).select('id').maybeSingle();
-      if (updated == null) throw StateError('Không tìm thấy bài đăng của bạn.');
-      const changes = {'status': 'hidden'};
-      widget.item.addAll(changes);
-      if (mounted) Navigator.pop(context, changes);
-    } catch (e) {
-      if (mounted) notice(context, friendly(e));
+      if (await confirmDeleteListing(context, widget.item) && mounted) {
+        Navigator.pop(context, const {'status': 'hidden'});
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -213,7 +192,7 @@ class _EditListing extends State<EditListing> {
                     DropdownMenuItem(value: 'available', child: Text('Đang bán')),
                     DropdownMenuItem(value: 'reserved', child: Text('Đang hẹn')),
                     DropdownMenuItem(value: 'sold', child: Text('Đã bán')),
-                    DropdownMenuItem(value: 'hidden', child: Text('Ẩn tin')),
+                    DropdownMenuItem(value: 'hidden', child: Text('Đã xóa')),
                   ],
                   onChanged: (value) => status = value!),
                 SwitchListTile(title: const Text('Cho phép trả giá'), value: acceptsOffers,
@@ -230,7 +209,7 @@ class _EditListing extends State<EditListing> {
               ),
               if (!widget.asOwner && status != 'hidden' && widget.item['owner_id'] == db.auth.currentUser?.id)
                 TextButton.icon(onPressed: busy ? null : withdraw,
-                  icon: const Icon(Icons.visibility_off_outlined), label: const Text('Gỡ bài')),
+                  icon: const Icon(Icons.visibility_off_outlined), label: const Text('Xóa bài')),
         ],
       ),
     ),

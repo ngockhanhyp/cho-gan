@@ -50,7 +50,8 @@ void main() {
       publishableKey: 'test-public-key',
       httpClient: MockClient((request) async {
         var rows = <Map<String, dynamic>>[];
-        if (request.url.path.endsWith('/rpc/nearby_market_listings')) {
+        if (request.url.path.endsWith('/listings') &&
+            request.url.queryParametersAll['pickup_lat']?.length == 2) {
           nearbyRequests++;
           rows = [listing(98)];
         }
@@ -217,7 +218,9 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(const ChoGan());
     await t.pumpAndSettle();
-    final openMap = find.byTooltip('Mở bản đồ');
+    final openMap = find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.label == 'Mở bản đồ',
+    );
     await revealInFeed(t, openMap);
     await t.tap(openMap);
     await t.pumpAndSettle();
@@ -229,6 +232,17 @@ void main() {
       ),
       findsOneWidget,
     );
+    final query = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.decoration?.hintText == 'Tìm món đồ quanh đây',
+    );
+    await t.enterText(query, 'cau giay');
+    await t.pumpAndSettle();
+    expect(find.text('Cầu Giấy · Hà Nội'), findsOneWidget);
+    await t.enterText(query, '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await t.pumpAndSettle();
     final searchArea = find.text('Tìm trong khu vực này');
     expect(searchArea, findsNothing);
     final before = nearbyRequests;

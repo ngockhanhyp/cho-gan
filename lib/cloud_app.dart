@@ -1,3 +1,4 @@
+import 'market_map_viewport.dart';
 import 'i18n.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -408,7 +409,7 @@ class StatusBadge extends StatelessWidget {
     final (text, color) = switch (status) {
       'sold' => ('Đã bán', ink),
       'reserved' => ('Đang hẹn', const Color(0xFF2E9E6B)),
-      'hidden' => ('Đã ẩn', muted),
+      'hidden' => ('Đã xóa', muted),
       _ => ('Đang bán', brand),
     };
     return Container(
@@ -1906,12 +1907,14 @@ class MarketplaceListingTitle extends StatelessWidget {
 
 bool get _usesStaticFeedThumbnails => kIsWeb && passyBasePath(Uri.base) == '/test/';
 
+Map<String, String> _availableFeedThumbnails = const {};
+
 late final Future<Map<String, String>> _feedThumbnailIndex = () async {
   try {
     final response = await http.get(Uri.base.resolve('/test/feed-thumbnails/index.json'))
         .timeout(const Duration(seconds: 2));
     if (response.statusCode != 200) return <String, String>{};
-    return Map<String, String>.from(jsonDecode(response.body) as Map);
+    return _availableFeedThumbnails = Map<String, String>.from(jsonDecode(response.body) as Map);
   } catch (_) {
     return <String, String>{};
   }
@@ -3493,7 +3496,7 @@ class _Detail extends State<Detail> {
               DropdownMenuItem(value: 'available', child: PassyText('Đang bán')),
               DropdownMenuItem(value: 'reserved', child: PassyText('Đang hẹn')),
               DropdownMenuItem(value: 'sold', child: PassyText('Đã bán')),
-              DropdownMenuItem(value: 'hidden', child: PassyText('Ẩn tin')),
+              DropdownMenuItem(value: 'hidden', child: PassyText('Đã xóa')),
             ],
             onChanged: busy ? null : (v) => status(v!),
           ),

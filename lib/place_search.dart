@@ -63,11 +63,13 @@ Future<({double lat, double lng})> resolvePlaceSuggestion(String id, {required S
 class PlaceSearchBox extends StatefulWidget {
   final void Function(double lat, double lng) onSelected;
   final ValueChanged<String>? onQueryChanged;
+  final void Function(String, double, double)? onAddressSelected;
   final String hint;
   const PlaceSearchBox({
     super.key,
     required this.onSelected,
     this.onQueryChanged,
+    this.onAddressSelected,
     this.hint = 'Tìm địa chỉ, tòa nhà hoặc điểm hẹn',
   });
   @override
@@ -109,6 +111,7 @@ class _PlaceSearchBoxState extends State<PlaceSearchBox> {
       final point = await resolvePlaceSuggestion(prediction.id, token: token);
       if (!mounted || version != revision) return;
       widget.onSelected(point.lat, point.lng);
+      widget.onAddressSelected?.call(prediction.label, point.lat, point.lng);
       setState(() {
         input.text = prediction.label;
         matches = [];

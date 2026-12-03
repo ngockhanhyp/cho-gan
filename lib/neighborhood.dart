@@ -18,18 +18,25 @@ _ListingPinGroups _groupListingPins(Iterable<Map<String, dynamic>> rows) {
   return groups;
 }
 
-String _mapListingPoints(_ListingPinGroups groups, {bool photos = true}) => jsonEncode([
+String _mapListingPoints(_ListingPinGroups groups) => jsonEncode([
   for (final entry in groups.entries)
     [
       entry.key.latitude,
       entry.key.longitude,
       entry.value.length,
-      if (photos)
-        if (entry.value.first['image_path'] case final String path)
-          if (path.isNotEmpty)
-            db.storage.from('listing-images').getPublicUrl(path),
+      if (entry.value.first['image_path'] case final String path)
+        if (path.isNotEmpty) _mapCoverUrl(path),
     ],
 ]);
+
+String _mapCoverUrl(String path) {
+  final name = _availableFeedThumbnails[path];
+  if (name != null && RegExp(r'^[a-f0-9]{24}\.jpg$').hasMatch(name)) {
+    return Uri.base.resolve('/test/feed-thumbnails/$name').toString();
+  }
+  final cover = RegExp(r'-feed-v1\.(jpg|png|webp)$').hasMatch(path) ? '$path.feed.jpg' : path;
+  return db.storage.from('listing-images').getPublicUrl(cover);
+}
 
 Future<void> _openMapListings(
   BuildContext context,
