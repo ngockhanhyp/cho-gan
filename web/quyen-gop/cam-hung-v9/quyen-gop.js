@@ -161,7 +161,7 @@
     const small = matchMedia('(max-width: 760px)').matches;
     const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-    const lenis = new Lenis({ duration: 1.2, easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), smoothWheel: true, syncTouch: true });
+    const lenis = new Lenis({ duration: 1.2, easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)), smoothWheel: true, syncTouch: false });
     state.lenis = lenis;
     lenis.on('scroll', ScrollTrigger.update);
     gsap.ticker.add((t) => lenis.raf(t * 1000));
@@ -176,15 +176,20 @@
     const intro = gsap.timeline({ defaults: { ease: 'expo.out' } });
     intro
       .from('.hero .ln > span', { yPercent: 118, autoAlpha: 0, duration: 1.5, stagger: 0.09 }, 0.1)
-      .from('.hero .plate .pi', { scale: 0, rotate: () => gsap.utils.random(-14, 14), autoAlpha: 0, duration: 1.15, ease: 'back.out(1.6)', stagger: { each: 0.06, from: 'random' } }, 0.3)
+      .from('.hero .plate .pi', { scale: 0.76, autoAlpha: 0, duration: 0.95, ease: 'power3.out', stagger: 0.055 }, 0.3)
       .from('.top, .menu-btn', { autoAlpha: 0, y: -12, duration: 1 }, 0.6)
       .from('.hero-hint', { autoAlpha: 0, duration: 1 }, 1.4);
     gsap.set('.hero .plate', { autoAlpha: 1 });
 
-    /* --- Hero ghim ~0.95 màn hình; mỗi ảnh có vector riêng (đo từ web gốc): hậu cảnh trôi trái-xuống, tiền cảnh co về giữa và thu về 0 --- */
-    gsap.to('.hero-hint', { autoAlpha: 0, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: '+=14%', scrub: true } });
-    const htl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: '.hero', start: 'top top', end: () => '+=' + Math.round(innerHeight * 0.6), pin: true, scrub: 0.5, anticipatePin: 1, invalidateOnRefresh: true } });
-    gsap.to('.hero-title', { scale: 0.75, autoAlpha: 0.05, ease: 'none', scrollTrigger: { trigger: '.hero', start: () => 'top+=' + Math.round(innerHeight * 0.45) + ' top', end: () => '+=' + Math.round(innerHeight * 1.4), scrub: true } });
+    // The photographs clear first. The title then recedes with the document.
+    const htl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: {
+      trigger: '.hero', start: 'top top', end: '+=55%', pin: true,
+      scrub: true, anticipatePin: 1, invalidateOnRefresh: true
+    } });
+    gsap.to('.hero-title', { scale: 0.78, opacity: 0.15, ease: 'none',
+      scrollTrigger: { trigger: '.intro', start: 'top 110%', end: 'top 15%', scrub: true } });
+    gsap.to('.logo', { autoAlpha: 0, scrollTrigger: {
+      trigger: '.hero', start: 'top top', end: '+=40%', scrub: true } });
     const byLeft = (list) => list.slice().sort((p, q) => p.offsetLeft - q.offsetLeft);
     const backs = byLeft($$('.plates.back .plate')).reverse();      // phải → trái
     backs.forEach((p, i) => {
@@ -226,39 +231,39 @@
       });
     });
 
-    /* --- 02: vòng ảnh xoay rồi phóng to và tan đi --- */
-    const ring = $('.ring');
-    if (ring) {
-      /* Băng chuyền trên một đường tròn: ảnh trồi lên từ cung dưới-trái, chạy ngược chiều kim đồng hồ lên trái, qua đỉnh,
-         xuống phải rồi dừng ở vị trí của mình; cả vòng sau đó trôi xoay nhẹ, mờ dần và nền chuyển sang màu be. */
-      const stick = $('.ring-stick');
-      const all = $$('.ri', ring);
-      all.forEach((el, k) => { if (k > 15 || k === 14) el.style.display = 'none'; });
-      const items = all.filter((el) => el.style.display !== 'none').map((el, i, arr) => ({ el, i, n: arr.length }));
-      const clamp = (x) => Math.max(0, Math.min(1, x));
-      const p2o = (x) => 1 - Math.pow(1 - x, 2), p2i = (x) => x * x, p1o = (x) => 1 - (1 - x);
-      const lay = (p) => {
-        const W = ring.clientWidth, H = ring.clientHeight;
-        const R = Math.min(W, H) * 0.42;
-        const turn = p2o(clamp((p - 0.45) / 0.33)) * Math.PI;      // 180°
-        const fly = p2i(clamp((p - 0.84) / 0.16));                   // bay ra 2R, scale 1.4, mờ dần
-        items.forEach((it) => {
-          const t0 = 0.02 + (it.i / it.n) * 0.38;
-          const q = p2o(clamp((p - t0) / 0.1));                      // nở từ 0, đi từ 0.3 rad phía sau
-          const base = -Math.PI / 2 + (2 * Math.PI * it.i) / it.n + 0.05 * Math.sin(it.i * 12.9898);
-          const ang = base - 0.3 * (1 - q) + turn;
-          const RR = R * (1 + fly);
-          it.el.style.left = (W / 2 + Math.cos(ang) * RR) + 'px';
-          it.el.style.top = (H / 2 + Math.sin(ang) * RR) + 'px';
-          it.el.style.opacity = String(clamp(q * 4) * (1 - fly));
-          it.el.style.scale = String(q * (1 + 0.4 * fly));
-        });
-        stick.style.background = 'rgba(251,243,230,' + (clamp((p - 0.78) / 0.06)).toFixed(3) + ')';
-      };
-      lay(0);
-      ScrollTrigger.create({ trigger: '.ring-sec', start: 'top top', end: 'bottom bottom', scrub: true, onUpdate: (s) => lay(s.progress), onRefresh: (s) => lay(s.progress) });
-      gsap.from('.ring-h > *', { y: 40, autoAlpha: 0, duration: 1.2, ease: 'expo.out', stagger: 0.12, scrollTrigger: { trigger: '.ring-sec', start: 'top 55%' } });
+    // Tiles enter through one point on the lower-left arc. Each follows the
+    // leader with a fixed angular delay, so the open arc grows into a circle.
+    const orbit = $('.ring-stick .ring');
+    const tiles = $$('.ri', orbit);
+    const spacing = [0, 0.24, 0.53, 0.89, 1.10, 1.38, 1.74, 1.95, 2.24, 2.68,
+      2.91, 3.20, 3.55, 3.80, 4.17, 4.58, 4.84, 5.17, 5.62, 5.86];
+    const clamp = gsap.utils.clamp(0, 1);
+    let radius = 0;
+    function renderOrbit(progress) {
+      const travel = Math.min(progress / 0.68, 1) * Math.PI * 2
+        + clamp((progress - 0.68) / 0.32) * 1.75;
+      const exit = clamp((progress - 0.80) / 0.20);
+      tiles.forEach((tile, i) => {
+        const distance = travel - spacing[i];
+        const reveal = clamp(distance / 0.42);
+        const angle = Math.PI * 0.72 + Math.max(0, distance);
+        const r = radius * (1 + exit * exit * 0.44);
+        const x = Math.cos(angle) * r;
+        const y = Math.sin(angle) * r;
+        tile.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${0.55 + 0.45 * reveal})`;
+        tile.style.opacity = String(reveal * (1 - exit));
+      });
     }
+    ScrollTrigger.create({
+      trigger: '.ring-sec', start: 'top top', end: 'bottom bottom',
+      onRefresh(self) {
+        radius = Math.min(orbit.clientWidth * 0.425, orbit.clientHeight * 0.385);
+        renderOrbit(self.progress);
+      },
+      onUpdate(self) { renderOrbit(self.progress); }
+    });
+    gsap.from('.ring-h', { y: 22, autoAlpha: 0, ease: 'none',
+      scrollTrigger: { trigger: '.ring-sec', start: 'top 55%', end: 'top top', scrub: true } });
 
     /* --- 03: thẻ nhỏ mở thành toàn màn hình, khung đổi bằng lau dọc --- */
     const cine = $('.cine');
