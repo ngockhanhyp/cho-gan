@@ -46,7 +46,7 @@ Future<bool> confirmDeleteListing(
   );
   if (!context.mounted || confirmed != true || db.auth.currentUser?.id != owner) return false;
   try {
-    final bool removed;
+    bool removed;
     if (asModerator) {
       try {
         final result = await db.rpc('staff_remove_market_listing',

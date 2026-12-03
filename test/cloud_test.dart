@@ -181,7 +181,8 @@ void main() {
         await t.pumpWidget(const ChoGan());
         await t.pumpAndSettle();
         final mode = find.byTooltip('Kiểu hiển thị');
-        await revealInFeed(t, mode);
+        await revealInFeed(t, find.text('Món mẫu 0'));
+        expect(mode.hitTestable(), findsOneWidget);
         expect(productGrid, findsOneWidget);
         await t.tap(mode);
         await t.pumpAndSettle();
