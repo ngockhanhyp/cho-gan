@@ -1,5 +1,9 @@
 // Generated from locales/app.json using node tool/generate_locales.cjs.
 const passyTranslations=<String,List<String>>{
+"Độ uy tín":["Reputation", "신뢰도"],
+"Món đang trưng bày":["Current listings", "판매 중인 물품"],
+"Chưa có món đang trưng bày":["No current listings", "판매 중인 물품이 없어요"],
+"Đánh giá giao dịch":["Transaction reviews", "거래 후기"],
 "{0} cuộc chat chưa đọc":["Unread chats: {0}","읽지 않은 채팅 {0}개"],
 "Người hỏi mua":["Buyers who asked","문의를 보낸 사람"],
 "Tôi mua":["Buying","구매"],

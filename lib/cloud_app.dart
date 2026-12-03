@@ -1720,7 +1720,18 @@ class _Home extends State<Home> {
       key: PageStorageKey(('listing-chat', key)),
       tilePadding: const EdgeInsets.symmetric(horizontal: 14),
       childrenPadding: const EdgeInsets.only(left: 54),
-      leading: ListingImage(path: item['image_path'] ?? '', size: 44),
+      leading: InkWell(
+        onTap: () => openChatListing(context, newest),
+        child: ListingImage(path: item['image_path'] ?? '', size: 44),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (unread > 0) const Icon(Icons.circle, size: 9, color: brand),
+          const SizedBox(width: 8),
+          const Icon(Icons.unfold_more, size: 19),
+        ],
+      ),
       title: MarketplaceListingTitle(item, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: PassyText(
         unread > 0 ? '${tr(countLabel)} · ${tr('$unread cuộc chat chưa đọc')}' : countLabel,
@@ -1788,6 +1799,12 @@ class _Home extends State<Home> {
     );
 
   Widget profile() => accountHub();
+}
+
+void openChatListing(BuildContext context, Map<String, dynamic> thread) {
+  final id = thread['listing_id'] as String?;
+  if (id == null) return;
+  Navigator.push(context, _listingLinkRoute(RouteSettings(name: listingRoute(id))));
 }
 
 String capitalizeOpening(String text) {
@@ -3374,6 +3391,14 @@ class _Detail extends State<Detail> {
               DropdownMenuItem(value: 'hidden', child: PassyText('Ẩn tin')),
             ],
             onChanged: busy ? null : (v) => status(v!),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(
+              builder: (_) => ListingInquiries(item: x),
+            )),
+            icon: const Icon(Icons.forum_outlined),
+            label: const PassyText('Người hỏi mua'),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(

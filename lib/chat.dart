@@ -71,12 +71,36 @@ class _Chat extends State<Chat> {
 
   String? get actor =>
       widget.preview ? 'preview-self' : db.auth.currentUser?.id;
+  String? counterpartName;
+  String get counterpartRole => widget.thread['buyer_id'] == actor ? 'seller' : 'buyer';
+  String? get counterpartId => widget.thread['${counterpartRole}_id'] as String?;
+  String get displayName => capitalizeOpening(counterpartName ?? tr('Hàng xóm'));
+
+  Future<void> loadCounterpart() async {
+    final id = counterpartId;
+    if (id == null || counterpartName != null) return;
+    try {
+      final profile = await db.from('profiles').select('name').eq('id', id).maybeSingle();
+      final name = (profile?['name'] as String?)?.trim();
+      if (mounted && counterpartId == id && name != null && name.isNotEmpty) {
+        setState(() => counterpartName = name);
+      }
+    } catch (_) {
+      // The conversation remains accessible using the default display name.
+    }
+  }
+
   String get threadId => widget.thread['id'] as String;
   bool get hasExtras => enhanced == true;
 
   @override
   void initState() {
     super.initState();
+    if (!widget.preview) {
+      final name = ((widget.thread[counterpartRole] as Map?)?['name'] as String?)?.trim();
+      counterpartName = name?.isNotEmpty == true ? name : null;
+      loadCounterpart();
+    }
     if (widget.preview) {
       enhanced = true;
       messages = [
@@ -730,7 +754,10 @@ class _Chat extends State<Chat> {
     ),
     child: Row(
       children: [
-        SizedBox(
+        InkWell(
+          onTap: widget.preview ? null : () => openChatListing(context, widget.thread),
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
           width: 44,
           height: 44,
           child: widget.preview
@@ -739,6 +766,7 @@ class _Chat extends State<Chat> {
                   path: widget.thread['listings']?['image_path'] ?? '',
                   size: 44,
                 ),
+        ),
         ),
         const SizedBox(width: 10),
         Expanded(
@@ -956,7 +984,23 @@ class _Chat extends State<Chat> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: PassyText(widget.preview ? 'Trò chuyện thử' : 'Trò chuyện'),
+      title: widget.preview
+          ? const PassyText('Trò chuyện thử')
+          : InkWell(
+              onTap: counterpartId == null ? null : () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => MemberPage(id: counterpartId!, name: displayName)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Avatar(name: displayName, size: 32),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(displayName, overflow: TextOverflow.ellipsis)),
+                  const Icon(Icons.chevron_right, size: 16),
+                ],
+              ),
+            ),
     ),
     body: Center(
       child: ConstrainedBox(

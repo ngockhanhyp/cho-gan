@@ -197,6 +197,98 @@ class _EditListing extends State<EditListing> {
   );
 }
 
+class ListingInquiries extends StatefulWidget {
+  const ListingInquiries({super.key, required this.item});
+  final Map<String, dynamic> item;
+
+  @override
+  State<ListingInquiries> createState() => _ListingInquiries();
+}
+
+class _ListingInquiries extends State<ListingInquiries> {
+  late Future<List<Map<String, dynamic>>> inquiries = load();
+
+  Future<List<Map<String, dynamic>>> load() async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || uid != widget.item['owner_id']) return [];
+    final rows = await db.from('conversations')
+        .select('${_Home.inboxFields},messages(id,sender_id,body,created_at)')
+        .eq('listing_id', widget.item['id'])
+        .eq('seller_id', uid)
+        .order('created_at', ascending: false, referencedTable: 'messages')
+        .limit(1, referencedTable: 'messages');
+    final prefs = await SharedPreferences.getInstance();
+    if (uid != db.auth.currentUser?.id) return [];
+    final result = [
+      for (final row in rows)
+        if (row['messages'] case [final Map message, ...])
+          {
+            ...row,
+            'listings': row['listings'] ?? widget.item,
+            'latest_message': message,
+            'unread': message['sender_id'] != uid &&
+                prefs.getString('passy.inbox.$uid.${row['id']}') != message['id'],
+          },
+    ];
+    return result..sort((a, b) => ('${b['latest_message']['created_at']}')
+        .compareTo('${a['latest_message']['created_at']}'));
+  }
+
+  Future<void> open(Map<String, dynamic> thread) async {
+    final uid = db.auth.currentUser?.id;
+    if (uid == null || uid != thread['seller_id']) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted || uid != db.auth.currentUser?.id) return;
+    await Navigator.push(context, MaterialPageRoute<void>(
+      builder: (_) => Chat(thread: thread, onRead: () async {
+        if (uid != db.auth.currentUser?.id) return;
+        final id = thread['latest_message']['id'] as String;
+        await prefs.setString('passy.inbox.$uid.${thread['id']}', id);
+      }),
+    ));
+    if (mounted) setState(() => inquiries = load());
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const PassyText('Người hỏi mua')),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: inquiries,
+      builder: (_, snapshot) => PageBody(
+        maxWidth: 820,
+        children: [
+          ListTile(
+            leading: ListingImage(path: widget.item['image_path'] ?? '', size: 48),
+            title: MarketplaceListingTitle(widget.item),
+            subtitle: StatusBadge(widget.item['status'] as String?),
+          ),
+          if (snapshot.connectionState != ConnectionState.done)
+            const Center(child: CircularProgressIndicator())
+          else if (snapshot.hasError)
+            ListTile(
+              title: PassyText(friendly(snapshot.error!)),
+              trailing: IconButton(icon: const Icon(Icons.refresh),
+                  onPressed: () => setState(() => inquiries = load())),
+            )
+          else if (snapshot.data!.isEmpty)
+            const ListTile(title: PassyText('Chưa có người hỏi'))
+          else
+            for (final thread in snapshot.data!)
+              ListTile(
+                title: Text(capitalizeOpening(thread['buyer']?['name'] as String? ?? tr('Hàng xóm'))),
+                subtitle: Text(capitalizeOpening(thread['latest_message']['body'] as String? ?? ''),
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: Icon(thread['unread'] == true ? Icons.circle : Icons.chevron_right,
+                    size: thread['unread'] == true ? 9 : 20,
+                    color: thread['unread'] == true ? brand : muted),
+                onTap: () => open(thread),
+              ),
+        ],
+      ),
+    ),
+  );
+}
+
 MaterialPageRoute<void> _listingDetailRoute(Map<String, dynamic> item) =>
     MaterialPageRoute(
       settings: RouteSettings(name: listingRoute(item['id'] as String)),
