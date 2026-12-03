@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 function resize(input, command, args) {
@@ -45,6 +47,23 @@ async function convert(input) {
 }
 
 export async function buildFeedThumbnails({ output, listings, storageOrigin }) {
+  let resizeCover = convert;
+  let dependencyFolder;
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    dependencyFolder = await mkdtemp(join(tmpdir(), 'passy-thumbnail-encoder-'));
+    try {
+      await resize(Buffer.alloc(0), 'npm', [
+        'install', '--prefix', dependencyFolder, '--no-audit', '--no-fund',
+        '--ignore-scripts', '--fetch-retries=0', 'sharp@0.34.5',
+      ]);
+      const sharp = createRequire(join(dependencyFolder, 'package.json'))('sharp');
+      resizeCover = input => sharp(input, { limitInputPixels: 32000000 })
+        .autoOrient().resize(480, 480, { fit: 'cover' }).flatten({ background: 'white' })
+        .jpeg({ quality: 76 }).toBuffer();
+    } catch (error) {
+      console.warn(`Unable to load the staging image encoder: ${error.message}`);
+    }
+  }
   const folder = join(output, 'feed-thumbnails');
   await mkdir(folder, { recursive: true });
   const keys = new Set(listings
@@ -69,7 +88,7 @@ export async function buildFeedThumbnails({ output, listings, storageOrigin }) {
         if (!response.ok) throw new Error(`Storage responded with ${response.status}`);
         const original = Buffer.from(await response.arrayBuffer());
         if (original.length > 6 * 1024 * 1024) continue;
-        const thumb = await convert(original);
+        const thumb = await resizeCover(original);
         if (thumb.length === 0 || thumb.length >= original.length) continue;
         await writeFile(join(folder, name), thumb);
         manifest[path] = name;
@@ -81,6 +100,7 @@ export async function buildFeedThumbnails({ output, listings, storageOrigin }) {
       }
     }
   }));
+  if (dependencyFolder) await rm(dependencyFolder, { recursive: true, force: true });
   await writeFile(join(folder, 'index.json'), JSON.stringify(manifest));
   if (firstFailure) console.warn(`A feed thumbnail was skipped: ${firstFailure}`);
   console.log(`Feed thumbnails: ${Object.keys(manifest).length}, ${downloaded} → ${delivered} bytes`);
