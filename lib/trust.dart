@@ -1,9 +1,37 @@
 part of 'cloud_app.dart';
 
+DateTime? meetingTimeFromMessage(String message, DateTime now) {
+  final text = message.toLowerCase();
+  final time = RegExp(r'(?:^|[^\d])([01]?\d|2[0-3])(?:[:h]([0-5]\d)|\s*(?:giờ|h)(?![\p{L}\d]))', unicode: true)
+      .firstMatch(text);
+  if (time == null) return null;
+  var hour = int.parse(time[1]!);
+  if (hour < 12 && RegExp(r'chiều|tối').hasMatch(text)) hour += 12;
+  final minute = int.tryParse(time[2] ?? '') ?? 0;
+  var day = DateTime(now.year, now.month, now.day);
+  final date = RegExp(r'\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b').firstMatch(text);
+  final relative = RegExp(r'hôm nay|ngày mai|\bmai\b|ngày kia').firstMatch(text)?.group(0);
+  if (date != null) {
+    final d = int.parse(date[1]!);
+    final m = int.parse(date[2]!);
+    final y = int.tryParse(date[3] ?? '') ?? now.year;
+    day = DateTime(y, m, d);
+    if (day.month != m || day.day != d) return null;
+  } else if (relative != null && relative != 'hôm nay') {
+    day = DateTime(now.year, now.month, now.day + (relative == 'ngày kia' ? 2 : 1));
+  }
+  final result = DateTime(day.year, day.month, day.day, hour, minute);
+  return result.isAfter(now) && result.isBefore(now.add(const Duration(days: 90)))
+      ? result : null;
+}
+
 class MeetingPage extends StatefulWidget {
   final Map<String, dynamic> thread;
   final VoidCallback? onRead;
-  const MeetingPage({super.key, required this.thread, this.onRead});
+  final DateTime? suggestedTime;
+  final bool preview;
+  const MeetingPage({super.key, required this.thread, this.onRead,
+    this.suggestedTime, this.preview = false});
   @override
   State<MeetingPage> createState() => _MeetingPage();
 }
@@ -18,7 +46,17 @@ class _MeetingPage extends State<MeetingPage> {
   @override
   void initState() {
     super.initState();
-    load();
+    if (widget.preview) {
+      loading = false;
+    } else {
+      load();
+    }
+    if (widget.suggestedTime case final at?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) propose(suggested: at);
+      });
+    }
+    if (widget.preview) return;
     refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) { if (!busy) load(); });
   }
 
@@ -74,45 +112,63 @@ class _MeetingPage extends State<MeetingPage> {
     }
   }
 
-  Future<void> propose() async {
-    if (db.auth.currentUser?.id != widget.thread['seller_id']) return;
+  Future<void> propose({DateTime? suggested}) async {
+    if (!widget.preview && db.auth.currentUser?.id != widget.thread['seller_id']) return;
     final now = DateTime.now();
-    final day = await showDatePicker(
-      context: context,
-      initialDate: now.add(const Duration(days: 1)),
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 89)),
-    );
-    if (day == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: const TimeOfDay(hour: 18, minute: 0),
-    );
-    if (time == null || !mounted) return;
-    final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    var at = suggested;
+    if (at == null) {
+      final day = await showDatePicker(
+        context: context, initialDate: now, firstDate: now,
+        lastDate: now.add(const Duration(days: 89)),
+      );
+      if (day == null || !mounted) return;
+      final time = await showTimePicker(context: context,
+        initialTime: const TimeOfDay(hour: 18, minute: 0));
+      if (time == null || !mounted) return;
+      at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    }
     if (!at.isAfter(DateTime.now())) {
       notice(context, 'Chọn giờ trong tương lai.');
       return;
     }
     final listingDescription = widget.thread['listings']?['description'] as String? ?? '';
+    final defaultPlace = widget.preview ? null : defaultAccountPlace(db.auth.currentUser);
     final location = TextEditingController(
-      text: _suggestedPickup(listingDescription),
+      text: defaultPlace == null ? _suggestedPickup(listingDescription)
+          : displayMarketArea(defaultPlace.location.area),
     );
-    LatLng? meetingPin;
+    LatLng? meetingPin = defaultPlace?.location.point;
+    final meetingTime = at;
     final place = await showDialog<String>(context: context, builder: (c) =>
       StatefulBuilder(builder: (dialog, redraw) {
         final pin = meetingPin;
         final coords = pin == null ? '' : '${pin.latitude.toStringAsFixed(6)},${pin.longitude.toStringAsFixed(6)}';
         return AlertDialog(title: const PassyText('Địa điểm gặp'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
+          content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(MaterialLocalizations.of(dialog).formatFullDate(meetingTime)),
+            Text(TimeOfDay.fromDateTime(meetingTime).format(dialog)),
             TextField(controller: location, maxLength: 200, decoration: const InputDecoration(hintText: 'Tên điểm hẹn')),
             TextButton.icon(icon: const Icon(Icons.place), label: Text(pin == null ? 'Gửi ghim trong cuộc hẹn' : 'Sửa ghim điểm hẹn'),
               onPressed: () async {
                 final next = await chooseMarketPoint(dialog, initial: pin, title: 'Chọn điểm hẹn chính xác');
                 if (dialog.mounted && next != null) redraw(() => meetingPin = next);
               }),
+            if (!widget.preview)
+              TextButton.icon(
+                icon: const Icon(Icons.place_outlined),
+                label: const PassyText('Chọn địa chỉ đã lưu hoặc trên bản đồ'),
+                onPressed: () async {
+                  final choice = await pickListingPlace(dialog,
+                    currentArea: defaultPlace?.location.area ?? '', initial: pin);
+                  if (!dialog.mounted || choice == null) return;
+                  redraw(() {
+                    meetingPin = choice.location.point;
+                    location.text = displayMarketArea(choice.location.area);
+                  });
+                },
+              ),
             if (pin != null) TextButton(onPressed: () => redraw(() => meetingPin = null), child: Text('Bỏ ghim · $coords')),
-          ]), actions: [
+          ])), actions: [
             TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
             FilledButton(onPressed: () {
               final text = [location.text.trim(), if(pin != null) '📍 $coords'].where((s)=>s.isNotEmpty).join('\n');
@@ -123,6 +179,10 @@ class _MeetingPage extends State<MeetingPage> {
       }));
     location.dispose();
     if (place == null || !mounted) return;
+    if (widget.preview) {
+      notice(context, 'Đã tạo lịch hẹn mẫu.');
+      return;
+    }
     setState(() => busy = true);
     try {
       await db.rpc(
@@ -130,7 +190,7 @@ class _MeetingPage extends State<MeetingPage> {
         params: {
           'thread': widget.thread['id'],
           'location': place,
-          'meeting_time': at.toUtc().toIso8601String(),
+          'meeting_time': meetingTime.toUtc().toIso8601String(),
         },
       );
       await load();
@@ -208,9 +268,9 @@ class _MeetingPage extends State<MeetingPage> {
 
   @override
   Widget build(BuildContext c) {
-    final uid = db.auth.currentUser!.id;
+    final uid = db.auth.currentUser?.id;
     final sellerId = widget.thread['seller_id'];
-    final isSeller = uid == sellerId;
+    final isSeller = widget.preview || (uid != null && uid == sellerId);
     final active = meetings.any(
       (m) => m['status'] == 'accepted' || (m['status'] == 'proposed' && m['proposer_id'] == sellerId && DateTime.parse(m['meet_at']).isAfter(DateTime.now())),
     );

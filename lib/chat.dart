@@ -594,6 +594,8 @@ class _Chat extends State<Chat> {
   Widget _messageTile(Map<String, dynamic> message, double maxWidth) {
     final mine = message['sender_id'] == actor;
     final body = capitalizeOpening(message['body'] as String? ?? '');
+    final meetingHint = widget.preview || actor == widget.thread['seller_id']
+        ? meetingTimeFromMessage(body, DateTime.now()) : null;
     final attachment = message['image_path'] as String?;
     final reply = message['reply_to_id'];
     final prior =
@@ -717,6 +719,17 @@ class _Chat extends State<Chat> {
                             ],
                           ),
                         ),
+                      if (meetingHint != null)
+                        TextButton.icon(
+                          icon: const Icon(Icons.event_available_outlined, size: 16),
+                          label: const PassyText('Tạo lịch hẹn'),
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(
+                            builder: (_) => MeetingPage(
+                              thread: widget.thread, onRead: widget.onMeetingRead,
+                              suggestedTime: meetingHint, preview: widget.preview,
+                            ),
+                          )),
+                        ),
                     ],
                   ),
                 ),
@@ -810,24 +823,18 @@ class _Chat extends State<Chat> {
     ),
   );
 
-  bool _desktopKeys(BuildContext context) =>
-      switch (Theme.of(context).platform) {
-        TargetPlatform.macOS ||
-        TargetPlatform.windows ||
-        TargetPlatform.linux => true,
-        _ => false,
-      };
-
   KeyEventResult _composerKey(KeyEvent event) {
-    if (!_desktopKeys(context) ||
-        event is! KeyDownEvent ||
+    if (event is! KeyDownEvent ||
         (event.logicalKey != LogicalKeyboardKey.enter &&
             event.logicalKey != LogicalKeyboardKey.numpadEnter) ||
-        HardwareKeyboard.instance.isShiftPressed ||
         (input.value.composing.isValid && !input.value.composing.isCollapsed)) {
       return KeyEventResult.ignored;
     }
-    unawaited(send());
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      _insertAtCursor('\n');
+    } else {
+      unawaited(send());
+    }
     return KeyEventResult.handled;
   }
 
@@ -938,12 +945,8 @@ class _Chat extends State<Chat> {
                       maxLines: 4,
                       minLines: 1,
                       keyboardType: TextInputType.multiline,
-                      textInputAction: _desktopKeys(context)
-                          ? TextInputAction.newline
-                          : TextInputAction.send,
-                      onSubmitted: (_) {
-                        if (!_desktopKeys(context)) unawaited(send());
-                      },
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => unawaited(send()),
                       decoration: InputDecoration(
                         suffixIcon: IconButton(
                           tooltip: 'Chèn emoji',
