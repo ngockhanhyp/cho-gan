@@ -2,12 +2,12 @@ part of 'cloud_app.dart';
 
 DateTime? meetingTimeFromMessage(String message, DateTime now) {
   final text = message.toLowerCase();
-  final time = RegExp(r'(?:^|[^\d])([01]?\d|2[0-3])(?:[:h]([0-5]\d)|\s*(?:giờ|h)(?![\p{L}\d]))', unicode: true)
+  final time = RegExp(r'(?:^|[^\d])([01]?\d|2[0-3])(?:[:h]([0-5]\d)|\s*(?:giờ|h)(?![\p{L}\d])(?:\s+([0-5]?\d)(?!\d|/))?)', unicode: true)
       .firstMatch(text);
   if (time == null) return null;
   var hour = int.parse(time[1]!);
   if (hour < 12 && RegExp(r'chiều|tối').hasMatch(text)) hour += 12;
-  final minute = int.tryParse(time[2] ?? '') ?? 0;
+  final minute = int.tryParse(time[2] ?? time[3] ?? '') ?? 0;
   var day = DateTime(now.year, now.month, now.day);
   final date = RegExp(r'\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b').firstMatch(text);
   final relative = RegExp(r'hôm nay|ngày mai|\bmai\b|ngày kia').firstMatch(text)?.group(0);

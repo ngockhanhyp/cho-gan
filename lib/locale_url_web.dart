@@ -37,8 +37,9 @@ void protectPassyOAuthBack(Uri entry) {
       entry.fragment.contains('access_token=');
   final key = entry.path.startsWith('/test/') ? 'passy-test-back' : 'passy-back';
   final session = web.window.sessionStorage;
-  if (callback) session.setItem(key, '1');
-  if (session.getItem(key) != '1') return;
+  final atRoot = entry.path == '/' || entry.path == '/test/';
+  final createGuard = callback ||
+      (atRoot && entry.fragment.isEmpty && session.getItem(key) != '1');
   final home = entry.replace(
     path: entry.path.startsWith('/test/') ? '/test/' : '/',
     queryParameters: {
@@ -48,7 +49,8 @@ void protectPassyOAuthBack(Uri entry) {
     fragment: '',
   ).removeFragment().toString();
   final history = web.window.history;
-  if (callback) {
+  if (createGuard) {
+    session.setItem(key, '1');
     history.replaceState('passy-oauth-home'.toJS, '', home);
     history.pushState(null, '', home);
   }
