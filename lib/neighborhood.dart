@@ -32,7 +32,7 @@ String _mapListingPoints(_ListingPinGroups groups) => jsonEncode([
 String _mapCoverUrl(String path) {
   final name = _availableFeedThumbnails[path];
   if (name != null && RegExp(r'^[a-f0-9]{24}\.jpg$').hasMatch(name)) {
-    return Uri.base.resolve('/test/feed-thumbnails/$name').toString();
+    return _feedThumbnailUrl(name).toString();
   }
   final cover = RegExp(r'-feed-v1\.(jpg|png|webp)$').hasMatch(path) ? '$path.feed.jpg' : path;
   return db.storage.from('listing-images').getPublicUrl(cover);

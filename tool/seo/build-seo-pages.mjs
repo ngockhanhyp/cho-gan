@@ -239,7 +239,7 @@ const publicItems = (await loadListings()).filter((l) =>
   /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(l.id) &&
   ['available', 'reserved', 'sold'].includes(l.status)
 );
-if (NOINDEX && !FIXTURE) {
+if (!FIXTURE) {
   await buildFeedThumbnails({ output: OUT, listings: publicItems, storageOrigin: SUPABASE_URL });
 }
 const isIndexable = (l) => l.status !== 'sold' && looksReal(l);

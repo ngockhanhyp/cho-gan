@@ -123,12 +123,12 @@ Widget emoji(String name, double size) => SvgPicture.asset(
 
 const categoryIcons = {
   'Tất cả': 'all',
-  'Nội thất': 'couch',
+  'Thời trang': 'tshirt',
   'Điện tử': 'laptop',
   'Gia dụng': 'pot',
-  'Sách': 'books',
-  'Thời trang': 'tshirt',
   'Đồ em bé': 'all',
+  'Nội thất': 'couch',
+  'Sách': 'books',
   'Thể thao': 'all',
   'Khác': 'all',
 };
@@ -1946,13 +1946,16 @@ class MarketplaceListingTitle extends StatelessWidget {
   }
 }
 
-bool get _usesStaticFeedThumbnails => kIsWeb && passyBasePath(Uri.base) == '/test/';
+bool get _usesStaticFeedThumbnails => kIsWeb;
+
+Uri _feedThumbnailUrl(String name) =>
+    Uri.base.resolve('${passyBasePath(Uri.base)}feed-thumbnails/$name');
 
 Map<String, String> _availableFeedThumbnails = const {};
 
 late final Future<Map<String, String>> _feedThumbnailIndex = () async {
   try {
-    final response = await http.get(Uri.base.resolve('/test/feed-thumbnails/index.json'))
+    final response = await http.get(_feedThumbnailUrl('index.json'))
         .timeout(const Duration(seconds: 2));
     if (response.statusCode != 200) return <String, String>{};
     return _availableFeedThumbnails = Map<String, String>.from(jsonDecode(response.body) as Map);
@@ -2002,7 +2005,7 @@ class ListingImage extends StatelessWidget {
           return _image(source);
         }
         return _image(
-          Uri.base.resolve('/test/feed-thumbnails/$name').toString(),
+          _feedThumbnailUrl(name).toString(),
           fallback: source,
         );
       },
@@ -3120,7 +3123,7 @@ class _Compose extends State<Compose> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: ['Nội thất', 'Điện tử', 'Gia dụng', 'Đồ em bé', 'Thời trang', 'Sách', 'Thể thao', 'Khác']
+                children: categoryIcons.keys.skip(1)
                     .map(
                       (v) => ChoiceChip(
                         label: PassyText(v),
