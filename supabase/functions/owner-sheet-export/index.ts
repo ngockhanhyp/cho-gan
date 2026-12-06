@@ -90,20 +90,17 @@ const imageMime = (path: string) =>
   : /\.jpe?g$/.test(path) ? 'image/jpeg' : null;
 
 // Storage paths of images per record id, for the resources that have photos.
-async function imagePaths(admin: ReturnType<typeof createClient>, resource: string, ids: string[]) {
+// Read through owner_export_media (owner-only) because service_role has no table SELECT.
+async function imagePaths(caller: ReturnType<typeof createClient>, resource: string, ids: string[]) {
   const byId = new Map<string, { bucket: string; path: string }[]>();
-  const table = resource === 'listings' ? 'listings' : resource === 'consignment_requests' ? 'consignment_requests' : null;
-  if (!table) return byId;
-  for (let i = 0; i < ids.length; i += 200) {
-    const columns = table === 'listings' ? 'id,image_path,additional_image_paths' : 'id,media_paths';
-    const { data, error } = await admin.from(table).select(columns).in('id', ids.slice(i, i + 200));
-    if (error) throw new Error('image_lookup_failed');
-    for (const row of data ?? []) {
-      const items = table === 'listings'
-        ? [row.image_path, ...(row.additional_image_paths ?? [])].map((path: string) => ({ bucket: 'listing-images', path }))
-        : (row.media_paths ?? []).map((path: string) => ({ bucket: 'consignment-media', path }));
-      byId.set(row.id, items.filter((item: { path: string }) => item.path && imageMime(item.path)));
-    }
+  const bucket = resource === 'listings' ? 'listing-images' : resource === 'consignment_requests' ? 'consignment-media' : null;
+  if (!bucket || !ids.length) return byId;
+  const { data, error } = await caller.rpc('owner_export_media', { resource, ids });
+  if (error) throw new Error(`image_lookup_failed: ${error.message}`);
+  for (const row of data ?? []) {
+    byId.set(row.id, (row.paths ?? [])
+      .filter((path: string) => path && imageMime(path))
+      .map((path: string) => ({ bucket, path })));
   }
   return byId;
 }
@@ -132,7 +129,7 @@ Deno.serve(async (request) => {
 
     // Images: copy new ones into the image folder, reuse earlier copies.
     const hasId = columns.includes('id');
-    const photos = hasId ? await imagePaths(admin, resource, rows.map((row) => String(row.id))) : new Map();
+    const photos = hasId ? await imagePaths(caller, resource, rows.map((row) => String(row.id))) : new Map();
     const links = new Map<string, string>();
     let uploaded = 0, pending = 0, total = 0;
     if ([...photos.values()].some((items) => items.length)) {
