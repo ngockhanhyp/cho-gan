@@ -993,14 +993,7 @@ class _Home extends State<Home> {
     final gutter = pad + ((width - 1200) / 2).clamp(0.0, double.infinity);
     final resultsWidth = width - gutter * 2 - (wide ? 320 : 0);
     final results = marketResults(shown, wide, resultsWidth);
-    final map = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        RepaintBoundary(child: nearbyMap(shown, wide: wide)),
-        const SizedBox(height: 12),
-        marketSearchSuggestions(),
-      ],
-    );
+    final map = RepaintBoundary(child: nearbyMap(shown, wide: wide));
     return RefreshIndicator(
       onRefresh: refresh,
       child: CustomScrollView(
@@ -1054,7 +1047,13 @@ class _Home extends State<Home> {
                           padding: const EdgeInsets.only(left: 20),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [map, const SizedBox(height: 16), sidebar()],
+                            children: [
+                              map,
+                              const SizedBox(height: 12),
+                              marketSearchSuggestions(),
+                              const SizedBox(height: 16),
+                              sidebar(),
+                            ],
                           ),
                         ),
                       ),

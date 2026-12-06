@@ -1,0 +1,22 @@
+.motion .ring-sec { height: 500svh; }
+.ring-intro, .ring-h, .after-orbit { grid-area: 1 / 1; }
+.ring-intro, .after-copy {
+  position: relative; z-index: 2; margin: 0;
+  font-family: var(--serif); font-weight: 380; line-height: 1.25;
+}
+.ring-intro { width: min(24rem, 78vw); text-align: center; font-size: clamp(1.1rem, 1.6vw, 1.65rem); }
+.after-orbit { width: 100%; display: grid; align-items: center; }
+.after-copy { width: min(42vw, 32rem); margin-left: 14vw; font-size: clamp(1.4rem, 2.45vw, 3rem); }
+.after-copy em { color: #796f60; }
+.after-arc { position: absolute; inset: 0; pointer-events: none; }
+.after-arc span { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: var(--w); }
+.after-arc img { width: 100%; height: 100%; object-fit: cover; }
+.motion :is(.after-arc span,.after-copy,.ring-h) { opacity: 0; }
+.motion .cine { isolation: isolate; }
+.motion .cine-end { visibility: hidden; }
+@media (max-width: 760px) {
+  .after-copy { width: 75vw; margin-left: 8vw; }
+  .after-arc span { width: calc(var(--w) * 1.4); }
+}
+html:not(.motion) .ring-stick { display: flex; flex-direction: column; gap: 3rem; }
+html:not(.motion) .after-arc { display: none; }
