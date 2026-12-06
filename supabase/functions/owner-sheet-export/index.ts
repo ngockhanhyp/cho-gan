@@ -7,6 +7,7 @@ const REPORT_FOLDER = 'Passy - Báo cáo';
 const IMAGE_FOLDER = 'Passy - Ảnh';
 const MAX_IMAGE_COLUMNS = 10;
 const TIME_BUDGET_MS = 100_000;
+const IMAGE_CONCURRENCY = 6;
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
 const CORS = {
@@ -135,20 +136,35 @@ Deno.serve(async (request) => {
     if ([...photos.values()].some((items) => items.length)) {
       const imageFolder = await ensureFolder(token, IMAGE_FOLDER);
       const existing = await listFolder(token, imageFolder);
+      const todo: { bucket: string; path: string; name: string }[] = [];
       for (const items of photos.values()) {
         for (const { bucket, path } of items.slice(0, MAX_IMAGE_COLUMNS)) {
           total++;
           const name = `${bucket}_${path.replaceAll('/', '_')}`;
           const known = existing.get(name);
-          if (known) { links.set(`${bucket}/${path}`, known); continue; }
-          if (Date.now() - started > TIME_BUDGET_MS) { pending++; continue; }
-          const file = await admin.storage.from(bucket).download(path);
-          if (file.error || !file.data) { pending++; continue; }
-          const link = await uploadImage(token, imageFolder, name, new Uint8Array(await file.data.arrayBuffer()), imageMime(path)!);
-          links.set(`${bucket}/${path}`, link);
-          uploaded++;
+          if (known) links.set(`${bucket}/${path}`, known);
+          else todo.push({ bucket, path, name });
         }
       }
+      // Copy missing photos a few at a time; stop starting new ones when time runs out.
+      let next = 0;
+      const worker = async () => {
+        while (next < todo.length) {
+          const { bucket, path, name } = todo[next++];
+          if (Date.now() - started > TIME_BUDGET_MS) { pending++; continue; }
+          try {
+            const file = await admin.storage.from(bucket).download(path);
+            if (file.error || !file.data) { pending++; continue; }
+            const link = await uploadImage(token, imageFolder, name, new Uint8Array(await file.data.arrayBuffer()), imageMime(path)!);
+            links.set(`${bucket}/${path}`, link);
+            uploaded++;
+          } catch (error) {
+            console.error('image copy failed', name, error);
+            pending++;
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(IMAGE_CONCURRENCY, todo.length) }, worker));
     }
 
     const imageColumns = Math.min(MAX_IMAGE_COLUMNS,
@@ -163,6 +179,12 @@ Deno.serve(async (request) => {
     });
     const sheets = `https://sheets.googleapis.com/v4/spreadsheets/${sheet.id}`;
     const json = { 'Content-Type': 'application/json' };
+    // HYPERLINK formulas need "," separators, which depend on the sheet locale; pin it to en_US.
+    await google(token, `${sheets}:batchUpdate`, {
+      method: 'POST', headers: json, body: JSON.stringify({ requests: [
+        { updateSpreadsheetProperties: { properties: { locale: 'en_US' }, fields: 'locale' } },
+      ] }),
+    });
     // Data goes in RAW so a cell starting with "=" can never run as a formula.
     await google(token, `${sheets}/values/A1?valueInputOption=RAW`, {
       method: 'PUT', headers: json, body: JSON.stringify({ values: data2D }),
