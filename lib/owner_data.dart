@@ -185,6 +185,13 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
     final userId = db.auth.currentUser?.id;
     setState(() => busy = true);
     try {
+      if (sheets) {
+        final response = await db.functions.invoke('owner-sheet-export',
+          body: {'resource': resource, 'reason': reason, 'title': title});
+        if (!mounted || userId != db.auth.currentUser?.id) return;
+        await _sheetResult(Map<String, dynamic>.from(response.data as Map));
+        return;
+      }
       final result = await _rpc('export', {'reason': reason});
       if (!mounted || userId != db.auth.currentUser?.id) return;
       final columns = List<String>.from(result['columns']);
@@ -193,12 +200,18 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
         for (final row in result['rows'])
           [for (final field in columns) _ownerCell(row[field])],
       ];
-      if (sheets) {
-        await _sheetsDialog(title, values, userId);
-      } else {
-        downloadOwnerCsv('passy-$resource.csv',
-          '\uFEFF${values.map((row) => row.map(_ownerCsvCell).join(',')).join('\r\n')}');
-        notice(context, 'Đã tạo CSV với ${values.length - 1} dòng.');
+      downloadOwnerCsv('passy-$resource.csv',
+        '\uFEFF${values.map((row) => row.map(_ownerCsvCell).join(',')).join('\r\n')}');
+      notice(context, 'Đã tạo CSV với ${values.length - 1} dòng.');
+    } on FunctionException catch (error) {
+      final details = error.details;
+      final code = details is Map ? details['error'] : null;
+      if (mounted) {
+        notice(context, code == 'not_configured'
+          ? 'Chưa kết nối Google Drive cho Passy. Hãy hoàn tất cấu hình xuất báo cáo.'
+          : code == 'forbidden'
+          ? 'Chỉ chủ nền tảng được xuất báo cáo.'
+          : 'Chưa xuất được Google Sheet. Vui lòng thử lại.');
       }
     } catch (error) {
       if (mounted) notice(context, friendly(error));
@@ -207,50 +220,25 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
     }
   }
 
-  Future<void> _sheetsDialog(String title, List<List<String>> values, String? userId) async {
-    final settings = await SharedPreferences.getInstance();
-    if (!mounted || userId != db.auth.currentUser?.id) return;
-    const key = 'passy_sheets_oauth_client';
-    var clientId = settings.getString(key) ?? '';
-    var sending = false;
-    String? sheetUrl;
-    String? error;
-    await showDialog<void>(context: context, builder: (dialog) => StatefulBuilder(
-      builder: (context, redraw) => AlertDialog(
-        title: const Text('Tạo Google Sheet mới'),
-        content: SizedBox(width: 440, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text('$title · ${values.length - 1} dòng. Google sẽ lưu tệp trong tài khoản bạn chọn.'),
-          if (sheetUrl == null)
-            TextFormField(initialValue: clientId, enabled: !sending,
-              decoration: const InputDecoration(labelText: 'Google OAuth Client ID'),
-              onChanged: (input) => redraw(() => clientId = input.trim())),
-          if (error != null) Text(error!),
-          if (sending) const LinearProgressIndicator(),
-        ])),
-        actions: [
-          TextButton(onPressed: sending ? null : () => Navigator.pop(dialog), child: const Text('Đóng')),
-          if (sheetUrl != null)
-            FilledButton(onPressed: () => launchUrl(Uri.parse(sheetUrl!)), child: const Text('Mở Google Sheet'))
-          else FilledButton(
-            onPressed: sending || !clientId.endsWith('.apps.googleusercontent.com') ? null : () async {
-              if (userId != db.auth.currentUser?.id) return;
-              redraw(() { sending = true; error = null; });
-              try {
-                final url = await createOwnerSheet(clientId, title, jsonEncode(values));
-                await settings.setString(key, clientId);
-                if (context.mounted) redraw(() => sheetUrl = url);
-              } catch (_) {
-                if (context.mounted) redraw(() => error =
-                  'Google chưa tạo được tệp. Kiểm tra Client ID, tên miền được phép và Google Sheets API.');
-              } finally {
-                if (context.mounted) redraw(() => sending = false);
-              }
-            },
-            child: const Text('Chọn tài khoản Google và xuất')),
-        ],
-      ),
-    ));
-  }
+  Future<void> _sheetResult(Map<String, dynamic> result) => showDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const Text('Đã tạo báo cáo Google Sheet'),
+      content: Text([
+        '${result['rows']} dòng đã được lưu vào thư mục "Passy - Báo cáo" trên Google Drive.',
+        if ((result['images'] as num? ?? 0) > 0)
+          'Ảnh: ${result['images']} (mới tải lên ${result['uploaded']}), lưu ở thư mục "Passy - Ảnh".',
+        if ((result['pending'] as num? ?? 0) > 0)
+          'Còn ${result['pending']} ảnh chưa kịp tải lên. Hãy xuất lại để bổ sung link ảnh.',
+      ].join('\n')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Đóng')),
+        FilledButton(
+          onPressed: () => launchUrl(Uri.parse(result['url'] as String)),
+          child: const Text('Mở Google Sheet')),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Scaffold(
