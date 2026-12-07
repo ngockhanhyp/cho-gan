@@ -170,7 +170,17 @@ Deno.serve(async (request) => {
     const imageColumns = Math.min(MAX_IMAGE_COLUMNS,
       Math.max(0, ...[...photos.values()].map((items) => items.length)));
     const header = [...columns, ...Array.from({ length: imageColumns }, (_, i) => `Ảnh ${i + 1}`)];
-    const data2D = [header, ...rows.map((row) => columns.map((column) => cell(row[column])))];
+    // Photo cells hold the full Drive URL as plain text; Sheets makes it clickable.
+    const data2D = [header, ...rows.map((row) => {
+      const items = (hasId ? photos.get(String(row.id)) : null) ?? [];
+      return [
+        ...columns.map((column) => cell(row[column])),
+        ...Array.from({ length: imageColumns }, (_, i) => {
+          const item = items[i];
+          return (item && links.get(`${item.bucket}/${item.path}`)) || '';
+        }),
+      ];
+    })];
 
     const stamp = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 16);
     const sheet = await google(token, 'https://www.googleapis.com/drive/v3/files?fields=id,webViewLink', {
@@ -179,30 +189,10 @@ Deno.serve(async (request) => {
     });
     const sheets = `https://sheets.googleapis.com/v4/spreadsheets/${sheet.id}`;
     const json = { 'Content-Type': 'application/json' };
-    // HYPERLINK formulas need "," separators, which depend on the sheet locale; pin it to en_US.
-    await google(token, `${sheets}:batchUpdate`, {
-      method: 'POST', headers: json, body: JSON.stringify({ requests: [
-        { updateSpreadsheetProperties: { properties: { locale: 'en_US' }, fields: 'locale' } },
-      ] }),
-    });
     // Data goes in RAW so a cell starting with "=" can never run as a formula.
     await google(token, `${sheets}/values/A1?valueInputOption=RAW`, {
       method: 'PUT', headers: json, body: JSON.stringify({ values: data2D }),
     });
-    if (imageColumns) {
-      const formulas = rows.map((row) => {
-        const items = (hasId ? photos.get(String(row.id)) : null) ?? [];
-        return Array.from({ length: imageColumns }, (_, i) => {
-          const item = items[i];
-          const link = item && links.get(`${item.bucket}/${item.path}`);
-          return link ? `=HYPERLINK("${link}","Ảnh ${i + 1}")` : '';
-        });
-      });
-      const first = columnName(columns.length);
-      await google(token, `${sheets}/values/${first}2?valueInputOption=USER_ENTERED`, {
-        method: 'PUT', headers: json, body: JSON.stringify({ values: formulas }),
-      });
-    }
     await google(token, `${sheets}:batchUpdate`, {
       method: 'POST', headers: json, body: JSON.stringify({ requests: [
         { repeatCell: { range: { sheetId: 0, startRowIndex: 0, endRowIndex: 1 },
@@ -219,9 +209,3 @@ Deno.serve(async (request) => {
     return reply({ error: 'export_failed', message: String((error as Error).message ?? error) }, 500);
   }
 });
-
-function columnName(count: number): string { // 1-based index of the first image column
-  let n = count + 1, name = '';
-  while (n > 0) { name = String.fromCharCode(65 + ((n - 1) % 26)) + name; n = Math.floor((n - 1) / 26); }
-  return name;
-}
