@@ -1,7 +1,8 @@
 -- Vai trò và quyền cho đội vận hành Passy.
 -- Giữ tương thích: is_passy_owner(), is_moderator(), has_passy_staff_permission()
 -- và owner_member_permissions() vẫn tồn tại với cùng ý nghĩa, nhưng đọc từ bảng vai trò mới.
--- Chủ sàn theo email (admin_emails) vẫn là Chủ sàn gốc, không thể bị thu hồi từ giao diện.
+-- Quyền cao nhất chỉ thuộc tài khoản có email trong admin_emails (Chủ sàn gốc); không vai trò nào
+-- khác mang quyền đó và không thể bị thu hồi từ giao diện.
 
 create table private.staff_roles (
   key text primary key check (key ~ '^[a-z_]{3,40}$'),
@@ -13,6 +14,21 @@ create table private.staff_role_permissions (
   permission text not null,
   primary key (role_key, permission)
 );
+create table private.staff_permissions (
+  key text primary key,
+  label text not null
+);
+create table private.staff_permission_grants (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  permission text not null references private.staff_permissions(key),
+  granted_by uuid references public.profiles(id) on delete set null,
+  granted_at timestamptz not null default now(),
+  expires_at timestamptz check (expires_at is null or expires_at > granted_at),
+  revoked_at timestamptz,
+  revoked_by uuid references public.profiles(id) on delete set null
+);
+create unique index staff_permission_grants_active on private.staff_permission_grants (user_id, permission) where revoked_at is null;
 create table private.staff_assignments (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -36,12 +52,21 @@ create table private.staff_audit (
   created_at timestamptz not null default now()
 );
 alter table private.staff_roles enable row level security;
+alter table private.staff_permissions enable row level security;
+alter table private.staff_permission_grants enable row level security;
 alter table private.staff_role_permissions enable row level security;
 alter table private.staff_assignments enable row level security;
 alter table private.staff_audit enable row level security;
 
+insert into private.staff_permissions(key, label) values
+  ('listings.moderate','Ẩn, sửa, xóa tin đăng'),('reports.handle','Xử lý báo cáo'),('members.view','Xem thành viên'),
+  ('messages.read','Đọc hội thoại (có ghi lý do)'),('consignments.handle','Duyệt và xử lý ký gửi'),
+  ('consignments.warehouses','Quản lý điểm tiếp nhận'),('consignments.payout','Xác nhận chi trả ký gửi'),
+  ('donations.manage','Điều phối quyên góp'),('data.export','Xem và xuất dữ liệu'),('data.edit','Sửa và xóa dữ liệu'),
+  ('data.import','Nhập dữ liệu'),('listings.passy_badge','Đăng tin với nhãn Passy'),
+  ('audit.view','Xem nhật ký quản trị'),('staff.manage','Phân quyền nhân sự');
+
 insert into private.staff_roles(key, name, description) values
-  ('owner', 'Chủ sàn', 'Toàn quyền, kể cả gán vai trò'),
   ('operations_admin', 'Quản trị viên vận hành', 'Toàn quyền vận hành trừ gán vai trò, nhập dữ liệu và chi trả ký gửi'),
   ('content_moderator', 'Kiểm duyệt nội dung', 'Xử lý báo cáo, ẩn tin, xem thành viên'),
   ('consignment_coordinator', 'Điều phối ký gửi', 'Duyệt ký gửi, quản lý điểm tiếp nhận'),
@@ -50,10 +75,6 @@ insert into private.staff_roles(key, name, description) values
   ('passy_poster', 'Nhân viên đăng tin Passy', 'Đăng tin với nhãn Passy');
 
 insert into private.staff_role_permissions(role_key, permission) values
-  ('owner','listings.moderate'),('owner','reports.handle'),('owner','members.view'),('owner','messages.read'),
-  ('owner','consignments.handle'),('owner','consignments.warehouses'),('owner','consignments.payout'),
-  ('owner','donations.manage'),('owner','data.export'),('owner','data.edit'),('owner','data.import'),
-  ('owner','listings.passy_badge'),('owner','audit.view'),('owner','staff.manage'),
   ('operations_admin','listings.moderate'),('operations_admin','reports.handle'),('operations_admin','members.view'),
   ('operations_admin','messages.read'),('operations_admin','consignments.handle'),('operations_admin','consignments.warehouses'),
   ('operations_admin','donations.manage'),('operations_admin','data.export'),('operations_admin','data.edit'),
@@ -74,39 +95,50 @@ language sql stable security definer set search_path = '' as $$
     where u.id = auth.uid() and u.email_confirmed_at is not null);
 $$;
 
-create function private.active_roles(member uuid) returns text[]
+-- Quyền hiệu lực của một thành viên: từ vai trò còn hạn và từ quyền cấp lẻ còn hạn.
+create function private.member_permissions(member uuid) returns text[]
 language sql stable security definer set search_path = '' as $$
-  select coalesce(array_agg(distinct role_key order by role_key), '{}') from private.staff_assignments
-  where user_id = member and revoked_at is null and (expires_at is null or expires_at > now());
+  select coalesce(array_agg(distinct permission order by permission), '{}') from (
+    select rp.permission from private.staff_assignments a
+      join private.staff_role_permissions rp on rp.role_key = a.role_key
+      where a.user_id = member and a.revoked_at is null and (a.expires_at is null or a.expires_at > now())
+    union
+    select g.permission from private.staff_permission_grants g
+      where g.user_id = member and g.revoked_at is null and (g.expires_at is null or g.expires_at > now())
+  ) x;
+$$;
+
+-- Vai trò và quyền lẻ đang giữ, dùng để ghi nhật ký trước/sau (quyền lẻ có tiền tố perm:).
+create function private.active_access(member uuid) returns text[]
+language sql stable security definer set search_path = '' as $$
+  select coalesce(array_agg(item order by item), '{}') from (
+    select a.role_key item from private.staff_assignments a
+      where a.user_id = member and a.revoked_at is null and (a.expires_at is null or a.expires_at > now())
+    union all
+    select 'perm:' || g.permission from private.staff_permission_grants g
+      where g.user_id = member and g.revoked_at is null and (g.expires_at is null or g.expires_at > now())
+  ) x;
 $$;
 
 create function public.has_permission(permission text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select auth.uid() is not null and (
-    private.is_root_owner()
-    or exists (
-      select 1 from private.staff_assignments a
-      join private.staff_role_permissions rp on rp.role_key = a.role_key
-      where a.user_id = auth.uid() and a.revoked_at is null
-        and (a.expires_at is null or a.expires_at > now())
-        and rp.permission = has_permission.permission));
+    private.is_root_owner() or permission = any(private.member_permissions(auth.uid())));
 $$;
 
 create function public.my_permissions() returns text[]
 language sql stable security definer set search_path = '' as $$
   select case
     when auth.uid() is null then '{}'::text[]
-    when private.is_root_owner() then (select array_agg(distinct permission order by permission) from private.staff_role_permissions)
-    else coalesce((select array_agg(distinct rp.permission order by rp.permission)
-      from private.staff_assignments a join private.staff_role_permissions rp on rp.role_key = a.role_key
-      where a.user_id = auth.uid() and a.revoked_at is null and (a.expires_at is null or a.expires_at > now())), '{}')
+    when private.is_root_owner() then (select array_agg(key order by key) from private.staff_permissions)
+    else private.member_permissions(auth.uid())
   end;
 $$;
 
--- Lớp tương thích: cùng tên, cùng ý nghĩa, nay đọc từ vai trò.
+-- Lớp tương thích: cùng tên, cùng ý nghĩa. Chủ sàn là tài khoản gốc duy nhất.
 create or replace function public.is_passy_owner() returns boolean
 language sql stable security definer set search_path = '' as $$
-  select auth.uid() is not null and (private.is_root_owner() or 'owner' = any(private.active_roles(auth.uid())));
+  select private.is_root_owner();
 $$;
 create or replace function public.is_moderator() returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -121,6 +153,30 @@ language sql stable security definer set search_path = '' as $$
     else false end;
 $$;
 
+-- Người được ủy quyền chỉ cấp hoặc thu hồi được quyền mà chính họ đang giữ; riêng
+-- quyền phân quyền (staff.manage) chỉ Chủ sàn gốc được cấp, nên không ai leo thang quyền.
+create function private.assert_can_delegate(actor uuid, target uuid, wanted text[]) returns void
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.has_permission('staff.manage') then
+    raise exception 'Không có quyền quản lý nhân sự' using errcode = '42501';
+  end if;
+  if target = actor then
+    raise exception 'Không thể tự thay đổi quyền của chính mình' using errcode = '42501';
+  end if;
+  if exists (select 1 from auth.users u join public.admin_emails a on lower(a.email) = lower(u.email) where u.id = target) then
+    raise exception 'Tài khoản Chủ sàn gốc không thể bị thay đổi quyền' using errcode = '42501';
+  end if;
+  if not private.is_root_owner() then
+    if 'staff.manage' = any(wanted) then
+      raise exception 'Chỉ Chủ sàn gốc được cấp quyền phân quyền' using errcode = '42501';
+    end if;
+    if exists (select 1 from unnest(wanted) w where not (w = any(private.member_permissions(actor)))) then
+      raise exception 'Chỉ được cấp hoặc thu hồi quyền mà bạn đang có' using errcode = '42501';
+    end if;
+  end if;
+end $$;
+
 -- ---------------------------------------------------------------- quản lý nhân sự
 create function public.staff_roles_list() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -128,10 +184,13 @@ begin
   if not public.has_permission('staff.manage') then
     raise exception 'Không có quyền quản lý nhân sự' using errcode = '42501';
   end if;
-  return coalesce((select jsonb_agg(jsonb_build_object(
+  return jsonb_build_object(
+    'roles', coalesce((select jsonb_agg(jsonb_build_object(
       'key', r.key, 'name', r.name, 'description', r.description,
       'permissions', (select coalesce(jsonb_agg(permission order by permission), '[]') from private.staff_role_permissions where role_key = r.key)
-    ) order by r.name) from private.staff_roles r), '[]');
+    ) order by r.name) from private.staff_roles r), '[]'),
+    'permissions', coalesce((select jsonb_agg(jsonb_build_object('key', key, 'label', label) order by key)
+      from private.staff_permissions), '[]'));
 end $$;
 
 create function public.staff_members_list() returns jsonb
@@ -144,12 +203,16 @@ begin
     select jsonb_agg(jsonb_build_object(
       'user_id', p.id, 'name', p.name, 'email', u.email, 'root_owner', root.is_root,
       'roles', (select coalesce(jsonb_agg(jsonb_build_object('role', a.role_key, 'granted_at', a.granted_at, 'expires_at', a.expires_at)), '[]')
-                from private.staff_assignments a where a.user_id = p.id and a.revoked_at is null and (a.expires_at is null or a.expires_at > now()))
+                from private.staff_assignments a where a.user_id = p.id and a.revoked_at is null and (a.expires_at is null or a.expires_at > now())),
+      'permissions', (select coalesce(jsonb_agg(jsonb_build_object('permission', g.permission, 'granted_at', g.granted_at, 'expires_at', g.expires_at)), '[]')
+                from private.staff_permission_grants g where g.user_id = p.id and g.revoked_at is null and (g.expires_at is null or g.expires_at > now()))
     ) order by root.is_root desc, p.name)
     from public.profiles p
     join auth.users u on u.id = p.id
-    cross join lateral (select exists (select 1 from public.admin_emails e where lower(e.email) = lower(u.email) and u.email_confirmed_at is not null) is_root) root
-    where root.is_root or exists (select 1 from private.staff_assignments a where a.user_id = p.id and a.revoked_at is null and (a.expires_at is null or a.expires_at > now()))
+    cross join lateral (select (exists (select 1 from public.admin_emails e where lower(e.email) = lower(u.email)) and u.email_confirmed_at is not null) is_root) root
+    where root.is_root
+      or exists (select 1 from private.staff_assignments a where a.user_id = p.id and a.revoked_at is null and (a.expires_at is null or a.expires_at > now()))
+      or exists (select 1 from private.staff_permission_grants g where g.user_id = p.id and g.revoked_at is null and (g.expires_at is null or g.expires_at > now()))
   ), '[]');
 end $$;
 
@@ -171,53 +234,87 @@ create function public.staff_assign_role(member uuid, role_name text, expires ti
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   actor uuid := auth.uid();
-  before_roles text[];
+  before_access text[];
+  wanted text[];
 begin
-  if not public.has_permission('staff.manage') then
-    raise exception 'Không có quyền quản lý nhân sự' using errcode = '42501';
-  end if;
-  if member = actor then raise exception 'Không thể tự thay đổi quyền của chính mình' using errcode = '42501'; end if;
-  if length(trim(coalesce(reason, ''))) not between 5 and 300 then raise exception 'Cần ghi lý do (5–300 ký tự)'; end if;
+  select coalesce(array_agg(permission), '{}') into wanted from private.staff_role_permissions where role_key = role_name;
   if not exists (select 1 from private.staff_roles where key = role_name) then raise exception 'Vai trò không tồn tại'; end if;
-  if role_name in ('owner', 'operations_admin') and not public.is_passy_owner() then
-    raise exception 'Chỉ Chủ sàn được gán vai trò này' using errcode = '42501';
-  end if;
+  perform private.assert_can_delegate(actor, member, wanted);
+  if length(trim(coalesce(reason, ''))) not between 5 and 300 then raise exception 'Cần ghi lý do (5–300 ký tự)'; end if;
   if expires is not null and expires <= now() then raise exception 'Hạn dùng phải ở tương lai'; end if;
   perform 1 from public.profiles where id = member for update;
   if not found then raise exception 'Không tìm thấy thành viên'; end if;
-  before_roles := private.active_roles(member);
+  before_access := private.active_access(member);
   update private.staff_assignments set revoked_at = now(), revoked_by = actor
     where user_id = member and role_key = role_name and revoked_at is null;
   insert into private.staff_assignments(user_id, role_key, granted_by, expires_at) values (member, role_name, actor, expires);
   insert into private.staff_audit(actor_id, member_id, action, before_roles, after_roles, reason)
-    values (actor, member, 'assign:' || role_name, before_roles, private.active_roles(member), trim(reason));
+    values (actor, member, 'assign:' || role_name, before_access, private.active_access(member), trim(reason));
   insert into public.moderation_log(actor_id, action) values (actor, concat('Gán vai trò ', role_name, ' cho ', member, ' · ', trim(reason)));
-  return jsonb_build_object('roles', private.active_roles(member));
+  return jsonb_build_object('access', private.active_access(member));
 end $$;
 
 create function public.staff_revoke_role(member uuid, role_name text, reason text default '')
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   actor uuid := auth.uid();
-  before_roles text[];
+  before_access text[];
+  wanted text[];
 begin
-  if not public.has_permission('staff.manage') then
-    raise exception 'Không có quyền quản lý nhân sự' using errcode = '42501';
-  end if;
-  if member = actor then raise exception 'Không thể tự thay đổi quyền của chính mình' using errcode = '42501'; end if;
+  select coalesce(array_agg(permission), '{}') into wanted from private.staff_role_permissions where role_key = role_name;
+  perform private.assert_can_delegate(actor, member, wanted);
   if length(trim(coalesce(reason, ''))) not between 5 and 300 then raise exception 'Cần ghi lý do (5–300 ký tự)'; end if;
-  if role_name in ('owner', 'operations_admin') and not public.is_passy_owner() then
-    raise exception 'Chỉ Chủ sàn được thu hồi vai trò này' using errcode = '42501';
-  end if;
   perform 1 from public.profiles where id = member for update;
-  before_roles := private.active_roles(member);
+  before_access := private.active_access(member);
   update private.staff_assignments set revoked_at = now(), revoked_by = actor
     where user_id = member and role_key = role_name and revoked_at is null;
   if not found then raise exception 'Thành viên không giữ vai trò này'; end if;
   insert into private.staff_audit(actor_id, member_id, action, before_roles, after_roles, reason)
-    values (actor, member, 'revoke:' || role_name, before_roles, private.active_roles(member), trim(reason));
+    values (actor, member, 'revoke:' || role_name, before_access, private.active_access(member), trim(reason));
   insert into public.moderation_log(actor_id, action) values (actor, concat('Thu hồi vai trò ', role_name, ' của ', member, ' · ', trim(reason)));
-  return jsonb_build_object('roles', private.active_roles(member));
+  return jsonb_build_object('access', private.active_access(member));
+end $$;
+
+-- Cấp lẻ từng quyền (ví dụ chỉ xem báo cáo) không cần qua vai trò.
+create function public.staff_grant_permission(member uuid, permission_key text, expires timestamptz default null, reason text default '')
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  actor uuid := auth.uid();
+  before_access text[];
+begin
+  if not exists (select 1 from private.staff_permissions where key = permission_key) then raise exception 'Quyền không tồn tại'; end if;
+  perform private.assert_can_delegate(actor, member, array[permission_key]);
+  if length(trim(coalesce(reason, ''))) not between 5 and 300 then raise exception 'Cần ghi lý do (5–300 ký tự)'; end if;
+  if expires is not null and expires <= now() then raise exception 'Hạn dùng phải ở tương lai'; end if;
+  perform 1 from public.profiles where id = member for update;
+  if not found then raise exception 'Không tìm thấy thành viên'; end if;
+  before_access := private.active_access(member);
+  update private.staff_permission_grants set revoked_at = now(), revoked_by = actor
+    where user_id = member and permission = permission_key and revoked_at is null;
+  insert into private.staff_permission_grants(user_id, permission, granted_by, expires_at) values (member, permission_key, actor, expires);
+  insert into private.staff_audit(actor_id, member_id, action, before_roles, after_roles, reason)
+    values (actor, member, 'grant:' || permission_key, before_access, private.active_access(member), trim(reason));
+  insert into public.moderation_log(actor_id, action) values (actor, concat('Cấp quyền ', permission_key, ' cho ', member, ' · ', trim(reason)));
+  return jsonb_build_object('access', private.active_access(member));
+end $$;
+
+create function public.staff_revoke_permission(member uuid, permission_key text, reason text default '')
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  actor uuid := auth.uid();
+  before_access text[];
+begin
+  perform private.assert_can_delegate(actor, member, array[permission_key]);
+  if length(trim(coalesce(reason, ''))) not between 5 and 300 then raise exception 'Cần ghi lý do (5–300 ký tự)'; end if;
+  perform 1 from public.profiles where id = member for update;
+  before_access := private.active_access(member);
+  update private.staff_permission_grants set revoked_at = now(), revoked_by = actor
+    where user_id = member and permission = permission_key and revoked_at is null;
+  if not found then raise exception 'Thành viên không được cấp riêng quyền này'; end if;
+  insert into private.staff_audit(actor_id, member_id, action, before_roles, after_roles, reason)
+    values (actor, member, 'revoke_permission:' || permission_key, before_access, private.active_access(member), trim(reason));
+  insert into public.moderation_log(actor_id, action) values (actor, concat('Thu hồi quyền ', permission_key, ' của ', member, ' · ', trim(reason)));
+  return jsonb_build_object('access', private.active_access(member));
 end $$;
 
 create function public.staff_audit_list(page_no integer default 0) returns jsonb
@@ -241,7 +338,7 @@ create or replace function public.owner_member_permissions(member_id uuid, reque
 returns text[] language plpgsql security definer set search_path = '' as $$
 declare
   actor uuid := auth.uid();
-  roles text[] := private.active_roles(member_id);
+  roles text[] := private.active_access(member_id);
   wanted text[] := '{}';
   legacy text[] := array['content_moderator', 'consignment_coordinator', 'passy_poster'];
   r text;
@@ -251,14 +348,14 @@ begin
   end if;
   if member_id = actor then raise exception 'Không thể tự thay đổi quyền của chính mình' using errcode = '42501'; end if;
   if exists (select 1 from auth.users u join public.admin_emails a on lower(u.email) = lower(a.email)
-             where u.id = member_id and u.email_confirmed_at is not null) then
+             where u.id = member_id) then
     raise exception 'Tài khoản này đã có toàn quyền quản trị';
   end if;
   if requested is null then
     return array_remove(array[
       case when 'content_moderator' = any(roles) then 'reports' end,
       case when 'consignment_coordinator' = any(roles) or 'consignment_accountant' = any(roles) then 'consignments' end,
-      case when roles && array['content_moderator','consignment_coordinator','consignment_accountant','passy_poster','operations_admin','owner'] then 'passy_badge' end
+      case when roles && array['content_moderator','consignment_coordinator','consignment_accountant','passy_poster','operations_admin','perm:listings.passy_badge'] then 'passy_badge' end
     ], null);
   end if;
   if cardinality(requested) > 3 or not (requested <@ array['reports', 'consignments', 'passy_badge']::text[]) then
@@ -278,7 +375,7 @@ begin
     end if;
   end loop;
   insert into private.staff_audit(actor_id, member_id, action, before_roles, after_roles, reason)
-    values (actor, member_id, 'legacy_permissions', roles, private.active_roles(member_id), array_to_string(requested, ','));
+    values (actor, member_id, 'legacy_permissions', roles, private.active_access(member_id), array_to_string(requested, ','));
   insert into public.moderation_log(actor_id, action) values (actor, concat('Ủy quyền ', member_id, ' · ',
     case when cardinality(requested) = 0 then 'Thu hồi tất cả' else array_to_string(requested, ', ') end));
   return requested;
@@ -460,8 +557,11 @@ alter policy donation_update_request on public.donation_requests
 
 revoke all on function public.has_permission(text), public.my_permissions(), public.staff_roles_list(),
   public.staff_members_list(), public.staff_find_member(text), public.staff_assign_role(uuid,text,timestamptz,text),
-  public.staff_revoke_role(uuid,text,text), public.staff_audit_list(integer) from public, anon;
+  public.staff_revoke_role(uuid,text,text), public.staff_audit_list(integer),
+  public.staff_grant_permission(uuid,text,timestamptz,text), public.staff_revoke_permission(uuid,text,text) from public, anon;
 grant execute on function public.has_permission(text), public.my_permissions(), public.staff_roles_list(),
   public.staff_members_list(), public.staff_find_member(text), public.staff_assign_role(uuid,text,timestamptz,text),
-  public.staff_revoke_role(uuid,text,text), public.staff_audit_list(integer) to authenticated;
-revoke all on function private.is_root_owner(), private.active_roles(uuid), private.sync_legacy_moderator() from public, anon, authenticated;
+  public.staff_revoke_role(uuid,text,text), public.staff_audit_list(integer),
+  public.staff_grant_permission(uuid,text,timestamptz,text), public.staff_revoke_permission(uuid,text,text) to authenticated;
+revoke all on function private.is_root_owner(), private.member_permissions(uuid), private.active_access(uuid),
+  private.assert_can_delegate(uuid,uuid,text[]), private.sync_legacy_moderator() from public, anon, authenticated;
