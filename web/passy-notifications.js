@@ -1,6 +1,6 @@
 (() => {
   const supported = () => 'Notification' in window && 'serviceWorker' in navigator;
-  const workerUrl = 'passy-notify-worker.js?v=2';
+  const workerUrl = 'passy-notify-worker.js?v=3';
   const register = () => navigator.serviceWorker.register(workerUrl, {scope: './passy-notifications/'});
   const baseTitle = document.title;
   let pendingThread = null;

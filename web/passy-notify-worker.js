@@ -20,7 +20,7 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const thread = (event.notification.data && event.notification.data.thread) || '';
-  const target = new URL('?app=1', self.location.href);
+  const target = new URL('./?app=1', self.location.href);
   if (thread) target.searchParams.set('thread', thread);
   event.waitUntil(clients.matchAll({type: 'window', includeUncontrolled: true}).then(windows => {
     const existing = windows.find(client => new URL(client.url).pathname === target.pathname);
