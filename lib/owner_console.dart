@@ -49,13 +49,19 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   @override
   void initState() {
     super.initState();
-    rows = loadPermissions().then((_) => fetch());
+    rows = loadPermissions().then((_) {
+      if (mounted) setState(() {});
+      return fetch();
+    });
     var previous = uid;
     auth = db.auth.onAuthStateChange.listen((_) {
       if (mounted && previous != uid) {
         previous = uid;
         page = 0; query = ''; thread = null; reason = '';
-        setState(() => rows = loadPermissions().then((_) => fetch()));
+        setState(() => rows = loadPermissions().then((_) {
+          if (mounted) setState(() {});
+          return fetch();
+        }));
       }
     });
   }
