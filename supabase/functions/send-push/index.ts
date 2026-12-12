@@ -1,15 +1,21 @@
 // Gửi Web Push cho người nhận tin nhắn / cập nhật lịch hẹn. Được gọi bởi trigger private.notify_push.
-// Secrets: PUSH_WEBHOOK_SECRET (trùng Vault push_webhook_secret), VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT.
+// Khóa nằm trong Vault (push_webhook_secret, vapid_private_key) và đọc qua public.push_config(); khóa công khai: VAPID_PUBLIC_KEY.
 // Triển khai với verify_jwt = false (xác thực bằng header x-push-secret).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-webpush.setVapidDetails(
-  Deno.env.get('VAPID_SUBJECT') ?? 'mailto:admin@passy.id.vn',
-  Deno.env.get('VAPID_PUBLIC_KEY')!,
-  Deno.env.get('VAPID_PRIVATE_KEY')!,
-);
+const VAPID_PUBLIC_KEY = Deno.env.get('VAPID_PUBLIC_KEY') ??
+  'BONknq6TEe_5p3nNwQvlEnp6THk4V21XxrGkPQmij7l3pj1K1kcdNLCC59pqZ_JWsP_aRzUskO-pjUeCpuSnOhA';
+let config: { webhook: string; vapid_private: string } | null = null;
+async function loadConfig() {
+  if (config) return config;
+  const { data, error } = await db.rpc('push_config');
+  if (error || !data?.webhook || !data?.vapid_private) throw new Error('push_config_missing');
+  config = data;
+  webpush.setVapidDetails('mailto:admin@passy.id.vn', VAPID_PUBLIC_KEY, config!.vapid_private);
+  return config!;
+}
 
 const clip = (text: string, n = 120) => {
   const t = text.replace(/\s+/g, ' ').trim();
@@ -50,7 +56,8 @@ async function targets(kind: string, id: string) {
 }
 
 Deno.serve(async (req) => {
-  if (req.headers.get('x-push-secret') !== Deno.env.get('PUSH_WEBHOOK_SECRET')) {
+  const { webhook } = await loadConfig();
+  if (req.headers.get('x-push-secret') !== webhook) {
     return new Response('forbidden', { status: 403 });
   }
   const { kind, id } = await req.json();
