@@ -125,6 +125,38 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     }
   }
 
+  Future<void> deleteAccount(Map row) async {
+    var input = '', confirm = '';
+    final reasonText = await showDialog<String>(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+      title: Text('Xóa tài khoản · ${row['label']}'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Không thể hoàn tác. Tài khoản chưa có dữ liệu sẽ bị xóa hẳn. Tài khoản đã có tin đăng hoặc tin nhắn sẽ bị ẩn danh hóa: '
+            'đổi tên thành "Tài khoản đã xóa", ẩn mọi tin, khóa vĩnh viễn. Không thể xóa người đang giữ quyền nhân sự.'),
+        TextField(maxLength: 300, autofocus: true,
+          decoration: const InputDecoration(labelText: 'Lý do (ít nhất 5 ký tự)'),
+          onChanged: (v) => set(() => input = v.trim())),
+        TextField(decoration: const InputDecoration(labelText: 'Gõ XÓA để xác nhận'),
+          onChanged: (v) => set(() => confirm = v.trim().toUpperCase())),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
+        FilledButton(
+          onPressed: input.length >= 5 && confirm == 'XÓA' ? () => Navigator.pop(c, input) : null,
+          child: const Text('Xóa tài khoản')),
+      ],
+    )));
+    if (reasonText == null || !mounted) return;
+    try {
+      final result = await db.rpc('staff_delete_account', params: {'member': row['row_id'], 'reason': reasonText}) as Map;
+      if (mounted) {
+        notice(context, result['mode'] == 'deleted' ? 'Đã xóa tài khoản.' : 'Tài khoản có dữ liệu nên đã được ẩn danh hóa và khóa vĩnh viễn.');
+        refresh();
+      }
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    }
+  }
+
   Future<void> manage(Map row, String op) async {
     final id = row['row_id'];
     try {
@@ -266,16 +298,18 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                 itemBuilder: (_) => [
                   const PopupMenuItem(value:'edit',child: Text('Sửa nội dung và giá')),
                   const PopupMenuItem(value:'remove_photo',child: Text('Gỡ ảnh khỏi tin')),
-                  const PopupMenuItem(value:'delete_listing',child: Text('Xóa tin đăng')),
+                  if (can('listings.delete')) const PopupMenuItem(value:'delete_listing',child: Text('Xóa tin đăng')),
                   for (final name in ['Ẩn tin', 'Gỡ ẩn'])
                     PopupMenuItem(value: name, child: Text(name)),
                 ],
-              ) : section == 'Thành viên' && row['row_id'] != uid && (can('staff.manage') || can('members.suspend'))
+              ) : section == 'Thành viên' && row['row_id'] != uid && (can('staff.manage') || can('members.suspend') || can('members.delete'))
                 ? PopupMenuButton<String>(
                     tooltip: 'Thao tác thành viên',
                     onSelected: (action) {
                       if (action == 'roles') {
                         editMemberRoles(context, row['row_id'] as String, row['label'] as String);
+                      } else if (action == 'delete') {
+                        deleteAccount(row);
                       } else {
                         setSuspension(row, action == 'suspend');
                       }
@@ -286,10 +320,11 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                         PopupMenuItem(value: 'suspend', child: Text('Khóa tài khoản')),
                         PopupMenuItem(value: 'unsuspend', child: Text('Mở khóa tài khoản')),
                       ],
+                      if (can('members.delete')) const PopupMenuItem(value: 'delete', child: Text('Xóa tài khoản…')),
                     ],
                   )
-                : section == 'Tin nhắn' ? IconButton(tooltip:'Xóa tin nhắn',icon:const Icon(Icons.delete_outline),
-                onPressed:()=>manage(row,'delete_message')) : section == 'Hội thoại' ? const Icon(Icons.chevron_right) : null,
+                : section == 'Tin nhắn' ? (can('messages.delete') ? IconButton(tooltip:'Xóa tin nhắn',icon:const Icon(Icons.delete_outline),
+                onPressed:()=>manage(row,'delete_message')) : null) : section == 'Hội thoại' ? const Icon(Icons.chevron_right) : null,
               onTap: section == 'Hội thoại' ? () => perform(row['row_id'], 'Đọc hội thoại')
                 : section == 'Tin đăng' ? () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => ListingLink(id: row['row_id'])));
