@@ -7,17 +7,20 @@ class StaffSummary {
     this.consignments = false,
     this.passyBadge = false,
     this.permissions = const {},
+    this.title,
     this.pendingReports = 0,
     this.pendingConsignments = 0,
   });
 
   final bool owner, reports, consignments, passyBadge;
   final Set<String> permissions;
+  final String? title;
   final int pendingReports, pendingConsignments;
 
   static const adminPermissions = {
     'listings.moderate', 'members.view', 'messages.read', 'audit.view',
     'data.export', 'data.edit', 'data.import', 'staff.manage', 'members.suspend',
+    'listings.delete', 'messages.delete', 'data.delete', 'members.delete',
   };
 
   bool can(String permission) => owner || permissions.contains(permission);
@@ -29,7 +32,10 @@ class StaffSummary {
 
   static Future<StaffSummary> load() async {
     final result = await db.rpc('passy_staff_summary') as Map;
+    String? title;
+    try { title = await db.rpc('my_staff_title') as String?; } catch (_) {}
     return StaffSummary(
+      title: title,
       owner: result['owner'] == true,
       reports: result['reports'] == true,
       consignments: result['consignments'] == true,
@@ -45,7 +51,11 @@ Widget staffCountBadge(int count, Widget child) =>
     Badge(isLabelVisible: count > 0, label: Text('$count'), child: child);
 
 const permissionLabels = {
-  'listings.moderate': 'Ẩn, sửa, xóa tin đăng',
+  'listings.moderate': 'Ẩn và sửa tin đăng',
+  'listings.delete': 'Xóa tin đăng',
+  'messages.delete': 'Xóa tin nhắn',
+  'data.delete': 'Xóa dữ liệu',
+  'members.delete': 'Xóa tài khoản người dùng',
   'reports.handle': 'Xử lý báo cáo',
   'members.view': 'Xem thành viên',
   'messages.read': 'Đọc hội thoại (có ghi lý do)',
@@ -54,7 +64,7 @@ const permissionLabels = {
   'consignments.payout': 'Xác nhận chi trả ký gửi',
   'donations.manage': 'Điều phối quyên góp',
   'data.export': 'Xem và xuất dữ liệu',
-  'data.edit': 'Sửa và xóa dữ liệu',
+  'data.edit': 'Sửa dữ liệu',
   'data.import': 'Nhập dữ liệu',
   'listings.passy_badge': 'Đăng tin với nhãn Passy',
   'audit.view': 'Xem nhật ký quản trị',
@@ -223,9 +233,15 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
   final searchController = TextEditingController();
   List<Map> found = [];
 
+  bool isRoot = false;
+  List<Map> catalog = [];
+
   Future<List<List<Map>>> load() async {
     final members = List<Map>.from(await db.rpc('staff_members_list') as List);
-    final roles = List<Map>.from((await db.rpc('staff_roles_list') as Map)['roles'] as List);
+    final rolesData = await db.rpc('staff_roles_list') as Map;
+    final roles = List<Map>.from(rolesData['roles'] as List);
+    catalog = List<Map>.from(rolesData['permissions'] as List);
+    isRoot = await db.rpc('is_passy_owner') == true;
     final audit = List<Map>.from(await db.rpc('staff_audit_list', params: {'page_no': 0}) as List);
     return [members, roles, audit];
   }
@@ -237,6 +253,59 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
 
   @override
   void dispose() { searchController.dispose(); super.dispose(); }
+
+  Future<void> editRole(Map? role) async {
+    final name = TextEditingController(text: '${role?['name'] ?? ''}');
+    final description = TextEditingController(text: '${role?['description'] ?? ''}');
+    final chosen = {for (final p in (role?['permissions'] as List? ?? const [])) '$p'};
+    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(
+      builder: (c, set) => AlertDialog(
+        title: Text(role == null ? 'Tạo vai trò mới' : 'Sửa vai trò'),
+        content: SizedBox(width: 460, child: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(controller: name, maxLength: 60, decoration: const InputDecoration(labelText: 'Tên vai trò')),
+          TextField(controller: description, maxLength: 200, decoration: const InputDecoration(labelText: 'Mô tả ngắn')),
+          const SizedBox(height: 8),
+          const Text('Quyền trong vai trò', style: TextStyle(fontWeight: FontWeight.w700)),
+          for (final p in catalog) CheckboxListTile(
+            dense: true, contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading,
+            value: chosen.contains(p['key']),
+            title: Text(permissionLabels['${p['key']}'] ?? '${p['label']}'),
+            subtitle: ('${p['key']}'.endsWith('.delete'))
+                ? const Text('Quyền xóa, nên chỉ cấp cho người thật sự tin cậy', style: TextStyle(fontSize: 12)) : null,
+            onChanged: (v) => set(() { v == true ? chosen.add('${p['key']}') : chosen.remove('${p['key']}'); }),
+          ),
+        ]))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Hủy')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Lưu')),
+        ],
+      ),
+    ));
+    if (ok != true || !mounted) return;
+    final reason = await _askReason(context, role == null ? 'Lý do tạo vai trò' : 'Lý do sửa vai trò');
+    if (reason == null || !mounted) return;
+    try {
+      await db.rpc('staff_role_save', params: {
+        'role_key': role?['key'], 'role_name': name.text, 'role_description': description.text,
+        'role_permissions': chosen.toList(), 'reason': reason,
+      });
+      if (mounted) { notice(context, 'Đã lưu vai trò.'); refresh(); }
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    }
+  }
+
+  Future<void> deleteRole(Map role) async {
+    final reason = await _askReason(context, 'Xóa vai trò ${role['name']}');
+    if (reason == null || !mounted) return;
+    try {
+      await db.rpc('staff_role_delete', params: {'role_key': role['key'], 'reason': reason});
+      if (mounted) { notice(context, 'Đã xóa vai trò.'); refresh(); }
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    }
+  }
 
   Future<void> search() async {
     try {
@@ -311,10 +380,21 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
               if (members.isEmpty) const ListTile(title: Text('Chưa có nhân sự nào.')),
             ]),
             ListView(padding: const EdgeInsets.all(16), children: [
+              if (isRoot) Align(alignment: Alignment.centerLeft, child: Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: FilledButton.icon(onPressed: () => editRole(null),
+                  icon: const Icon(Icons.add), label: const Text('Tạo vai trò mới')),
+              )),
               for (final r in roles) Card(child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${r['name']}', style: Theme.of(context).textTheme.titleMedium),
+                  Row(children: [
+                    Expanded(child: Text('${r['name']}', style: Theme.of(context).textTheme.titleMedium)),
+                    Text('${r['holders'] ?? 0} người giữ', style: const TextStyle(fontSize: 12, color: muted)),
+                    if (isRoot) IconButton(tooltip: 'Sửa vai trò', icon: const Icon(Icons.edit_outlined), onPressed: () => editRole(r)),
+                    if (isRoot && r['is_system'] != true)
+                      IconButton(tooltip: 'Xóa vai trò', icon: const Icon(Icons.delete_outline), onPressed: () => deleteRole(r)),
+                  ]),
                   Text('${r['description']}'),
                   const SizedBox(height: 8),
                   Wrap(spacing: 6, runSpacing: 6, children: [

@@ -312,9 +312,10 @@ extension _AccountHub on _Home {
                         ),
                         if (staff.isStaff)
                           PassyText(
-                            staff.owner
-                                ? 'Quản trị viên cấp cao'
-                                : 'Nhân sự Passy',
+                            staff.title ??
+                                (staff.owner
+                                    ? 'Quản trị viên cấp cao'
+                                    : 'Nhân sự Passy'),
                             style: const TextStyle(
                               color: Color(0xFFFFDCC7),
                               fontSize: 12,
