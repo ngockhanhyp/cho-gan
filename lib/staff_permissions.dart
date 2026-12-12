@@ -17,7 +17,7 @@ class StaffSummary {
 
   static const adminPermissions = {
     'listings.moderate', 'members.view', 'messages.read', 'audit.view',
-    'data.export', 'data.edit', 'data.import', 'staff.manage',
+    'data.export', 'data.edit', 'data.import', 'staff.manage', 'members.suspend',
   };
 
   bool can(String permission) => owner || permissions.contains(permission);
@@ -57,6 +57,7 @@ const permissionLabels = {
   'listings.passy_badge': 'Đăng tin với nhãn Passy',
   'audit.view': 'Xem nhật ký quản trị',
   'staff.manage': 'Phân quyền nhân sự',
+  'members.suspend': 'Khóa và mở khóa tài khoản',
 };
 
 String _date(Object? iso) {

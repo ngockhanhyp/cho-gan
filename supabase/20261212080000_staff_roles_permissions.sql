@@ -41,6 +41,17 @@ create table private.staff_assignments (
 );
 create unique index staff_assignments_active on private.staff_assignments (user_id, role_key) where revoked_at is null;
 create index staff_assignments_user on private.staff_assignments (user_id) where revoked_at is null;
+create table private.account_suspensions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  reason text not null,
+  suspended_by uuid references public.profiles(id) on delete set null,
+  suspended_at timestamptz not null default now(),
+  lifted_at timestamptz,
+  lifted_by uuid references public.profiles(id) on delete set null
+);
+create unique index account_suspensions_active on private.account_suspensions (user_id) where lifted_at is null;
+alter table private.account_suspensions enable row level security;
 create table private.staff_audit (
   id uuid primary key default gen_random_uuid(),
   actor_id uuid references public.profiles(id) on delete set null,
@@ -64,7 +75,8 @@ insert into private.staff_permissions(key, label) values
   ('consignments.warehouses','Quản lý điểm tiếp nhận'),('consignments.payout','Xác nhận chi trả ký gửi'),
   ('donations.manage','Điều phối quyên góp'),('data.export','Xem và xuất dữ liệu'),('data.edit','Sửa và xóa dữ liệu'),
   ('data.import','Nhập dữ liệu'),('listings.passy_badge','Đăng tin với nhãn Passy'),
-  ('audit.view','Xem nhật ký quản trị'),('staff.manage','Phân quyền nhân sự');
+  ('audit.view','Xem nhật ký quản trị'),('staff.manage','Phân quyền nhân sự'),
+  ('members.suspend','Khóa và mở khóa tài khoản');
 
 insert into private.staff_roles(key, name, description) values
   ('operations_admin', 'Quản trị viên vận hành', 'Toàn quyền vận hành trừ gán vai trò, nhập dữ liệu và chi trả ký gửi'),
@@ -123,7 +135,9 @@ $$;
 create function public.has_permission(permission text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select auth.uid() is not null and (
-    private.is_root_owner() or permission = any(private.member_permissions(auth.uid())));
+    private.is_root_owner()
+    or (permission = any(private.member_permissions(auth.uid()))
+        and not exists (select 1 from private.account_suspensions s where s.user_id = auth.uid() and s.lifted_at is null)));
 $$;
 
 create function public.my_permissions() returns text[]
@@ -202,6 +216,7 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object(
       'user_id', p.id, 'name', p.name, 'email', u.email, 'root_owner', root.is_root,
+      'suspended', exists (select 1 from private.account_suspensions s where s.user_id = p.id and s.lifted_at is null),
       'roles', (select coalesce(jsonb_agg(jsonb_build_object('role', a.role_key, 'granted_at', a.granted_at, 'expires_at', a.expires_at)), '[]')
                 from private.staff_assignments a where a.user_id = p.id and a.revoked_at is null and (a.expires_at is null or a.expires_at > now())),
       'permissions', (select coalesce(jsonb_agg(jsonb_build_object('permission', g.permission, 'granted_at', g.granted_at, 'expires_at', g.expires_at)), '[]')
@@ -315,6 +330,42 @@ begin
     values (actor, member, 'revoke_permission:' || permission_key, before_access, private.active_access(member), trim(reason));
   insert into public.moderation_log(actor_id, action) values (actor, concat('Thu hồi quyền ', permission_key, ' của ', member, ' · ', trim(reason)));
   return jsonb_build_object('access', private.active_access(member));
+end $$;
+
+-- Khóa tài khoản: chặn đăng nhập, hủy phiên hiện có và thu mọi quyền nhân sự. Đảo ngược được.
+create function public.staff_set_suspension(member uuid, suspend boolean, reason text default '')
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  actor uuid := auth.uid();
+begin
+  if not public.has_permission('members.suspend') then
+    raise exception 'Không có quyền khóa tài khoản' using errcode = '42501';
+  end if;
+  if member = actor then raise exception 'Không thể tự khóa tài khoản của mình' using errcode = '42501'; end if;
+  if exists (select 1 from auth.users u join public.admin_emails a on lower(a.email) = lower(u.email) where u.id = member) then
+    raise exception 'Không thể khóa tài khoản Chủ sàn gốc' using errcode = '42501';
+  end if;
+  if not private.is_root_owner() and 'staff.manage' = any(private.member_permissions(member)) then
+    raise exception 'Chỉ Chủ sàn gốc khóa được tài khoản có quyền phân quyền' using errcode = '42501';
+  end if;
+  if length(trim(coalesce(reason, ''))) not between 5 and 300 then raise exception 'Cần ghi lý do (5–300 ký tự)'; end if;
+  perform 1 from public.profiles where id = member for update;
+  if not found then raise exception 'Không tìm thấy thành viên'; end if;
+  if suspend then
+    insert into private.account_suspensions(user_id, reason, suspended_by) values (member, trim(reason), actor);
+    update auth.users set banned_until = 'infinity' where id = member;
+    delete from auth.refresh_tokens where user_id::text = member::text;
+    delete from auth.sessions where user_id = member;
+  else
+    update private.account_suspensions set lifted_at = now(), lifted_by = actor where user_id = member and lifted_at is null;
+    if not found then raise exception 'Tài khoản không bị khóa'; end if;
+    update auth.users set banned_until = null where id = member;
+  end if;
+  insert into private.staff_audit(actor_id, member_id, action, before_roles, after_roles, reason)
+    values (actor, member, case when suspend then 'suspend' else 'unsuspend' end, '{}', '{}', trim(reason));
+  insert into public.moderation_log(actor_id, action)
+    values (actor, concat(case when suspend then 'Khóa tài khoản ' else 'Mở khóa tài khoản ' end, member, ' · ', trim(reason)));
+  return jsonb_build_object('suspended', suspend);
 end $$;
 
 create function public.staff_audit_list(page_no integer default 0) returns jsonb
@@ -558,10 +609,12 @@ alter policy donation_update_request on public.donation_requests
 revoke all on function public.has_permission(text), public.my_permissions(), public.staff_roles_list(),
   public.staff_members_list(), public.staff_find_member(text), public.staff_assign_role(uuid,text,timestamptz,text),
   public.staff_revoke_role(uuid,text,text), public.staff_audit_list(integer),
-  public.staff_grant_permission(uuid,text,timestamptz,text), public.staff_revoke_permission(uuid,text,text) from public, anon;
+  public.staff_grant_permission(uuid,text,timestamptz,text), public.staff_revoke_permission(uuid,text,text),
+  public.staff_set_suspension(uuid,boolean,text) from public, anon;
 grant execute on function public.has_permission(text), public.my_permissions(), public.staff_roles_list(),
   public.staff_members_list(), public.staff_find_member(text), public.staff_assign_role(uuid,text,timestamptz,text),
   public.staff_revoke_role(uuid,text,text), public.staff_audit_list(integer),
-  public.staff_grant_permission(uuid,text,timestamptz,text), public.staff_revoke_permission(uuid,text,text) to authenticated;
+  public.staff_grant_permission(uuid,text,timestamptz,text), public.staff_revoke_permission(uuid,text,text),
+  public.staff_set_suspension(uuid,boolean,text) to authenticated;
 revoke all on function private.is_root_owner(), private.member_permissions(uuid), private.active_access(uuid),
   private.assert_can_delegate(uuid,uuid,text[]), private.sync_legacy_moderator() from public, anon, authenticated;

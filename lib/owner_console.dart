@@ -90,6 +90,31 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     select('Tin nhắn');
   }
 
+  Future<void> setSuspension(Map row, bool suspend) async {
+    var input = '';
+    final reasonText = await showDialog<String>(context: context, builder: (c) => AlertDialog(
+      title: Text('${suspend ? 'Khóa' : 'Mở khóa'} tài khoản · ${row['label']}'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (suspend) const Text('Thành viên bị đăng xuất, không đăng nhập lại được và mất mọi quyền nhân sự. Có thể mở khóa sau.'),
+        TextField(maxLength: 300, autofocus: true,
+          decoration: const InputDecoration(labelText: 'Lý do (ít nhất 5 ký tự)'),
+          onChanged: (v) => input = v.trim()),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
+        FilledButton(onPressed: () { if (input.length >= 5) Navigator.pop(c, input); },
+          child: Text(suspend ? 'Khóa tài khoản' : 'Mở khóa')),
+      ],
+    ));
+    if (reasonText == null || !mounted) return;
+    try {
+      await db.rpc('staff_set_suspension', params: {'member': row['row_id'], 'suspend': suspend, 'reason': reasonText});
+      if (mounted) notice(context, suspend ? 'Đã khóa tài khoản.' : 'Đã mở khóa tài khoản.');
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    }
+  }
+
   Future<void> manage(Map row, String op) async {
     final id = row['row_id'];
     try {
@@ -227,8 +252,24 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                   for (final name in ['Ẩn tin', 'Gỡ ẩn'])
                     PopupMenuItem(value: name, child: Text(name)),
                 ],
-              ) : section == 'Thành viên' && row['row_id'] != uid && can('staff.manage')
-                ? TextButton(onPressed: () => editMemberRoles(context, row['row_id'] as String, row['label'] as String), child: const Text('Phân quyền'))
+              ) : section == 'Thành viên' && row['row_id'] != uid && (can('staff.manage') || can('members.suspend'))
+                ? PopupMenuButton<String>(
+                    tooltip: 'Thao tác thành viên',
+                    onSelected: (action) {
+                      if (action == 'roles') {
+                        editMemberRoles(context, row['row_id'] as String, row['label'] as String);
+                      } else {
+                        setSuspension(row, action == 'suspend');
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      if (can('staff.manage')) const PopupMenuItem(value: 'roles', child: Text('Phân quyền')),
+                      if (can('members.suspend')) ...const [
+                        PopupMenuItem(value: 'suspend', child: Text('Khóa tài khoản')),
+                        PopupMenuItem(value: 'unsuspend', child: Text('Mở khóa tài khoản')),
+                      ],
+                    ],
+                  )
                 : section == 'Tin nhắn' ? IconButton(tooltip:'Xóa tin nhắn',icon:const Icon(Icons.delete_outline),
                 onPressed:()=>manage(row,'delete_message')) : section == 'Hội thoại' ? const Icon(Icons.chevron_right) : null,
               onTap: section == 'Hội thoại' ? () => perform(row['row_id'], 'Đọc hội thoại')
