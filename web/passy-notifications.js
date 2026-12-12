@@ -1,7 +1,20 @@
 (() => {
   const supported = () => 'Notification' in window && 'serviceWorker' in navigator;
   const workerUrl = 'passy-notify-worker.js?v=3';
-  const register = () => navigator.serviceWorker.register(workerUrl, {scope: './passy-notifications/'});
+  // Chờ worker kích hoạt (không dùng serviceWorker.ready vì trang nằm ngoài scope này nên sẽ chờ mãi).
+  const register = async () => {
+    const worker = await navigator.serviceWorker.register(workerUrl, {scope: './passy-notifications/'});
+    const pending = worker.installing || worker.waiting;
+    if (!worker.active && pending) {
+      await new Promise(resolve => {
+        const done = () => { if (pending.state === 'activated' || pending.state === 'redundant') resolve(); };
+        pending.addEventListener('statechange', done);
+        done();
+        setTimeout(resolve, 8000);
+      });
+    }
+    return worker;
+  };
   const baseTitle = document.title;
   let pendingThread = null;
   let audio = null;
@@ -23,8 +36,12 @@
   }
 
   // Thay ngay worker cũ (nếu còn) bằng bản mới, để bấm thông báo luôn mở đúng Passy.
+  let hasPush = false;
   if (supported() && Notification.permission === 'granted') {
-    register().then(worker => worker.update()).catch(() => {});
+    register().then(async worker => {
+      worker.update();
+      hasPush = !!(await worker.pushManager.getSubscription());
+    }).catch(() => {});
   }
 
   window.passyNotificationPermission = () => supported() ? Notification.permission : 'unsupported';
@@ -40,12 +57,23 @@
   window.passyNotifyInbox = async (title, body, tag, thread) => {
     if (!supported() || Notification.permission !== 'granted') return;
     if (document.visibilityState === 'visible' && document.hasFocus()) return;
+    if (hasPush) return; // đã có Web Push từ máy chủ, tránh báo trùng
     const worker = await register();
     await worker.showNotification(title || 'Passy', {
       body, tag: tag || 'passy-inbox', renotify: true,
       icon: 'icons/Icon-192.png', badge: 'icons/Icon-192.png',
       data: {thread: thread || ''},
     });
+  };
+
+  // Đọc tin rồi thì gỡ thông báo của cuộc trò chuyện đó (như Messenger).
+  window.passyClearNotifications = async thread => {
+    try {
+      const worker = await navigator.serviceWorker.getRegistration('./passy-notifications/');
+      if (!worker) return;
+      const list = await worker.getNotifications({tag: thread ? `passy-thread-${thread}` : undefined});
+      list.forEach(n => n.close());
+    } catch (_) {}
   };
 
   window.passyTakePendingThread = () => {
@@ -55,7 +83,7 @@
   };
 
   window.passyPlayInboxSound = () => {
-    if (!interacted) return;
+    if (!interacted || (hasPush && document.visibilityState !== 'visible')) return;
     try {
       audio = audio || new (window.AudioContext || window.webkitAudioContext)();
       if (audio.state === 'suspended') audio.resume();
@@ -110,9 +138,9 @@
   window.passyPushSubscribe = async vapidKey => {
     if (!supported() || !('PushManager' in window) || Notification.permission !== 'granted' || !vapidKey) return '';
     const worker = await register();
-    await navigator.serviceWorker.ready.catch(() => {});
     let sub = await worker.pushManager.getSubscription();
     if (!sub) sub = await worker.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64(vapidKey)});
+    hasPush = true;
     return JSON.stringify(sub.toJSON());
   };
   window.passyPushUnsubscribe = async () => {
@@ -122,6 +150,7 @@
       if (!sub) return '';
       const endpoint = sub.endpoint;
       await sub.unsubscribe();
+      hasPush = false;
       return endpoint;
     } catch (_) { return ''; }
   };

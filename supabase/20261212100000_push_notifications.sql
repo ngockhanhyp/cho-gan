@@ -70,3 +70,11 @@ create trigger push_on_message after insert on public.messages
 create trigger push_on_appointment after insert or update of status on public.appointments
   for each row execute function private.notify_push('appointment');
 
+
+-- Đăng xuất: ngừng nhận thông báo của tài khoản trên trình duyệt này.
+create function public.unregister_push_subscription(sub_endpoint text)
+returns void language sql security definer set search_path = '' as $$
+  delete from public.push_subscriptions where endpoint = sub_endpoint and user_id = auth.uid();
+$$;
+revoke all on function public.unregister_push_subscription(text) from public, anon;
+grant execute on function public.unregister_push_subscription(text) to authenticated;

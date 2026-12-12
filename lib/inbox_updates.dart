@@ -215,6 +215,7 @@ class InboxUpdates {
     if (id == null || account != db.auth.currentUser?.id || read[thread] == id) return;
     read[thread] = id;
     prefs?.setString('passy.inbox.$account.$thread', id);
+    unawaited(clearInboxNotifications(thread));
     if (home.mounted) {
       home.setState(() {});
       home.inboxRevision.value++;
@@ -333,6 +334,18 @@ class InboxUpdates {
     } finally {
       loading = false;
     }
+  }
+}
+
+/// Stops this browser receiving pushes for the account being signed out.
+Future<void> unregisterInboxPush() async {
+  try {
+    final endpoint = await unsubscribeInboxPush();
+    if (endpoint != null) {
+      await db.rpc('unregister_push_subscription', params: {'sub_endpoint': endpoint});
+    }
+  } catch (_) {
+    // Signing out must never be blocked by push cleanup.
   }
 }
 
