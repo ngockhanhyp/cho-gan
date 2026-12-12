@@ -1006,6 +1006,7 @@ class _Chat extends State<Chat> {
             ],
           ),
         ),
+        if (!widget.preview) const InboxNotificationButton(hideWhenOn: true),
         if (meetingSeller)
           OutlinedButton.icon(
             onPressed: meetingBusy ? null : () => proposeInChat(),
@@ -1220,7 +1221,6 @@ class _Chat extends State<Chat> {
         child: Column(
           children: [
             _listingHeader(),
-            if (!widget.preview) const InboxNotificationButton(hideWhenOn: true),
             if (pinnedMeeting != null) meetingCard(pinnedMeeting, pinned: true),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
