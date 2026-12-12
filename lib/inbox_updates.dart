@@ -476,50 +476,43 @@ class _InboxNotificationButton extends State<InboxNotificationButton> with Widge
     if (!ok) notice(context, 'Chưa kích hoạt được. Hãy tải lại trang rồi thử lại.');
   }
 
+  Future<void> askPermission() async {
+    setState(() => busy = true);
+    final result = await requestInboxNotifications();
+    if (result == 'granted') await registerInboxPush();
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (result == 'denied') {
+      notice(context, 'Thông báo đang bị chặn. Bấm ổ khóa cạnh địa chỉ trang, chọn Thông báo > Cho phép rồi tải lại trang.');
+    } else if (result != 'granted') {
+      notice(context, 'Trình duyệt này chưa hỗ trợ thông báo.');
+    }
+  }
+
   Widget banner({
     required IconData icon,
     required Color color,
-    required Color background,
     required String title,
-    String? help,
-    String? action,
-    VoidCallback? onAction,
+    required VoidCallback? onTap,
   }) {
-    final row = Container(
-      margin: EdgeInsets.fromLTRB(widget.hideWhenOn ? 12 : 0, widget.hideWhenOn ? 6 : 0, widget.hideWhenOn ? 12 : 0, 8),
-      padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
-      constraints: const BoxConstraints(minHeight: 40),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(10)),
-      child: Row(children: [
-        Icon(icon, color: color, size: 18),
-        const SizedBox(width: 8),
-        Expanded(child: PassyText(title, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13))),
-        if (action != null) TextButton(
-          style: TextButton.styleFrom(foregroundColor: color, visualDensity: VisualDensity.compact),
-          onPressed: busy ? null : onAction,
-          child: PassyText(action, style: const TextStyle(fontWeight: FontWeight.w800)),
-        ) else if (help != null) Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Icon(Icons.info_outline, color: color, size: 18),
+    if (widget.hideWhenOn) {
+      return Tooltip(
+        message: title,
+        child: IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: Icon(icon, color: color, size: 22),
+          onPressed: busy ? null : onTap,
         ),
-      ]),
-    );
-    if (action != null) {
-      return InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: busy ? null : onAction,
-        child: row,
       );
     }
-    if (help == null) return row;
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: () => showDialog<void>(context: context, builder: (dialog) => AlertDialog(
-        title: PassyText(title),
-        content: PassyText(help),
-        actions: [TextButton(onPressed: () => Navigator.pop(dialog), child: const PassyText('Đã hiểu'))],
-      )),
-      child: row,
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: color),
+        icon: Icon(icon, size: 20),
+        label: PassyText(title),
+        onPressed: busy ? null : onTap,
+      ),
     );
   }
 
@@ -528,31 +521,26 @@ class _InboxNotificationButton extends State<InboxNotificationButton> with Widge
     final permission = inboxNotificationPermission();
     const green = Color(0xFF2E7D32), amber = Color(0xFFE65100), red = Color(0xFFC62828);
     if (permission == 'unsupported') {
-      final iphone = defaultTargetPlatform == TargetPlatform.iOS;
       return banner(
-        icon: Icons.notifications_off_outlined,
-        color: amber, background: const Color(0xFFFFF3E0),
-        title: iphone ? 'Chưa nhận được thông báo · cách bật trên iPhone' : 'Trình duyệt này chưa hỗ trợ thông báo',
-        help: iphone
-            ? 'Trên iPhone: bấm nút Chia sẻ của Safari, chọn "Thêm vào Màn hình chính", rồi mở Passy từ biểu tượng đó và bật thông báo.'
-            : 'Hãy dùng Chrome, Edge hoặc Firefox bản mới để nhận thông báo. Bạn vẫn thấy tin nhắn khi mở Passy.',
+        icon: Icons.notifications_off_outlined, color: amber,
+        title: 'Trình duyệt chưa hỗ trợ thông báo',
+        onTap: () => notice(context, defaultTargetPlatform == TargetPlatform.iOS
+            ? 'Trên iPhone: Chia sẻ > Thêm vào Màn hình chính, rồi mở Passy từ biểu tượng đó.'
+            : 'Hãy dùng Chrome, Edge hoặc Firefox bản mới để nhận thông báo.'),
       );
     }
     if (permission == 'denied') {
       return banner(
-        icon: Icons.notifications_off_outlined,
-        color: red, background: const Color(0xFFFFEBEE),
-        title: wasOn ? 'Thông báo đã bị tắt · bạn có thể bỏ lỡ tin' : 'Thông báo đang bị chặn · bạn có thể bỏ lỡ tin',
-        help: 'Bạn có thể bỏ lỡ tin nhắn. Bấm biểu tượng ổ khóa cạnh địa chỉ trang, mở mục Thông báo, chọn Cho phép rồi tải lại trang.',
+        icon: Icons.notifications_off_outlined, color: red,
+        title: wasOn ? 'Thông báo đã bị tắt' : 'Thông báo đang bị chặn',
+        onTap: askPermission,
       );
     }
     if (permission != 'granted') {
       return banner(
-        icon: Icons.notifications_none_rounded,
-        color: amber, background: const Color(0xFFFFF3E0),
-        title: wasOn ? 'Thông báo đã bị tắt' : 'Bạn chưa bật thông báo',
-        action: 'Bật thông báo',
-        onAction: enable,
+        icon: Icons.notifications_none_rounded, color: amber,
+        title: wasOn ? 'Thông báo đã bị tắt · bấm để bật' : 'Bật thông báo Passy',
+        onTap: askPermission,
       );
     }
     return ValueListenableBuilder<bool?>(
@@ -562,17 +550,15 @@ class _InboxNotificationButton extends State<InboxNotificationButton> with Widge
           unawaited(rememberOn());
           if (widget.hideWhenOn) return const SizedBox.shrink();
           return banner(
-            icon: Icons.notifications_active_outlined,
-            color: green, background: const Color(0xFFE8F5E9),
+            icon: Icons.notifications_active_outlined, color: green,
             title: 'Thông báo đang bật',
+            onTap: null,
           );
         }
         return banner(
-          icon: Icons.sync_problem_outlined,
-          color: amber, background: const Color(0xFFFFF3E0),
-          title: registered == null ? 'Đang kích hoạt thông báo…' : 'Chưa nhận được thông báo khi đóng trang',
-          action: 'Thử lại',
-          onAction: retry,
+          icon: Icons.sync_problem_outlined, color: amber,
+          title: registered == null ? 'Đang kích hoạt thông báo…' : 'Chưa nhận thông báo khi đóng trang · bấm để thử lại',
+          onTap: registered == null ? null : retry,
         );
       },
     );
