@@ -219,66 +219,19 @@ extension _AccountHub on _Home {
                 () => Navigator.pushNamed(context, '/donation')),
           ],
         ),
-        if (staff.isStaff) ...[
+        if (staff.hasConsole) ...[
           _AccountMenuGroup(
-            title: 'Vận hành Passy',
+            title: 'Quản trị',
             items: [
-              if (staff.can('donations.manage'))
-                _AccountMenuAction(Icons.volunteer_activism_outlined, 'Điều phối quyên góp',
-                  () => Navigator.push(context, MaterialPageRoute(
-                    builder: (_) => const DonationPage(manage: true),
-                  )),
-                ),
-              if (staff.consignments)
-                _AccountMenuAction(
-                  Icons.fact_check_outlined,
-                  'Phê duyệt ký gửi',
-                  () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const ConsignmentPage(staffQueue: true),
-                      ),
-                    );
-                    if (mounted) await refreshStaff();
-                  },
-                  count: staff.pendingConsignments,
-                ),
-              if (staff.reports)
-                _AccountMenuAction(
-                  Icons.flag_outlined,
-                  'Quản trị báo cáo',
-                  () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const ModerationPage()),
-                    );
-                    if (mounted) await refreshStaff();
-                  },
-                  count: staff.pendingReports,
-                ),
-              if (staff.can('consignments.warehouses'))
-                _AccountMenuAction(
-                  Icons.warehouse_outlined,
-                  'Điểm tiếp nhận ký gửi',
-                  () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const ConsignmentWarehousesPage(),
-                      ),
-                    );
-                  },
-                ),
-              if (staff.canAdmin)
-                _AccountMenuAction(
-                  Icons.dashboard_outlined,
-                  'Quản trị Passy',
-                  () async {
-                    await Navigator.pushNamed(context, '/admin');
-                    if (mounted) await refreshStaff();
-                  },
-                ),
+              _AccountMenuAction(
+                Icons.space_dashboard_outlined,
+                'Trung tâm quản trị',
+                () async {
+                  await Navigator.pushNamed(context, '/admin');
+                  if (mounted) await refreshStaff();
+                },
+                count: staff.total,
+              ),
             ],
           ),
           const SizedBox(height: 20),
