@@ -108,7 +108,10 @@ Future<void> editMemberRoles(BuildContext context, String memberId, String name)
     final held = {for (final r in (current?['roles'] as List? ?? const [])) (r as Map)['role'] as String};
     final heldPermissions = {for (final r in (current?['permissions'] as List? ?? const [])) (r as Map)['permission'] as String};
     if (!context.mounted) return;
-    String? role, permission;
+    final myPerms = {for (final x in (await db.rpc('my_permissions') as List)) '$x'};
+    final amRoot = await db.rpc('is_passy_owner') == true;
+    bool canGive(Iterable perms) => amRoot || perms.every((x) => myPerms.contains('$x'));
+    final pickedRoles = <String>{}, pickedPermissions = <String>{};
     int? days;
     final chosen = await showDialog<bool>(
       context: context,
@@ -167,23 +170,29 @@ Future<void> editMemberRoles(BuildContext context, String memberId, String name)
               const Divider(),
               const Text('Gán thêm vai trò (gói quyền)', style: TextStyle(fontWeight: FontWeight.w700)),
               for (final r in roles.where((r) => !held.contains(r['key'])))
-                RadioListTile<String>(
-                  contentPadding: EdgeInsets.zero, dense: true,
-                  value: r['key'] as String, groupValue: role,
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero, dense: true, controlAffinity: ListTileControlAffinity.leading,
+                  value: pickedRoles.contains(r['key']),
                   title: Text('${r['name']}'),
-                  subtitle: Text('${r['description']}'),
-                  onChanged: (v) => update(() { role = v; permission = null; }),
+                  subtitle: Text(canGive(r['permissions'] as List) ? '${r['description']}'
+                      : 'Bạn không giữ đủ quyền của vai trò này nên không gán được'),
+                  onChanged: canGive(r['permissions'] as List) ? (v) => update(() {
+                    v == true ? pickedRoles.add('${r['key']}') : pickedRoles.remove('${r['key']}');
+                  }) : null,
                 ),
               const SizedBox(height: 8),
               const Text('Hoặc cấp riêng một quyền', style: TextStyle(fontWeight: FontWeight.w700)),
               for (final p in permissionList.where((p) => !heldPermissions.contains(p['key'])))
-                RadioListTile<String>(
-                  contentPadding: EdgeInsets.zero, dense: true,
-                  value: p['key'] as String, groupValue: permission,
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero, dense: true, controlAffinity: ListTileControlAffinity.leading,
+                  value: pickedPermissions.contains(p['key']),
                   title: Text(permissionLabels['${p['key']}'] ?? '${p['label']}'),
-                  onChanged: (v) => update(() { permission = v; role = null; }),
+                  subtitle: canGive([p['key']]) ? null : const Text('Bạn không giữ quyền này nên không cấp được'),
+                  onChanged: canGive([p['key']]) && (amRoot || p['key'] != 'staff.manage') ? (v) => update(() {
+                    v == true ? pickedPermissions.add('${p['key']}') : pickedPermissions.remove('${p['key']}');
+                  }) : null,
                 ),
-              if (role != null || permission != null) DropdownButtonFormField<int?>(
+              if (pickedRoles.isNotEmpty || pickedPermissions.isNotEmpty) DropdownButtonFormField<int?>(
                 initialValue: days,
                 decoration: const InputDecoration(labelText: 'Thời hạn'),
                 items: const [
@@ -199,22 +208,36 @@ Future<void> editMemberRoles(BuildContext context, String memberId, String name)
         )),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Đóng')),
-          if (role != null || permission != null) FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Cấp quyền')),
+          if (pickedRoles.isNotEmpty || pickedPermissions.isNotEmpty)
+            FilledButton(onPressed: () => Navigator.pop(dialog, true),
+              child: Text('Cấp ${pickedRoles.length + pickedPermissions.length} mục')),
         ],
       )),
     );
-    if (chosen != true || (role == null && permission == null) || !context.mounted) return;
+    if (chosen != true || (pickedRoles.isEmpty && pickedPermissions.isEmpty) || !context.mounted) return;
     final reason = await _askReason(context, 'Lý do cấp quyền');
     if (reason == null || !context.mounted) return;
     final expires = days == null ? null : DateTime.now().add(Duration(days: days!)).toUtc().toIso8601String();
-    if (role != null) {
-      await db.rpc('staff_assign_role', params: {
-        'member': memberId, 'role_name': role, 'expires': expires, 'reason': reason});
-    } else {
-      await db.rpc('staff_grant_permission', params: {
-        'member': memberId, 'permission_key': permission, 'expires': expires, 'reason': reason});
+    final failed = <String>[];
+    var done = 0;
+    for (final r in pickedRoles) {
+      try {
+        await db.rpc('staff_assign_role', params: {
+          'member': memberId, 'role_name': r, 'expires': expires, 'reason': reason});
+        done++;
+      } catch (e) { failed.add('${roles.firstWhere((x) => x['key'] == r, orElse: () => {'name': r})['name']}: ${friendly(e)}'); }
     }
-    if (context.mounted) notice(context, 'Đã cấp quyền cho $name.');
+    for (final k in pickedPermissions) {
+      try {
+        await db.rpc('staff_grant_permission', params: {
+          'member': memberId, 'permission_key': k, 'expires': expires, 'reason': reason});
+        done++;
+      } catch (e) { failed.add('${permissionLabels[k] ?? k}: ${friendly(e)}'); }
+    }
+    if (context.mounted) {
+      notice(context, failed.isEmpty ? 'Đã cấp $done mục cho $name.'
+          : 'Đã cấp $done mục, ${failed.length} mục lỗi: ${failed.join('; ')}');
+    }
   } catch (e) {
     if (context.mounted) notice(context, friendly(e));
   }
