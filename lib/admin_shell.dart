@@ -37,6 +37,7 @@ const _adminGroups = [
   _AdminGroup('Hệ thống', [
     _AdminItem('staff', 'Nhân sự và phân quyền', Icons.admin_panel_settings_outlined, 'staff.manage', hint: 'Vai trò, quyền, nhật ký'),
     _AdminItem('audit', 'Nhật ký hoạt động', Icons.history, 'audit.view', hint: 'Ai đã làm gì'),
+    _AdminItem('rootdata', 'Dữ liệu gốc', Icons.dataset_outlined, 'root.data', hint: 'Toàn quyền xem, sửa, xóa mọi bảng'),
   ]),
 ];
 
@@ -63,7 +64,8 @@ class _AdminShellState extends State<AdminShell> {
     }
   }
 
-  bool allowed(_AdminItem i) => i.permission == null || (staff?.can(i.permission!) ?? false);
+  bool allowed(_AdminItem i) => i.permission == null ||
+      (i.permission == 'root.data' ? staff?.owner == true : (staff?.can(i.permission!) ?? false));
   List<_AdminItem> get visible => [for (final g in _adminGroups) for (final i in g.items) if (allowed(i)) i];
   _AdminItem get currentItem => visible.firstWhere((i) => i.id == current, orElse: () => _adminGroups.first.items.first);
 
@@ -93,6 +95,7 @@ class _AdminShellState extends State<AdminShell> {
       'data' => OwnerDataPage(key: key, embedded: true),
       'import' => OwnerImportPage(key: key, embedded: true),
       'staff' => StaffRolesPage(key: key, embedded: true),
+      'rootdata' => RootDataPage(key: key, embedded: true),
       _ => _AdminOverview(key: key, staff: staff!, onOpen: open),
     };
   }
