@@ -309,6 +309,7 @@ extension _AccountHub on _Home {
             ),
             _AccountMenuAction(Icons.logout_rounded, 'Đăng xuất', () async {
               try {
+                await unregisterInboxPush();
                 await db.auth.signOut();
                 if (mounted) notice(context, 'Đã đăng xuất');
               } catch (error) {

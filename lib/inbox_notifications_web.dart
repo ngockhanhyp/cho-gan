@@ -25,6 +25,9 @@ external void _badge(JSNumber count);
 @JS('passyPushSubscribe')
 external JSPromise<JSString> _pushSubscribe(JSString key);
 
+@JS('passyClearNotifications')
+external JSPromise<JSAny?> _clear(JSString thread);
+
 @JS('passyPushUnsubscribe')
 external JSPromise<JSString> _pushUnsubscribe();
 
@@ -82,4 +85,10 @@ Future<String?> unsubscribeInboxPush() async {
   } catch (_) {
     return null;
   }
+}
+
+Future<void> clearInboxNotifications(String thread) async {
+  try {
+    await _clear(thread.toJS).toDart;
+  } catch (_) {}
 }

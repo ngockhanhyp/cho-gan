@@ -8,3 +8,4 @@ void playInboxSound() {}
 void setInboxBadge(int count) {}
 Future<String?> subscribeInboxPush(String vapidKey) async => null;
 Future<String?> unsubscribeInboxPush() async => null;
+Future<void> clearInboxNotifications(String thread) async {}
