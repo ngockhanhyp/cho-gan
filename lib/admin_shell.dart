@@ -109,7 +109,10 @@ class _AdminShellState extends State<AdminShell> {
       child: SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-          child: Row(children: [
+          child: InkWell(
+           borderRadius: BorderRadius.circular(10),
+           onTap: () => Navigator.of(context).popUntil((route) => route.isFirst),
+           child: Row(children: [
             Container(
               width: 36, height: 36,
               decoration: BoxDecoration(color: brand, borderRadius: BorderRadius.circular(10)),
@@ -121,7 +124,8 @@ class _AdminShellState extends State<AdminShell> {
               const Text('Passy', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: ink)),
               Text('Trung tâm quản trị', style: TextStyle(fontSize: 12, color: muted)),
             ])),
-          ]),
+           ]),
+          ),
         ),
         const Divider(height: 1, color: line),
         Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), children: [
@@ -147,7 +151,7 @@ class _AdminShellState extends State<AdminShell> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: ink)),
-              Text(staff?.owner == true ? 'Chủ sàn' : 'Nhân sự Passy', style: const TextStyle(fontSize: 12, color: muted)),
+              Text(staff?.title ?? (staff?.owner == true ? 'Quản trị viên cấp cao' : 'Nhân sự Passy'), style: const TextStyle(fontSize: 12, color: muted)),
             ])),
             IconButton(
               tooltip: 'Thoát quản trị',

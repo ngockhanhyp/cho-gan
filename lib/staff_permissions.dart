@@ -110,7 +110,8 @@ Future<void> editMemberRoles(BuildContext context, String memberId, String name)
     if (!context.mounted) return;
     final myPerms = {for (final x in (await db.rpc('my_permissions') as List)) '$x'};
     final amRoot = await db.rpc('is_passy_owner') == true;
-    bool canGive(Iterable perms) => amRoot || perms.every((x) => myPerms.contains('$x'));
+    bool canGive(Iterable perms) => amRoot ||
+        (!perms.any((x) => '$x' == 'staff.manage') && perms.every((x) => myPerms.contains('$x')));
     final pickedRoles = <String>{}, pickedPermissions = <String>{};
     int? days;
     final chosen = await showDialog<bool>(
@@ -122,7 +123,7 @@ Future<void> editMemberRoles(BuildContext context, String memberId, String name)
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (current?['root_owner'] == true)
-              const Text('Tài khoản này là Chủ sàn gốc, không thể đổi quyền tại đây.')
+              const Text('Tài khoản này không thể đổi quyền tại đây.')
             else ...[
               const Text('Vai trò đang giữ', style: TextStyle(fontWeight: FontWeight.w700)),
               if (held.isEmpty) const Text('Chưa có vai trò nào.'),
@@ -169,28 +170,26 @@ Future<void> editMemberRoles(BuildContext context, String memberId, String name)
                 ),
               const Divider(),
               const Text('Gán thêm vai trò (gói quyền)', style: TextStyle(fontWeight: FontWeight.w700)),
-              for (final r in roles.where((r) => !held.contains(r['key'])))
+              for (final r in roles.where((r) => !held.contains(r['key']) && canGive(r['permissions'] as List)))
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero, dense: true, controlAffinity: ListTileControlAffinity.leading,
                   value: pickedRoles.contains(r['key']),
                   title: Text('${r['name']}'),
-                  subtitle: Text(canGive(r['permissions'] as List) ? '${r['description']}'
-                      : 'Bạn không giữ đủ quyền của vai trò này nên không gán được'),
-                  onChanged: canGive(r['permissions'] as List) ? (v) => update(() {
+                  subtitle: Text('${r['description']}'),
+                  onChanged: (v) => update(() {
                     v == true ? pickedRoles.add('${r['key']}') : pickedRoles.remove('${r['key']}');
-                  }) : null,
+                  }),
                 ),
               const SizedBox(height: 8),
               const Text('Hoặc cấp riêng một quyền', style: TextStyle(fontWeight: FontWeight.w700)),
-              for (final p in permissionList.where((p) => !heldPermissions.contains(p['key'])))
+              for (final p in permissionList.where((p) => !heldPermissions.contains(p['key']) && canGive([p['key']])))
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero, dense: true, controlAffinity: ListTileControlAffinity.leading,
                   value: pickedPermissions.contains(p['key']),
                   title: Text(permissionLabels['${p['key']}'] ?? '${p['label']}'),
-                  subtitle: canGive([p['key']]) ? null : const Text('Bạn không giữ quyền này nên không cấp được'),
-                  onChanged: canGive([p['key']]) && (amRoot || p['key'] != 'staff.manage') ? (v) => update(() {
+                  onChanged: (v) => update(() {
                     v == true ? pickedPermissions.add('${p['key']}') : pickedPermissions.remove('${p['key']}');
-                  }) : null,
+                  }),
                 ),
               if (pickedRoles.isNotEmpty || pickedPermissions.isNotEmpty) DropdownButtonFormField<int?>(
                 initialValue: days,
@@ -257,6 +256,7 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
   List<Map> found = [];
 
   bool isRoot = false;
+  Set<String> myPerms = {};
   List<Map> catalog = [];
 
   Future<List<List<Map>>> load() async {
@@ -265,6 +265,7 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
     final roles = List<Map>.from(rolesData['roles'] as List);
     catalog = List<Map>.from(rolesData['permissions'] as List);
     isRoot = await db.rpc('is_passy_owner') == true;
+    myPerms = {for (final x in (await db.rpc('my_permissions') as List)) '$x'};
     final audit = List<Map>.from(await db.rpc('staff_audit_list', params: {'page_no': 0}) as List);
     return [members, roles, audit];
   }
@@ -365,6 +366,16 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
             if (k.startsWith('perm:')) return permissionLabels[k.substring(5)] ?? k;
             return '${roles.firstWhere((r) => r['key'] == key, orElse: () => {'name': key})['name']}';
           }
+          bool canEdit(Map m) {
+            if (m['root_owner'] == true || m['user_id'] == db.auth.currentUser?.id) return false;
+            if (isRoot) return true;
+            final perms = <String>{
+              for (final r in (m['roles'] as List))
+                for (final p in (roles.firstWhere((x) => x['key'] == (r as Map)['role'], orElse: () => {'permissions': []})['permissions'] as List)) '$p',
+              for (final r in (m['permissions'] as List)) '${(r as Map)['permission']}',
+            };
+            return !perms.contains('staff.manage') && perms.every(myPerms.contains);
+          }
           return TabBarView(children: [
             ListView(padding: const EdgeInsets.all(16), children: [
               TextField(
@@ -385,17 +396,18 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
               ),
               const Divider(height: 32),
               for (final m in members) ListTile(
-                title: Text('${m['name']}${m['root_owner'] == true ? ' · Chủ sàn gốc' : ''}'),
+                title: Text('${m['name']}'),
                 subtitle: Text([
                   '${m['email'] ?? ''}',
+                  if (m['root_owner'] == true) 'Quản trị viên cao cấp',
                   for (final r in (m['roles'] as List))
                     '${roleName((r as Map)['role'])}${r['expires_at'] == null ? '' : ' (đến ${_date(r['expires_at'])})'}',
                   for (final r in (m['permissions'] as List))
                     '${roleName('perm:${(r as Map)['permission']}')}${r['expires_at'] == null ? '' : ' (đến ${_date(r['expires_at'])})'}',
                 ].where((x) => x.isNotEmpty).join('\n')),
-                isThreeLine: (m['roles'] as List).isNotEmpty || (m['permissions'] as List).isNotEmpty,
-                trailing: m['root_owner'] == true ? null : const Icon(Icons.edit_outlined),
-                onTap: m['root_owner'] == true ? null : () async {
+                isThreeLine: m['root_owner'] == true || (m['roles'] as List).isNotEmpty || (m['permissions'] as List).isNotEmpty,
+                trailing: canEdit(m) ? const Icon(Icons.edit_outlined) : null,
+                onTap: !canEdit(m) ? null : () async {
                   await editMemberRoles(context, m['user_id'] as String, '${m['name']}');
                   if (mounted) refresh();
                 },
