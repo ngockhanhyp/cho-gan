@@ -40,6 +40,7 @@ part 'trust.dart';
 part 'trade_preview.dart';
 part 'owner_console.dart';
 part 'admin_shell.dart';
+part 'root_data.dart';
 part 'staff_permissions.dart';
 part 'owner_data.dart';
 part 'owner_import.dart';
