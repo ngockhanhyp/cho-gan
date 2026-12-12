@@ -68,6 +68,7 @@
 
   // Đọc tin rồi thì gỡ thông báo của cuộc trò chuyện đó (như Messenger).
   window.passyClearNotifications = async thread => {
+    if (document.visibilityState !== 'visible') return; // chưa nhìn thấy tin thì không gỡ thông báo
     try {
       const worker = await navigator.serviceWorker.getRegistration('./passy-notifications/');
       if (!worker) return;
