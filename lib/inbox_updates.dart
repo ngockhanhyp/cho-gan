@@ -32,7 +32,8 @@ class InboxUpdates {
     }
   }
 
-  static const vapidPublicKey = String.fromEnvironment('PASSY_VAPID_PUBLIC_KEY');
+  static const vapidPublicKey = String.fromEnvironment('PASSY_VAPID_PUBLIC_KEY',
+      defaultValue: 'BONknq6TEe_5p3nNwQvlEnp6THk4V21XxrGkPQmij7l3pj1K1kcdNLCC59pqZ_JWsP_aRzUskO-pjUeCpuSnOhA');
   String? pushAccount;
   bool pushing = false;
   bool get pushConfigured => inboxNotificationsAvailable && vapidPublicKey.isNotEmpty;

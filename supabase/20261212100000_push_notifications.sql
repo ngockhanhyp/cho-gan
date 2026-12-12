@@ -1,8 +1,7 @@
 -- Web Push cho tin nhắn và lịch hẹn: nhận thông báo cả khi đã đóng trang Passy.
--- CHƯA áp dụng lên production: cần chủ dự án duyệt. Xem supabase/functions/send-push/README.md.
-begin;
+-- Đã áp dụng lên production ngày 12/12/2026. Xem supabase/functions/send-push/README.md.
 
-create extension if not exists pg_net with schema extensions;
+create extension if not exists pg_net;
 
 create table public.push_subscriptions (
   id bigint generated always as identity primary key,
@@ -35,6 +34,17 @@ $$;
 revoke all on function public.register_push_subscription(text, text, text) from public, anon;
 grant execute on function public.register_push_subscription(text, text, text) to authenticated;
 
+-- Edge Function đọc khóa từ Vault qua hàm này (chỉ service_role gọi được).
+create function public.push_config()
+returns jsonb language sql security definer set search_path = '' stable as $$
+  select jsonb_build_object(
+    'webhook', (select decrypted_secret from vault.decrypted_secrets where name = 'push_webhook_secret' limit 1),
+    'vapid_private', (select decrypted_secret from vault.decrypted_secrets where name = 'vapid_private_key' limit 1)
+  );
+$$;
+revoke all on function public.push_config() from public, anon, authenticated;
+grant execute on function public.push_config() to service_role;
+
 -- Gọi Edge Function send-push sau khi có tin nhắn hoặc lịch hẹn mới/đổi trạng thái.
 -- Bí mật dùng chung lưu trong Vault với tên push_webhook_secret (không nằm trong mã nguồn).
 create function private.notify_push()
@@ -60,4 +70,3 @@ create trigger push_on_message after insert on public.messages
 create trigger push_on_appointment after insert or update of status on public.appointments
   for each row execute function private.notify_push('appointment');
 
-commit;
