@@ -32,15 +32,72 @@ class InboxUpdates {
     }
   }
 
+  static const vapidPublicKey = String.fromEnvironment('PASSY_VAPID_PUBLIC_KEY',
+      defaultValue: 'BONknq6TEe_5p3nNwQvlEnp6THk4V21XxrGkPQmij7l3pj1K1kcdNLCC59pqZ_JWsP_aRzUskO-pjUeCpuSnOhA');
+  String? pushAccount;
+  bool pushing = false;
+  bool get pushConfigured => inboxNotificationsAvailable && vapidPublicKey.isNotEmpty;
+
   void start() {
     load();
     loadConsignmentUpdates();
     loadDonationUpdates();
-    timer = Timer.periodic(const Duration(seconds: 8), (_) {
+    timer = Timer.periodic(const Duration(seconds: 6), (_) {
       load();
       loadConsignmentUpdates();
       loadDonationUpdates();
+      openPendingThread();
     });
+    openPendingThread();
+  }
+
+  /// Opens the conversation a tapped notification pointed at.
+  void openPendingThread() {
+    final id = takePendingInboxThread();
+    if (id == null || !home.mounted) return;
+    unawaited(openThread(id));
+  }
+
+  Future<void> openThread(String id) async {
+    if (db.auth.currentUser == null) return;
+    Map<String, dynamic>? thread;
+    for (var attempt = 0; attempt < 3 && thread == null; attempt++) {
+      thread = home.threads.where((row) => row['id'] == id).firstOrNull;
+      if (thread == null) await load();
+    }
+    if (thread == null || !home.mounted) return;
+    final chosen = thread;
+    markRead(id);
+    await Navigator.push(home.context, MaterialPageRoute<void>(
+      builder: (_) => Chat(thread: chosen,
+        onRead: () => markRead(id),
+        onMeetingRead: () => markMeetingRead(id)),
+    ));
+  }
+
+  /// Registers this browser for Web Push so messages arrive after Passy is closed.
+  Future<void> ensurePush() async {
+    final uid = db.auth.currentUser?.id;
+    if (!pushConfigured || uid == null || pushAccount == uid || pushing) return;
+    if (inboxNotificationPermission() != 'granted') return;
+    pushing = true;
+    try {
+      final json = await subscribeInboxPush(vapidPublicKey);
+      if (json == null || db.auth.currentUser?.id != uid) return;
+      final sub = jsonDecode(json) as Map<String, dynamic>;
+      final keys = Map<String, dynamic>.from(sub['keys'] as Map? ?? {});
+      if (sub['endpoint'] == null || keys['p256dh'] == null || keys['auth'] == null) return;
+      await db.rpc('register_push_subscription', params: {
+        'sub_endpoint': sub['endpoint'],
+        'sub_p256dh': keys['p256dh'],
+        'sub_auth': keys['auth'],
+      });
+      pushAccount = uid;
+    } catch (_) {
+      // Push is optional: the table or function may not be released yet.
+    } finally {
+      pushing = false;
+    }
   }
 
   void dispose() => timer?.cancel();
@@ -158,6 +215,7 @@ class InboxUpdates {
     if (id == null || account != db.auth.currentUser?.id || read[thread] == id) return;
     read[thread] = id;
     prefs?.setString('passy.inbox.$account.$thread', id);
+    unawaited(clearInboxNotifications(thread));
     if (home.mounted) {
       home.setState(() {});
       home.inboxRevision.value++;
@@ -171,6 +229,8 @@ class InboxUpdates {
       if (account != null) {
         home.setState(() { account = null; _lastInboxRows = null; latest = {}; meetingEvents = {}; read.clear(); readMeetings.clear(); });
         home.inboxRevision.value++;
+        setInboxBadge(0);
+        pushAccount = null;
       }
       return;
     }
@@ -227,24 +287,65 @@ class InboxUpdates {
         }).toList();
       });
       home.inboxRevision.value++;
+      setInboxBadge(unreadCount);
+      unawaited(ensurePush());
       final meetingChanged = previousMeetings != null && nextMeetings.entries.any((entry) =>
           hasUnreadMeeting(entry.key) && previousMeetings[entry.key] != entry.value);
-      final messageChanged = previous != null && next.entries.any((entry) =>
-          isUnreadMessage(entry.key) && previous[entry.key]?['id'] != entry.value['id']);
-      if (meetingChanged || messageChanged) {
-        final message = meetingChanged ? 'Có cập nhật lịch hẹn trong Trò chuyện.' : 'Bạn có tin nhắn mới trong Trò chuyện.';
+      final changedThreads = previous == null ? <String>[] : [
+        for (final entry in next.entries)
+          if (isUnreadMessage(entry.key) && previous[entry.key]?['id'] != entry.value['id']) entry.key,
+      ];
+      if (meetingChanged || changedThreads.isNotEmpty) {
+        var title = 'Passy';
+        String? thread;
+        String message;
+        if (changedThreads.length == 1 && !meetingChanged) {
+          thread = changedThreads.first;
+          final row = home.threads.where((t) => t['id'] == thread).firstOrNull;
+          final sender = row == null ? 'Hàng xóm' : home.inboxCounterpart(row, uid);
+          final item = (row?['listings'] as Map?)?['title'];
+          title = item is String && item.isNotEmpty ? '$sender · $item' : sender;
+          message = preview(row ?? {'id': thread}) ?? 'Đã gửi cho bạn một tin nhắn.';
+        } else if (meetingChanged && changedThreads.isEmpty) {
+          final changed = nextMeetings.keys.where((key) =>
+              hasUnreadMeeting(key) && previousMeetings[key] != nextMeetings[key]);
+          thread = changed.length == 1 ? changed.first : null;
+          message = changed.length == 1
+              ? (preview({'id': thread}) ?? 'Có cập nhật lịch hẹn.')
+              : 'Có cập nhật lịch hẹn trong Trò chuyện.';
+          title = 'Lịch hẹn';
+        } else {
+          message = 'Bạn có tin mới trong ${{...changedThreads, ...nextMeetings.keys.where(hasUnreadMeeting)}.length} cuộc trò chuyện.';
+        }
+        playInboxSound();
         if (ModalRoute.of(home.context)?.isCurrent ?? false) {
-          notice(home.context, message,
-            action: SnackBarAction(label: 'Xem', onPressed: () => home.go(2)),
+          final target = thread;
+          notice(home.context, title == 'Passy' ? message : '$title: $message',
+            action: SnackBarAction(
+              label: 'Xem',
+              onPressed: () => target == null ? home.go(2) : unawaited(openThread(target)),
+            ),
           );
         }
-        await showInboxNotification(message);
+        await showInboxNotification(message, title: title, thread: thread);
       }
     } catch (_) {
       // Keep the last known inbox during a network interruption.
     } finally {
       loading = false;
     }
+  }
+}
+
+/// Stops this browser receiving pushes for the account being signed out.
+Future<void> unregisterInboxPush() async {
+  try {
+    final endpoint = await unsubscribeInboxPush();
+    if (endpoint != null) {
+      await db.rpc('unregister_push_subscription', params: {'sub_endpoint': endpoint});
+    }
+  } catch (_) {
+    // Signing out must never be blocked by push cleanup.
   }
 }
 
@@ -270,7 +371,7 @@ class _InboxNotificationButton extends State<InboxNotificationButton> {
         if (!mounted) return;
         setState(() => requesting = false);
         notice(context, switch (result) {
-          'granted' => 'Đã bật thông báo khi Passy đang mở.',
+          'granted' => 'Đã bật thông báo tin nhắn và lịch hẹn.',
           'denied' => 'Thông báo đang bị chặn trong cài đặt trang của trình duyệt.',
           'default' => 'Bạn có thể bật thông báo sau trong mục Trò chuyện.',
           _ => 'Không bật được thông báo trên trình duyệt này.',
@@ -335,7 +436,7 @@ Future<void> offerPassyNotifications(BuildContext context, String reason) async 
   await showDialog<void>(context: context, builder: (dialog) => AlertDialog(
     icon: const Icon(Icons.notifications_active_outlined),
     title: const Text('Bật thông báo Passy'),
-    content: Text('$reason\n\nHiện thông báo hoạt động khi Passy đang mở.'),
+    content: Text(reason),
     actions: [
       TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Để sau')),
       FilledButton(onPressed: () async {
