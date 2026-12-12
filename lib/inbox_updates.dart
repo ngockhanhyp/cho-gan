@@ -46,16 +46,38 @@ class InboxUpdates {
       load();
       loadConsignmentUpdates();
       loadDonationUpdates();
-      openPendingThread();
     });
+    pendingTimer = Timer.periodic(const Duration(seconds: 1), (_) => openPendingThread());
     openPendingThread();
   }
 
-  /// Opens the conversation a tapped notification pointed at.
+  Timer? pendingTimer;
+  String? wantedThread;
+  int wantedTicks = 0;
+
+  /// Opens the conversation a tapped notification pointed at. The request is kept
+  /// until the sign-in is restored and the conversation list has loaded, because a
+  /// notification can cold-start Passy before either is ready.
   void openPendingThread() {
     final id = takePendingInboxThread();
-    if (id == null || !home.mounted) return;
-    unawaited(openThread(id));
+    if (id != null) {
+      wantedThread = id;
+      wantedTicks = 0;
+    }
+    final wanted = wantedThread;
+    if (wanted == null || !home.mounted) return;
+    if (++wantedTicks > 120) {
+      wantedThread = null;
+      return;
+    }
+    if (db.auth.currentUser == null) return;
+    final known = home.threads.any((row) => row['id'] == wanted);
+    if (!known) {
+      if (wantedTicks % 4 == 1) unawaited(load());
+      return;
+    }
+    wantedThread = null;
+    unawaited(openThread(wanted));
   }
 
   Future<void> openThread(String id) async {
@@ -100,7 +122,10 @@ class InboxUpdates {
     }
   }
 
-  void dispose() => timer?.cancel();
+  void dispose() {
+    timer?.cancel();
+    pendingTimer?.cancel();
+  }
 
   Future<void> loadConsignmentUpdates() async {
     final uid = db.auth.currentUser?.id;
