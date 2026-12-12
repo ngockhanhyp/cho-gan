@@ -100,23 +100,11 @@ class InboxUpdates {
   /// Registers this browser for Web Push so messages arrive after Passy is closed.
   Future<void> ensurePush() async {
     final uid = db.auth.currentUser?.id;
-    if (!pushConfigured || uid == null || pushAccount == uid || pushing) return;
+    if (uid == null || pushAccount == uid || pushing) return;
     if (inboxNotificationPermission() != 'granted') return;
     pushing = true;
     try {
-      final json = await subscribeInboxPush(vapidPublicKey);
-      if (json == null || db.auth.currentUser?.id != uid) return;
-      final sub = jsonDecode(json) as Map<String, dynamic>;
-      final keys = Map<String, dynamic>.from(sub['keys'] as Map? ?? {});
-      if (sub['endpoint'] == null || keys['p256dh'] == null || keys['auth'] == null) return;
-      await db.rpc('register_push_subscription', params: {
-        'sub_endpoint': sub['endpoint'],
-        'sub_p256dh': keys['p256dh'],
-        'sub_auth': keys['auth'],
-      });
-      pushAccount = uid;
-    } catch (_) {
-      // Push is optional: the table or function may not be released yet.
+      if (await registerInboxPush()) pushAccount = uid;
     } finally {
       pushing = false;
     }
@@ -256,6 +244,7 @@ class InboxUpdates {
         home.inboxRevision.value++;
         setInboxBadge(0);
         pushAccount = null;
+        inboxPushRegistered.value = null;
       }
       return;
     }
@@ -362,6 +351,38 @@ class InboxUpdates {
   }
 }
 
+/// Subscribes this browser to Web Push and saves it for the signed-in account.
+Future<bool> registerInboxPush() async {
+  final ok = await _registerInboxPush();
+  inboxPushRegistered.value = ok;
+  return ok;
+}
+
+/// Whether this browser is registered for Web Push (null: not known yet).
+final inboxPushRegistered = ValueNotifier<bool?>(null);
+
+Future<bool> _registerInboxPush() async {
+  final uid = db.auth.currentUser?.id;
+  if (InboxUpdates.vapidPublicKey.isEmpty || !inboxNotificationsAvailable ||
+      uid == null || inboxNotificationPermission() != 'granted') return false;
+  try {
+    final json = await subscribeInboxPush(InboxUpdates.vapidPublicKey);
+    if (json == null || db.auth.currentUser?.id != uid) return false;
+    final sub = jsonDecode(json) as Map<String, dynamic>;
+    final keys = Map<String, dynamic>.from(sub['keys'] as Map? ?? {});
+    if (sub['endpoint'] == null || keys['p256dh'] == null || keys['auth'] == null) return false;
+    await db.rpc('register_push_subscription', params: {
+      'sub_endpoint': sub['endpoint'],
+      'sub_p256dh': keys['p256dh'],
+      'sub_auth': keys['auth'],
+    });
+    return true;
+  } catch (_) {
+    // Push is optional: the table or function may not be released yet.
+    return false;
+  }
+}
+
 /// Stops this browser receiving pushes for the account being signed out.
 Future<void> unregisterInboxPush() async {
   try {
@@ -374,36 +395,174 @@ Future<void> unregisterInboxPush() async {
   }
 }
 
+/// Always-visible notification status for the Messages page, so nobody silently
+/// misses messages: it says whether notifications work and how to fix them.
 class InboxNotificationButton extends StatefulWidget {
-  const InboxNotificationButton({super.key});
+  const InboxNotificationButton({super.key, this.hideWhenOn = false});
+
+  /// In a conversation the strip only appears when notifications are not working.
+  final bool hideWhenOn;
 
   @override
   State<InboxNotificationButton> createState() => _InboxNotificationButton();
 }
 
-class _InboxNotificationButton extends State<InboxNotificationButton> {
-  bool requesting = false;
+class _InboxNotificationButton extends State<InboxNotificationButton> with WidgetsBindingObserver {
+  Timer? timer;
+  bool busy = false;
+  bool wasOn = false;
+  String? flagAccount;
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerLeft,
-    child: TextButton.icon(
-      icon: const Icon(Icons.notifications_outlined),
-      label: const Text('Bật thông báo Passy'),
-      onPressed: requesting ? null : () async {
-        setState(() => requesting = true);
-        final result = await requestInboxNotifications();
-        if (!mounted) return;
-        setState(() => requesting = false);
-        notice(context, switch (result) {
-          'granted' => 'Đã bật thông báo tin nhắn và lịch hẹn.',
-          'denied' => 'Thông báo đang bị chặn trong cài đặt trang của trình duyệt.',
-          'default' => 'Bạn có thể bật thông báo sau trong mục Trò chuyện.',
-          _ => 'Không bật được thông báo trên trình duyệt này.',
-        });
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    timer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) setState(() {});
+    });
+    unawaited(loadFlag());
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) setState(() {});
+  }
+
+  String? get uid => db.auth.currentUser?.id;
+
+  Future<void> loadFlag() async {
+    final id = uid;
+    if (id == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      flagAccount = id;
+      wasOn = prefs.getBool('passy.notif.was_on.$id') ?? false;
+    });
+  }
+
+  Future<void> rememberOn() async {
+    final id = uid;
+    if (id == null || (wasOn && flagAccount == id)) return;
+    wasOn = true;
+    flagAccount = id;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('passy.notif.was_on.$id', true);
+  }
+
+  Future<void> enable() async {
+    setState(() => busy = true);
+    final result = await requestInboxNotifications();
+    if (result == 'granted') await registerInboxPush();
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (result == 'denied') {
+      notice(context, 'Thông báo đang bị chặn. Hãy mở lại trong cài đặt trang của trình duyệt.');
+    }
+  }
+
+  Future<void> retry() async {
+    setState(() => busy = true);
+    final ok = await registerInboxPush();
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (!ok) notice(context, 'Chưa kích hoạt được. Hãy tải lại trang rồi thử lại.');
+  }
+
+  Future<void> askPermission() async {
+    setState(() => busy = true);
+    final result = await requestInboxNotifications();
+    if (result == 'granted') await registerInboxPush();
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (result == 'denied') {
+      notice(context, 'Thông báo đang bị chặn. Bấm ổ khóa cạnh địa chỉ trang, chọn Thông báo > Cho phép rồi tải lại trang.');
+    } else if (result != 'granted') {
+      notice(context, 'Trình duyệt này chưa hỗ trợ thông báo.');
+    }
+  }
+
+  Widget banner({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required VoidCallback? onTap,
+  }) {
+    if (widget.hideWhenOn) {
+      return Tooltip(
+        message: title,
+        child: IconButton(
+          visualDensity: VisualDensity.compact,
+          icon: Icon(icon, color: color, size: 22),
+          onPressed: busy ? null : onTap,
+        ),
+      );
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: color),
+        icon: Icon(icon, size: 20),
+        label: PassyText(title),
+        onPressed: busy ? null : onTap,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final permission = inboxNotificationPermission();
+    const green = Color(0xFF2E7D32), amber = Color(0xFFE65100), red = Color(0xFFC62828);
+    if (permission == 'unsupported') {
+      return banner(
+        icon: Icons.notifications_off_outlined, color: amber,
+        title: 'Trình duyệt chưa hỗ trợ thông báo',
+        onTap: () => notice(context, defaultTargetPlatform == TargetPlatform.iOS
+            ? 'Trên iPhone: Chia sẻ > Thêm vào Màn hình chính, rồi mở Passy từ biểu tượng đó.'
+            : 'Hãy dùng Chrome, Edge hoặc Firefox bản mới để nhận thông báo.'),
+      );
+    }
+    if (permission == 'denied') {
+      return banner(
+        icon: Icons.notifications_off_outlined, color: red,
+        title: wasOn ? 'Thông báo đã bị tắt' : 'Thông báo đang bị chặn',
+        onTap: askPermission,
+      );
+    }
+    if (permission != 'granted') {
+      return banner(
+        icon: Icons.notifications_none_rounded, color: amber,
+        title: wasOn ? 'Thông báo đã bị tắt · bấm để bật' : 'Bật thông báo Passy',
+        onTap: askPermission,
+      );
+    }
+    return ValueListenableBuilder<bool?>(
+      valueListenable: inboxPushRegistered,
+      builder: (_, registered, _) {
+        if (registered == true) {
+          unawaited(rememberOn());
+          if (widget.hideWhenOn) return const SizedBox.shrink();
+          return banner(
+            icon: Icons.notifications_active_outlined, color: green,
+            title: 'Thông báo đang bật',
+            onTap: null,
+          );
+        }
+        return banner(
+          icon: Icons.sync_problem_outlined, color: amber,
+          title: registered == null ? 'Đang kích hoạt thông báo…' : 'Chưa nhận thông báo khi đóng trang · bấm để thử lại',
+          onTap: registered == null ? null : retry,
+        );
       },
-    ),
-  );
+    );
+  }
 }
 
 extension FirstVisitLocation on _Home {
@@ -466,6 +625,7 @@ Future<void> offerPassyNotifications(BuildContext context, String reason) async 
       TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Để sau')),
       FilledButton(onPressed: () async {
         final result = await requestInboxNotifications();
+        if (result == 'granted') await registerInboxPush();
         if (!dialog.mounted) return;
         Navigator.pop(dialog);
         if (context.mounted && result == 'granted') notice(context, 'Đã bật thông báo Passy.');
