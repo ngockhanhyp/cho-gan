@@ -22,14 +22,17 @@ const clip = (text: string, n = 120) => {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 const name = (p: { name?: string } | null) => p?.name?.trim() || 'Hàng xóm';
+const errors: string[] = [];
 
 async function targets(kind: string, id: string) {
   if (kind === 'message') {
-    const { data: m } = await db.from('messages').select('body,sender_id,conversation_id').eq('id', id).maybeSingle();
+    const { data: m, error: e1 } = await db.from('messages').select('body,sender_id,conversation_id').eq('id', id).maybeSingle();
+    if (e1) errors.push(`message:${e1.message}`);
     if (!m) return [];
-    const { data: c } = await db.from('conversations')
+    const { data: c, error: e2 } = await db.from('conversations')
       .select('id,buyer_id,seller_id,listings(title),buyer:profiles!buyer_id(name),seller:profiles!seller_id(name)')
       .eq('id', m.conversation_id).maybeSingle();
+    if (e2) errors.push(`conversation:${e2.message}`);
     if (!c) return [];
     const fromBuyer = m.sender_id === c.buyer_id;
     const to = fromBuyer ? c.seller_id : c.buyer_id;
@@ -40,9 +43,10 @@ async function targets(kind: string, id: string) {
       body: clip(m.body),
     }];
   }
-  const { data: a } = await db.from('appointments')
+  const { data: a, error: e3 } = await db.from('appointments')
     .select('status,proposer_id,conversation_id,buyer_done,seller_done,conversations(buyer_id,seller_id,listings(title))')
     .eq('id', id).maybeSingle();
+  if (e3) errors.push(`appointment:${e3.message}`);
   if (!a) return [];
   const c = a.conversations as unknown as { buyer_id: string; seller_id: string; listings?: { title?: string } };
   const other = a.proposer_id === c.buyer_id ? c.seller_id : c.buyer_id;
@@ -63,8 +67,11 @@ Deno.serve(async (req) => {
   const { kind, id } = await req.json();
   if (!['message', 'appointment'].includes(kind) || typeof id !== 'string') return new Response('bad request', { status: 400 });
   let sent = 0;
-  for (const t of await targets(kind, id)) {
-    const { data: subs } = await db.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id', t.user);
+  errors.length = 0;
+  const list = await targets(kind, id);
+  for (const t of list) {
+    const { data: subs, error: subsError } = await db.from('push_subscriptions').select('id,endpoint,p256dh,auth').eq('user_id', t.user);
+    if (subsError) errors.push(`subs:${subsError.message}`);
     const payload = JSON.stringify({ title: t.title, body: t.body, thread: t.thread, tag: `passy-thread-${t.thread}` });
     await Promise.all((subs ?? []).map(async (s) => {
       try {
@@ -72,9 +79,12 @@ Deno.serve(async (req) => {
         sent++;
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;
+        const body = String((e as { body?: unknown }).body ?? e).slice(0, 160);
+        errors.push(`${code ?? 'err'}:${body}`);
+        console.error('push_failed', code, body);
         if (code === 404 || code === 410) await db.from('push_subscriptions').delete().eq('id', s.id);
       }
     }));
   }
-  return new Response(JSON.stringify({ sent }), { headers: { 'Content-Type': 'application/json' } });
+  return new Response(JSON.stringify({ sent, targets: list.length, errors }), { headers: { 'Content-Type': 'application/json' } });
 });
