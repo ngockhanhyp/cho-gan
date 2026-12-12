@@ -11,11 +11,26 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   String? thread;
   int page = 0;
   late Future<List<dynamic>> rows;
+  Set<String> perms = {};
+  static const sectionPermissions = {
+    'Tin đăng': 'listings.moderate', 'Thành viên': 'members.view',
+    'Hội thoại': 'messages.read', 'Nhật ký': 'audit.view',
+  };
+  bool can(String permission) => perms.contains(permission);
+  List<String> get allowedSections =>
+      [for (final e in sectionPermissions.entries) if (can(e.value)) e.key];
   String? get uid => db.auth.currentUser?.id;
+
+  Future<void> loadPermissions() async {
+    if (uid == null) { perms = {}; return; }
+    perms = List<String>.from(await db.rpc('my_permissions') as List).toSet();
+    final allowed = allowedSections;
+    if (allowed.isNotEmpty && !allowed.contains(section)) section = allowed.first;
+  }
   late final StreamSubscription<AuthState> auth;
 
   Future<List<dynamic>> fetch() async {
-    if (uid == null) return [];
+    if (uid == null || !(allowedSections.contains(section) || (section == 'Tin nhắn' && can('messages.read')))) return [];
     return List.from(await db.rpc('owner_console', params: {
       'section': section, 'page_no': page, 'target': thread,
       'reason': reason, 'search_term': query,
@@ -34,12 +49,13 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   @override
   void initState() {
     super.initState();
-    rows = fetch();
+    rows = loadPermissions().then((_) => fetch());
     var previous = uid;
     auth = db.auth.onAuthStateChange.listen((_) {
       if (mounted && previous != uid) {
         previous = uid;
-        select('Tin đăng');
+        page = 0; query = ''; thread = null; reason = '';
+        setState(() => rows = loadPermissions().then((_) => fetch()));
       }
     });
   }
@@ -138,7 +154,13 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Quản trị Passy'), actions: [
-      if (uid != null) TextButton.icon(
+      if (uid != null && can('staff.manage')) TextButton.icon(
+        icon: const Icon(Icons.badge_outlined),
+        label: const Text('Nhân sự'),
+        onPressed: () => Navigator.push(context,
+          MaterialPageRoute(builder: (_) => const StaffRolesPage())),
+      ),
+      if (uid != null && can('data.export')) TextButton.icon(
         icon: const Icon(Icons.storage_outlined),
         label: const Text('Dữ liệu'),
         onPressed: () => Navigator.push(context,
@@ -157,18 +179,23 @@ class _OwnerConsoleState extends State<OwnerConsole> {
         ));
         final entries = snapshot.data ?? [];
         final desktop = MediaQuery.sizeOf(context).width >= 900;
-        const sections = {'Tin đăng':Icons.storefront_outlined,'Thành viên':Icons.people_outline,
+        const allSections = {'Tin đăng':Icons.storefront_outlined,'Thành viên':Icons.people_outline,
           'Hội thoại':Icons.forum_outlined,'Nhật ký':Icons.history};
+        final sections = {for (final e in allSections.entries) if (allowedSections.contains(e.key)) e.key: e.value};
+        if (sections.isEmpty) return const Center(child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Tài khoản chưa được cấp quyền trong khu quản trị. Liên hệ Chủ sàn để được cấp vai trò.'),
+        ));
         final content = Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 960),
           child: ListView(padding: const EdgeInsets.all(16), children: [
             if (!desktop) Wrap(spacing: 8, runSpacing: 6, children: [
-              ActionChip(
+              if (can('reports.handle')) ActionChip(
                 avatar: const Icon(Icons.flag_outlined),
                 label: const Text('Báo cáo'),
                 onPressed: () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => const ModerationPage())),
               ),
-              for (final name in ['Tin đăng','Thành viên','Hội thoại','Nhật ký'])
+              for (final name in sections.keys)
                 ChoiceChip(label: Text(name), selected: section == name,
                   onSelected: (_) => select(name)),
 
@@ -200,8 +227,8 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                   for (final name in ['Ẩn tin', 'Gỡ ẩn'])
                     PopupMenuItem(value: name, child: Text(name)),
                 ],
-              ) : section == 'Thành viên' && row['row_id'] != uid
-                ? TextButton(onPressed: () => editMemberPermissions(context, row), child: const Text('Ủy quyền'))
+              ) : section == 'Thành viên' && row['row_id'] != uid && can('staff.manage')
+                ? TextButton(onPressed: () => editMemberRoles(context, row['row_id'] as String, row['label'] as String), child: const Text('Phân quyền'))
                 : section == 'Tin nhắn' ? IconButton(tooltip:'Xóa tin nhắn',icon:const Icon(Icons.delete_outline),
                 onPressed:()=>manage(row,'delete_message')) : section == 'Hội thoại' ? const Icon(Icons.chevron_right) : null,
               onTap: section == 'Hội thoại' ? () => perform(row['row_id'], 'Đọc hội thoại')
@@ -225,9 +252,11 @@ class _OwnerConsoleState extends State<OwnerConsole> {
               for(final entry in sections.entries)
                 ListTile(selected:section==entry.key || (entry.key=='Hội thoại' && thread!=null),
                   leading:Icon(entry.value),title:Text(entry.key),onTap:()=>select(entry.key)),
-              const Divider(),
-              ListTile(leading:const Icon(Icons.flag_outlined),title:const Text('Báo cáo'),
-                onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ModerationPage()))),
+              if (can('reports.handle')) ...[
+                const Divider(),
+                ListTile(leading:const Icon(Icons.flag_outlined),title:const Text('Báo cáo'),
+                  onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ModerationPage()))),
+              ],
             ]))),
           const VerticalDivider(width:1),
           Expanded(child:content),
