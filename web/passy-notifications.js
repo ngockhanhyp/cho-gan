@@ -22,6 +22,11 @@
     });
   }
 
+  // Thay ngay worker cũ (nếu còn) bằng bản mới, để bấm thông báo luôn mở đúng Passy.
+  if (supported() && Notification.permission === 'granted') {
+    register().then(worker => worker.update()).catch(() => {});
+  }
+
   window.passyNotificationPermission = () => supported() ? Notification.permission : 'unsupported';
 
   window.passyRequestNotifications = async () => {
