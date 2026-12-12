@@ -313,4 +313,20 @@ void main() {
       findsOneWidget,
     );
   });
+
+  test('staff summary derives admin access from granular permissions', () {
+    const none = StaffSummary();
+    expect(none.isStaff, isFalse);
+    expect(none.canAdmin, isFalse);
+    const reporter = StaffSummary(permissions: {'reports.handle'});
+    expect(reporter.isStaff, isTrue);
+    expect(reporter.canAdmin, isFalse);
+    expect(reporter.can('reports.handle'), isTrue);
+    expect(reporter.can('data.export'), isFalse);
+    const exporter = StaffSummary(permissions: {'data.export'});
+    expect(exporter.canAdmin, isTrue);
+    const owner = StaffSummary(owner: true);
+    expect(owner.can('staff.manage'), isTrue);
+    expect(owner.canAdmin, isTrue);
+  });
 }

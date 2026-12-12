@@ -223,7 +223,7 @@ extension _AccountHub on _Home {
           _AccountMenuGroup(
             title: 'Vận hành Passy',
             items: [
-              if (staff.owner)
+              if (staff.can('donations.manage'))
                 _AccountMenuAction(Icons.volunteer_activism_outlined, 'Điều phối quyên góp',
                   () => Navigator.push(context, MaterialPageRoute(
                     builder: (_) => const DonationPage(manage: true),
@@ -257,7 +257,7 @@ extension _AccountHub on _Home {
                   },
                   count: staff.pendingReports,
                 ),
-              if (staff.owner)
+              if (staff.can('consignments.warehouses'))
                 _AccountMenuAction(
                   Icons.warehouse_outlined,
                   'Điểm tiếp nhận ký gửi',
@@ -270,7 +270,7 @@ extension _AccountHub on _Home {
                     );
                   },
                 ),
-              if (staff.owner)
+              if (staff.canAdmin)
                 _AccountMenuAction(
                   Icons.dashboard_outlined,
                   'Quản trị Passy',
@@ -360,7 +360,7 @@ extension _AccountHub on _Home {
                           PassyText(
                             staff.owner
                                 ? 'Quản trị viên cấp cao'
-                                : 'Quản trị viên được ủy quyền',
+                                : 'Nhân sự Passy',
                             style: const TextStyle(
                               color: Color(0xFFFFDCC7),
                               fontSize: 12,
