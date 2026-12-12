@@ -419,7 +419,7 @@ class _ListingLink extends State<ListingLink> {
     }
     final visible = await query.eq('id', id).maybeSingle();
     if (visible != null || db.auth.currentUser == null) return visible;
-    if (await db.rpc('is_passy_owner') != true) return null;
+    if (await db.rpc('has_permission', params: {'permission': 'listings.moderate'}) != true) return null;
     final row = await db.rpc('owner_listing', params: {'target': widget.id});
     return row == null ? null : Map<String, dynamic>.from(row);
   }

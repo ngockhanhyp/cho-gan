@@ -1,7 +1,8 @@
 part of 'cloud_app.dart';
 
 class ConsignmentWarehousesPage extends StatefulWidget {
-  const ConsignmentWarehousesPage({super.key});
+  const ConsignmentWarehousesPage({super.key, this.embedded = false});
+  final bool embedded;
 
   @override
   State<ConsignmentWarehousesPage> createState() =>
@@ -12,8 +13,8 @@ class _ConsignmentWarehousesPageState extends State<ConsignmentWarehousesPage> {
   late Future<List<Map<String, dynamic>>> warehouses = load();
 
   Future<List<Map<String, dynamic>>> load() async {
-    if (await db.rpc('is_passy_owner') != true) {
-      throw const AuthException('Chỉ quản trị viên cấp cao được quản lý kho.');
+    if (await db.rpc('has_permission', params: {'permission': 'consignments.warehouses'}) != true) {
+      throw const AuthException('Tài khoản chưa được cấp quyền quản lý điểm tiếp nhận.');
     }
     return db.from('consignment_warehouses').select().order('name');
   }
@@ -41,7 +42,7 @@ class _ConsignmentWarehousesPageState extends State<ConsignmentWarehousesPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Điểm tiếp nhận ký gửi')),
+    appBar: widget.embedded ? null : AppBar(title: const Text('Điểm tiếp nhận ký gửi')),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: warehouses,
       builder: (context, data) {

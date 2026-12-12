@@ -97,7 +97,8 @@ class _ImportListing {
 }
 
 class OwnerImportPage extends StatefulWidget {
-  const OwnerImportPage({super.key});
+  const OwnerImportPage({super.key, this.embedded = false});
+  final bool embedded;
 
   @override
   State<OwnerImportPage> createState() => _OwnerImportPageState();
@@ -491,7 +492,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
     if (!mounted || approved != true || db.auth.currentUser?.id != ownerId) return;
     setState(() { busy = true; progress = 'Đang kiểm tra quyền đăng…'; });
     try {
-      if (await db.rpc('is_passy_owner') != true) throw const FormatException('Tài khoản thiếu quyền chủ Passy.');
+      if (await db.rpc('has_permission', params: {'permission': 'data.import'}) != true) throw const FormatException('Tài khoản chưa được cấp quyền nhập dữ liệu.');
       for (final row in rows) {
         for (var index = row.paths.length; index < row.photoCount; index++) {
           if (!mounted || db.auth.currentUser?.id != ownerId) return;
@@ -536,7 +537,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
 
   @override
   Widget build(BuildContext context) => PopScope(canPop: !busy, child: Scaffold(
-    appBar: AppBar(title: const Text('Đăng tin hàng loạt')),
+    appBar: widget.embedded ? null : AppBar(title: const Text('Đăng tin hàng loạt')),
     body: PageBody(maxWidth: 820, children: [
       const Text('Dùng tab đầu của Excel hoặc dán link đúng tab Google Sheets. Mỗi dòng là một tin và tối đa 50 tin mỗi lô.'),
       const SizedBox(height: 8),

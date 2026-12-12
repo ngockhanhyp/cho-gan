@@ -39,6 +39,7 @@ part 'neighborhood.dart';
 part 'trust.dart';
 part 'trade_preview.dart';
 part 'owner_console.dart';
+part 'admin_shell.dart';
 part 'staff_permissions.dart';
 part 'owner_data.dart';
 part 'owner_import.dart';
@@ -465,7 +466,7 @@ class ChoGan extends StatelessWidget {
         return MaterialPageRoute(settings: settings, builder: (_) => DonationPage(registerOnOpen: n == '/donation-register'));
       }
       if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentLandingPage());
-      if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const OwnerConsole());
+      if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const AdminShell());
       if (isListingAddress(n)) return _listingLinkRoute(settings);
       return null;
     },

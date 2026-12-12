@@ -1,7 +1,10 @@
 part of 'cloud_app.dart';
 
 class OwnerConsole extends StatefulWidget {
-  const OwnerConsole({super.key});
+  const OwnerConsole({super.key, this.embedded = false, this.initialSection});
+  /// Hiển thị trong khung Quản trị: chỉ vẽ nội dung của một mục.
+  final bool embedded;
+  final String? initialSection;
   @override
   State<OwnerConsole> createState() => _OwnerConsoleState();
 }
@@ -25,7 +28,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     if (uid == null) { perms = {}; return; }
     perms = List<String>.from(await db.rpc('my_permissions') as List).toSet();
     final allowed = allowedSections;
-    if (allowed.isNotEmpty && !allowed.contains(section)) section = allowed.first;
+    if (!widget.embedded && allowed.isNotEmpty && !allowed.contains(section)) section = allowed.first;
   }
   late final StreamSubscription<AuthState> auth;
 
@@ -49,6 +52,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   @override
   void initState() {
     super.initState();
+    section = widget.initialSection ?? section;
     rows = loadPermissions().then((_) {
       if (mounted) setState(() {});
       return fetch();
@@ -183,7 +187,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => widget.embedded ? buildBody(context) : Scaffold(
     appBar: AppBar(title: const Text('Quản trị Passy'), actions: [
       if (uid != null && can('staff.manage')) TextButton.icon(
         icon: const Icon(Icons.badge_outlined),
@@ -198,7 +202,11 @@ class _OwnerConsoleState extends State<OwnerConsole> {
           MaterialPageRoute(builder: (_) => const OwnerDataPage())),
       ),
     ]),
-    body: uid == null ? Center(child: FilledButton(
+    body: buildBody(context),
+  );
+
+  Widget buildBody(BuildContext context) =>
+    uid == null ? Center(child: FilledButton(
       onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const Login())),
       child: const Text('Đăng nhập quản trị'),
     )) : FutureBuilder<List<dynamic>>(
@@ -213,13 +221,13 @@ class _OwnerConsoleState extends State<OwnerConsole> {
         const allSections = {'Tin đăng':Icons.storefront_outlined,'Thành viên':Icons.people_outline,
           'Hội thoại':Icons.forum_outlined,'Nhật ký':Icons.history};
         final sections = {for (final e in allSections.entries) if (allowedSections.contains(e.key)) e.key: e.value};
-        if (sections.isEmpty) return const Center(child: Padding(
+        if (sections.isEmpty && !widget.embedded) return const Center(child: Padding(
           padding: EdgeInsets.all(24),
           child: Text('Tài khoản chưa được cấp quyền trong khu quản trị. Liên hệ Chủ sàn để được cấp vai trò.'),
         ));
         final content = Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 960),
           child: ListView(padding: const EdgeInsets.all(16), children: [
-            if (!desktop) Wrap(spacing: 8, runSpacing: 6, children: [
+            if (!desktop && !widget.embedded) Wrap(spacing: 8, runSpacing: 6, children: [
               if (can('reports.handle')) ActionChip(
                 avatar: const Icon(Icons.flag_outlined),
                 label: const Text('Báo cáo'),
@@ -232,6 +240,10 @@ class _OwnerConsoleState extends State<OwnerConsole> {
 
             ]),
             const SizedBox(height: 18),
+            if (widget.embedded && thread != null)
+              Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                onPressed: () => select('Hội thoại'),
+                icon: const Icon(Icons.arrow_back), label: const Text('Danh sách hội thoại'))),
             Text(thread == null ? section : 'Nội dung hội thoại', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 12),
             if (thread == null) TextFormField(
@@ -292,7 +304,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
             ]),
           ]),
         ));
-        if (!desktop) return content;
+        if (!desktop || widget.embedded) return content;
         return Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           SizedBox(width:226, child: Material(color:Theme.of(context).colorScheme.surfaceContainerLow,
             child:ListView(padding:const EdgeInsets.symmetric(vertical:16,horizontal:8),children:[
@@ -309,6 +321,5 @@ class _OwnerConsoleState extends State<OwnerConsole> {
           Expanded(child:content),
         ]);
       },
-    ),
-  );
+    );
 }

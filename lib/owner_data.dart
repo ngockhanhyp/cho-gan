@@ -43,7 +43,8 @@ String _ownerCsvCell(String value) {
 }
 
 class OwnerDataPage extends StatefulWidget {
-  const OwnerDataPage({super.key});
+  const OwnerDataPage({super.key, this.embedded = false});
+  final bool embedded;
 
   @override
   State<OwnerDataPage> createState() => _OwnerDataPageState();
@@ -242,7 +243,7 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Quản trị dữ liệu'), actions: [
+    appBar: widget.embedded ? null : AppBar(title: const Text('Quản trị dữ liệu'), actions: [
       if (kIsWeb && ownerId != null) IconButton(
         tooltip: 'Đăng tin hàng loạt',
         icon: const Icon(Icons.playlist_add),

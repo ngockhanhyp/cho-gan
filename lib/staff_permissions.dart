@@ -24,6 +24,8 @@ class StaffSummary {
   bool get canAdmin => owner || permissions.any(adminPermissions.contains);
   bool get isStaff => owner || reports || consignments || passyBadge || permissions.isNotEmpty;
   int get total => pendingReports + pendingConsignments;
+  bool get hasConsole => owner || canAdmin || reports || consignments ||
+      permissions.any((p) => p != 'listings.passy_badge');
 
   static Future<StaffSummary> load() async {
     final result = await db.rpc('passy_staff_summary') as Map;
@@ -210,7 +212,8 @@ Future<void> editMemberRoles(BuildContext context, String memberId, String name)
 
 /// Trang Nhân sự: danh sách người giữ vai trò, thêm người mới, vai trò và nhật ký.
 class StaffRolesPage extends StatefulWidget {
-  const StaffRolesPage({super.key});
+  const StaffRolesPage({super.key, this.embedded = false});
+  final bool embedded;
   @override
   State<StaffRolesPage> createState() => _StaffRolesPageState();
 }
@@ -248,12 +251,17 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
   Widget build(BuildContext context) => DefaultTabController(
     length: 3,
     child: Scaffold(
-      appBar: AppBar(
+      appBar: widget.embedded ? null : AppBar(
         title: const Text('Nhân sự và phân quyền'),
         bottom: const TabBar(tabs: [Tab(text: 'Nhân sự'), Tab(text: 'Vai trò'), Tab(text: 'Nhật ký')]),
         actions: [IconButton(tooltip: 'Tải lại', onPressed: refresh, icon: const Icon(Icons.refresh))],
       ),
-      body: FutureBuilder<List<List<Map>>>(
+      body: Column(children: [
+        if (widget.embedded) Row(children: [
+          const Expanded(child: TabBar(tabs: [Tab(text: 'Nhân sự'), Tab(text: 'Vai trò'), Tab(text: 'Nhật ký')])),
+          IconButton(tooltip: 'Tải lại', onPressed: refresh, icon: const Icon(Icons.refresh)),
+        ]),
+        Expanded(child: FutureBuilder<List<List<Map>>>(
         future: data,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
@@ -331,7 +339,8 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
             ]),
           ]);
         },
-      ),
+      )),
+      ]),
     ),
   );
 }
