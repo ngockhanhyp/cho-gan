@@ -425,7 +425,8 @@ class StatusBadge extends StatelessWidget {
 
 class ChoGan extends StatelessWidget {
   final String? authMessage;
-  const ChoGan({super.key, this.authMessage});
+  final bool startInRecovery;
+  const ChoGan({super.key, this.authMessage, this.startInRecovery = false});
   @override
   Widget build(BuildContext c) => ValueListenableBuilder<Locale>(
     valueListenable: PassyLocale.current,
@@ -469,13 +470,14 @@ class ChoGan extends StatelessWidget {
       if (isListingAddress(n)) return _listingLinkRoute(settings);
       return null;
     },
-    home: Home(authMessage: authMessage),
+    home: Home(authMessage: authMessage, startInRecovery: startInRecovery),
   ));
 }
 
 class Home extends StatefulWidget {
   final String? authMessage;
-  const Home({super.key, this.authMessage});
+  final bool startInRecovery;
+  const Home({super.key, this.authMessage, this.startInRecovery = false});
   @override
   State<Home> createState() => _Home();
 }
@@ -561,6 +563,11 @@ class _Home extends State<Home> {
       if (mounted && isWide(context)) unawaited(requestFirstVisitLocation());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => maybeIntroducePassy());
+    if (widget.startInRecovery) {
+      // The recovery event fires inside Supabase.initialize, before this
+      // listener exists, so the password form is opened from the startup flag.
+      WidgetsBinding.instance.addPostFrameCallback((_) => openPasswordRecovery());
+    }
     if (widget.authMessage != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) notice(context, widget.authMessage!);
@@ -581,16 +588,20 @@ class _Home extends State<Home> {
         WidgetsBinding.instance.addPostFrameCallback((_) => maybeIntroducePassy());
       }
       if (state.event == AuthChangeEvent.passwordRecovery) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const PasswordRecoveryPage()),
-          );
-        });
+        WidgetsBinding.instance.addPostFrameCallback((_) => openPasswordRecovery());
       }
     }, onError: (Object error) {
       if (mounted) notice(context, socialAuthErrorMessage(error));
     });
+  }
+
+  bool recoveryOpen = false;
+  void openPasswordRecovery() {
+    if (!mounted || recoveryOpen || db.auth.currentSession == null) return;
+    recoveryOpen = true;
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const PasswordRecoveryPage()))
+        .whenComplete(() => recoveryOpen = false);
   }
 
   @override

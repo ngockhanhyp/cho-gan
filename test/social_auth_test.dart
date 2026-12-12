@@ -262,4 +262,47 @@ void main() {
     expect(t.takeException(), isNull);
     await t.runAsync(() => Supabase.instance.client.auth.signOut());
   });
+
+  group('Email password recovery link', () {
+    test('same-browser recovery code opens the new-password form', () {
+      final link = classifyPassyEmailLink(
+        Uri.parse('https://passy.id.vn/?code=abc'),
+        'verifier/passwordRecovery',
+      );
+      expect(link.isRecovery, isTrue);
+      expect(link.message, isNull);
+    });
+
+    test('plain sign-in code is not treated as recovery', () {
+      final link = classifyPassyEmailLink(
+        Uri.parse('https://passy.id.vn/?code=abc'),
+        'verifier/signedIn',
+      );
+      expect(link.isRecovery, isFalse);
+    });
+
+    test('code opened in another browser explains what to do', () {
+      final link = classifyPassyEmailLink(
+        Uri.parse('https://passy.id.vn/?code=abc'),
+        null,
+      );
+      expect(link.isRecovery, isFalse);
+      expect(link.message, contains('trình duyệt'));
+    });
+
+    test('pages without a code are untouched', () {
+      final link = classifyPassyEmailLink(Uri.parse('https://passy.id.vn/'), null);
+      expect(link.isRecovery, isFalse);
+      expect(link.message, isNull);
+    });
+
+    test('expired link gets a clear message', () {
+      expect(
+        socialCallbackMessage(
+          Uri.parse('https://passy.id.vn/#error=access_denied&error_code=otp_expired'),
+        ),
+        contains('hết hạn'),
+      );
+    });
+  });
 }
