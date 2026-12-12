@@ -67,6 +67,11 @@ String _date(Object? iso) {
   return t == null ? '' : '${t.day.toString().padLeft(2, '0')}/${t.month.toString().padLeft(2, '0')}/${t.year}';
 }
 
+String staffLevelLabel(Object? level) {
+  final l = (level as num?)?.toInt() ?? 5;
+  return l == 0 ? 'Cấp 0 · Chủ sàn' : l >= 5 ? 'Chưa xếp cấp' : 'Cấp $l';
+}
+
 Future<String?> _askReason(BuildContext context, String title) async {
   var input = '';
   return showDialog<String>(
@@ -95,6 +100,9 @@ Future<void> editMemberRoles(BuildContext context, String memberId, String name)
     final permissionList = List<Map>.from(catalog['permissions'] as List);
     final members = List<Map>.from(await db.rpc('staff_members_list') as List);
     final current = members.where((m) => m['user_id'] == memberId).firstOrNull;
+    final myLevel = ((await db.rpc('my_staff_level')) as num?)?.toInt() ?? 5;
+    var level = (current?['level'] as num?)?.toInt() ?? 5;
+    final canManage = current == null || current['can_manage'] == true;
     final held = {for (final r in (current?['roles'] as List? ?? const [])) (r as Map)['role'] as String};
     final heldPermissions = {for (final r in (current?['permissions'] as List? ?? const [])) (r as Map)['permission'] as String};
     if (!context.mounted) return;
@@ -110,7 +118,35 @@ Future<void> editMemberRoles(BuildContext context, String memberId, String name)
           children: [
             if (current?['root_owner'] == true)
               const Text('Tài khoản này là Chủ sàn gốc, không thể đổi quyền tại đây.')
+            else if (!canManage)
+              const Text('Bạn chỉ quản lý được người ở cấp thấp hơn cấp của bạn.')
             else ...[
+              const Text('Cấp bậc quản trị', style: TextStyle(fontWeight: FontWeight.w700)),
+              Row(children: [
+                Expanded(child: DropdownButton<int>(
+                  isExpanded: true, value: level,
+                  items: [
+                    for (final l in [for (var i = 1; i <= 5; i++) i].where((l) => l > myLevel))
+                      DropdownMenuItem(value: l, child: Text(staffLevelLabel(l))),
+                  ],
+                  onChanged: (v) async {
+                    if (v == null || v == level) return;
+                    final reason = await _askReason(dialog, 'Lý do đổi cấp bậc');
+                    if (reason == null) return;
+                    try {
+                      await db.rpc('staff_set_level', params: {
+                        'member': memberId, 'new_level': v >= 5 ? null : v, 'reason': reason});
+                      update(() => level = v);
+                      if (context.mounted) notice(context, 'Đã đổi cấp bậc.');
+                    } catch (e) {
+                      if (context.mounted) notice(context, friendly(e));
+                    }
+                  },
+                )),
+              ]),
+              const Text('Mỗi cấp chỉ quản lý được người ở cấp thấp hơn mình. Quyền phân quyền chỉ cấp cho cấp 1 đến 3.',
+                style: TextStyle(fontSize: 12, color: muted)),
+              const Divider(),
               const Text('Vai trò đang giữ', style: TextStyle(fontWeight: FontWeight.w700)),
               if (held.isEmpty) const Text('Chưa có vai trò nào.'),
               for (final r in held)
@@ -293,7 +329,7 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
               ),
               const Divider(height: 32),
               for (final m in members) ListTile(
-                title: Text('${m['name']}${m['root_owner'] == true ? ' · Chủ sàn gốc' : ''}'),
+                title: Text('${m['name']} · ${staffLevelLabel(m['level'])}${m['suspended'] == true ? ' · đã khóa' : ''}'),
                 subtitle: Text([
                   '${m['email'] ?? ''}',
                   for (final r in (m['roles'] as List))
@@ -302,8 +338,8 @@ class _StaffRolesPageState extends State<StaffRolesPage> {
                     '${roleName('perm:${(r as Map)['permission']}')}${r['expires_at'] == null ? '' : ' (đến ${_date(r['expires_at'])})'}',
                 ].where((x) => x.isNotEmpty).join('\n')),
                 isThreeLine: (m['roles'] as List).isNotEmpty || (m['permissions'] as List).isNotEmpty,
-                trailing: m['root_owner'] == true ? null : const Icon(Icons.edit_outlined),
-                onTap: m['root_owner'] == true ? null : () async {
+                trailing: m['can_manage'] == true ? const Icon(Icons.edit_outlined) : null,
+                onTap: m['can_manage'] != true ? null : () async {
                   await editMemberRoles(context, m['user_id'] as String, '${m['name']}');
                   if (mounted) refresh();
                 },
