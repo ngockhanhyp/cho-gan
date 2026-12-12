@@ -519,6 +519,10 @@ class _Chat extends State<Chat> {
       if (pendingImage == media) pendingImage = null;
       error = null;
     });
+    if (!widget.preview) {
+      unawaited(offerPassyNotifications(context,
+          'Bật thông báo để biết ngay khi người kia trả lời, kể cả khi bạn đã đóng trang.'));
+    }
   }
 
   Future<void> _pickImage() async {
