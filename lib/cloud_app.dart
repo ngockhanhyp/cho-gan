@@ -859,8 +859,8 @@ class _Home extends State<Home> {
                   label: tr('Trò chuyện'),
                 ),
                 NavigationDestination(
-                  icon: staffCountBadge(staff.total, const Icon(Icons.person_outline)),
-                  selectedIcon: staffCountBadge(staff.total, const Icon(Icons.person)),
+                  icon: staffCountBadge(staff.total, Icon(staff.hasConsole ? Icons.admin_panel_settings_outlined : Icons.person_outline)),
+                  selectedIcon: staffCountBadge(staff.total, Icon(staff.hasConsole ? Icons.admin_panel_settings : Icons.person)),
                   label: tr('Của tôi'),
                 ),
               ],
@@ -918,6 +918,16 @@ class _Home extends State<Home> {
       icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: Icon(icon)),
     );
 
+  Widget adminHeaderIcon() => headerIcon(
+    label: 'Trung tâm quản trị',
+    icon: Icons.space_dashboard_outlined,
+    count: staff.total,
+    action: () async {
+      await Navigator.pushNamed(context, '/admin');
+      if (mounted) await refreshStaff();
+    },
+  );
+
   Widget storyShortcut() => TextButton.icon(
     onPressed: showPassyStory,
     style: TextButton.styleFrom(
@@ -952,8 +962,10 @@ class _Home extends State<Home> {
                       storyShortcut(),
                       headerIcon(label: 'Trò chuyện', icon: Icons.chat_bubble_outline,
                         action: () => go(2), selected: false, count: inboxUpdates.unreadCount),
+                      if (staff.hasConsole) adminHeaderIcon(),
                       headerIcon(label: db.auth.currentUser == null ? 'Đăng nhập' : 'Của tôi',
-                        icon: Icons.person_outline, action: () => go(3), selected: page == 3, count: staff.total),
+                        icon: staff.hasConsole ? Icons.admin_panel_settings_outlined : Icons.person_outline,
+                        action: () => go(3), selected: page == 3),
                       const SizedBox(width: 8),
                       FilledButton.icon(onPressed: compose, icon: const Icon(Icons.add, size: 20),
                         label: const PassyText('Đăng tin')),
@@ -966,6 +978,7 @@ class _Home extends State<Home> {
                         alignment: Alignment.centerRight,
                         child: FittedBox(fit: BoxFit.scaleDown, child: storyShortcut()),
                       )),
+                      if (staff.hasConsole) adminHeaderIcon(),
                     ],
             ),
           ),

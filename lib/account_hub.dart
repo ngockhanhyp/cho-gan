@@ -231,6 +231,7 @@ extension _AccountHub on _Home {
                   if (mounted) await refreshStaff();
                 },
                 count: staff.total,
+                highlight: true,
               ),
             ],
           ),
@@ -459,12 +460,14 @@ class _AccountMenuAction {
     this.onTap, {
     this.count = 0,
     this.color,
+    this.highlight = false,
   });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final int count;
   final Color? color;
+  final bool highlight;
 }
 
 class _AccountMenuGroup extends StatelessWidget {
@@ -485,16 +488,29 @@ class _AccountMenuGroup extends StatelessWidget {
                 children: [
                   for (final (index, item) in items.indexed) ...[
                     if (index > 0) const Divider(height: 1, indent: 52),
-                    ListTile(
-                      leading: Icon(item.icon, color: item.color),
-                      title: PassyText(
-                        item.label,
-                        style: TextStyle(color: item.color),
+                    Container(
+                      decoration: item.highlight
+                          ? const BoxDecoration(
+                              gradient: LinearGradient(colors: [
+                                Color(0xFFFFE3E3), Color(0xFFFFF0D9), Color(0xFFFFFBD6),
+                                Color(0xFFE2F6E3), Color(0xFFDDF0FF), Color(0xFFEBE0FF),
+                              ]),
+                            )
+                          : null,
+                      child: ListTile(
+                        leading: Icon(item.icon, color: item.color),
+                        title: PassyText(
+                          item.label,
+                          style: TextStyle(
+                            color: item.color,
+                            fontWeight: item.highlight ? FontWeight.w800 : null,
+                          ),
+                        ),
+                        trailing: item.count > 0
+                            ? Badge(backgroundColor: const Color(0xFFD32F2F), label: Text('${item.count}'))
+                            : const Icon(Icons.chevron_right, color: muted),
+                        onTap: item.onTap,
                       ),
-                      trailing: item.count > 0
-                          ? Badge(label: Text('${item.count}'))
-                          : const Icon(Icons.chevron_right, color: muted),
-                      onTap: item.onTap,
                     ),
                   ],
                 ],
