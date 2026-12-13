@@ -513,6 +513,7 @@ class _Home extends State<Home> {
   String? staffAccount;
   StaffSummary staff = const StaffSummary();
   bool staffLoaded = false;
+  bool staffAnnounced = false;
   int staffRequest = 0;
 
   Future<void> refreshStaff({bool announce = false}) async {
@@ -523,23 +524,34 @@ class _Home extends State<Home> {
         staffAccount = uid;
         staff = const StaffSummary();
         staffLoaded = false;
+        staffAnnounced = false;
       });
     }
     if (uid == null) return;
     try {
       final current = await StaffSummary.load();
       if (!mounted || version != staffRequest || db.auth.currentUser?.id != uid) return;
-      final updates = [
-        if (current.reports && current.pendingReports > staff.pendingReports) 'báo cáo',
-        if (current.consignments && current.pendingConsignments > staff.pendingConsignments) 'yêu cầu ký gửi',
-      ];
-      if (announce && staffLoaded && updates.isNotEmpty) {
-        notice(context, 'Có ${updates.join(' và ')} mới cần xử lý.');
-      }
+      final newReports = current.reports && current.pendingReports > staff.pendingReports;
+      final newConsignments = current.consignments && current.pendingConsignments > staff.pendingConsignments;
+      final updates = [if (newReports) 'báo cáo', if (newConsignments) 'yêu cầu ký gửi'];
       setState(() {
         staff = current;
         staffLoaded = true;
       });
+      setInboxBadge(inboxUpdates.unreadCount + current.total);
+      if (announce && updates.isNotEmpty && staffAnnounced) {
+        final message = 'Có ${updates.join(' và ')} mới cần xử lý.';
+        final section = newReports && !newConsignments ? 'reports' : newConsignments && !newReports ? 'consignments' : 'overview';
+        playInboxSound();
+        if (ModalRoute.of(context)?.isCurrent ?? false) {
+          notice(context, 'Quản trị: $message', action: SnackBarAction(
+            label: 'Xem',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AdminShell(initial: section))),
+          ));
+        }
+        await showInboxNotification(message, title: 'Quản trị Passy', thread: 'admin:$section');
+      }
+      staffAnnounced = true;
     } catch (_) {
       // Retain the latest counts through a temporary connection failure.
     }
@@ -559,7 +571,7 @@ class _Home extends State<Home> {
     refresh();
     inboxUpdates.start();
     unawaited(refreshStaff());
-    staffTimer = Timer.periodic(const Duration(seconds: 20), (_) => refreshStaff(announce: true));
+    staffTimer = Timer.periodic(const Duration(seconds: 8), (_) => refreshStaff(announce: true));
     if (kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && isWide(context)) unawaited(requestFirstVisitLocation());
     });
@@ -862,6 +874,7 @@ class _Home extends State<Home> {
                   icon: staffCountBadge(staff.total, Icon(staff.hasConsole ? Icons.admin_panel_settings_outlined : Icons.person_outline)),
                   selectedIcon: staffCountBadge(staff.total, Icon(staff.hasConsole ? Icons.admin_panel_settings : Icons.person)),
                   label: tr('Của tôi'),
+                  tooltip: staff.hasConsole ? tr('Tài khoản quản trị') : null,
                 ),
               ],
             ),
@@ -918,16 +931,6 @@ class _Home extends State<Home> {
       icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: Icon(icon)),
     );
 
-  Widget adminHeaderIcon() => headerIcon(
-    label: 'Trung tâm quản trị',
-    icon: Icons.space_dashboard_outlined,
-    count: staff.total,
-    action: () async {
-      await Navigator.pushNamed(context, '/admin');
-      if (mounted) await refreshStaff();
-    },
-  );
-
   Widget storyShortcut() => TextButton.icon(
     onPressed: showPassyStory,
     style: TextButton.styleFrom(
@@ -962,10 +965,9 @@ class _Home extends State<Home> {
                       storyShortcut(),
                       headerIcon(label: 'Trò chuyện', icon: Icons.chat_bubble_outline,
                         action: () => go(2), selected: false, count: inboxUpdates.unreadCount),
-                      if (staff.hasConsole) adminHeaderIcon(),
-                      headerIcon(label: db.auth.currentUser == null ? 'Đăng nhập' : 'Của tôi',
+                      headerIcon(label: db.auth.currentUser == null ? 'Đăng nhập' : staff.hasConsole ? 'Tài khoản quản trị' : 'Của tôi',
                         icon: staff.hasConsole ? Icons.admin_panel_settings_outlined : Icons.person_outline,
-                        action: () => go(3), selected: page == 3),
+                        action: () => go(3), selected: page == 3, count: staff.total),
                       const SizedBox(width: 8),
                       FilledButton.icon(onPressed: compose, icon: const Icon(Icons.add, size: 20),
                         label: const PassyText('Đăng tin')),
@@ -978,7 +980,6 @@ class _Home extends State<Home> {
                         alignment: Alignment.centerRight,
                         child: FittedBox(fit: BoxFit.scaleDown, child: storyShortcut()),
                       )),
-                      if (staff.hasConsole) adminHeaderIcon(),
                     ],
             ),
           ),
