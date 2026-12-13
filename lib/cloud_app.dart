@@ -39,6 +39,9 @@ part 'neighborhood.dart';
 part 'trust.dart';
 part 'trade_preview.dart';
 part 'owner_console.dart';
+part 'admin_people.dart';
+part 'admin_shell.dart';
+part 'root_data.dart';
 part 'staff_permissions.dart';
 part 'owner_data.dart';
 part 'owner_import.dart';
@@ -465,7 +468,7 @@ class ChoGan extends StatelessWidget {
         return MaterialPageRoute(settings: settings, builder: (_) => DonationPage(registerOnOpen: n == '/donation-register'));
       }
       if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentLandingPage());
-      if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const OwnerConsole());
+      if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const AdminShell());
       if (isListingAddress(n)) return _listingLinkRoute(settings);
       return null;
     },
@@ -3257,7 +3260,7 @@ class _Detail extends State<Detail> {
   final mediaPager = PageController();
   bool saved = false;
   bool savingFavorite = false;
-  String? verifiedOwner, verifiedModerator;
+  String? verifiedOwner, verifiedModerator, verifiedEditor, verifiedRemover;
   late final StreamSubscription<AuthState> detailAuth;
 
   Future<void> _checkOwnerAccess() async {
@@ -3267,11 +3270,15 @@ class _Detail extends State<Detail> {
       final roles = await Future.wait([
         db.rpc('is_passy_owner'),
         db.rpc('is_moderator'),
+        db.rpc('has_permission', params: {'permission': 'listings.moderate'}),
+        db.rpc('has_permission', params: {'permission': 'listings.delete'}),
       ]);
       if (mounted && db.auth.currentUser?.id == uid) {
         setState(() {
           verifiedOwner = roles[0] == true ? uid : null;
-          verifiedModerator = roles.contains(true) ? uid : null;
+          verifiedModerator = roles[0] == true || roles[1] == true ? uid : null;
+          verifiedEditor = roles[2] == true ? uid : null;
+          verifiedRemover = roles[3] == true ? uid : null;
         });
       }
     } catch (_) {
@@ -3307,7 +3314,7 @@ class _Detail extends State<Detail> {
       final nextUser = db.auth.currentUser?.id;
       if (mounted && currentUser != nextUser) {
         currentUser = nextUser;
-        setState(() { verifiedOwner = null; verifiedModerator = null; });
+        setState(() { verifiedOwner = null; verifiedModerator = null; verifiedEditor = null; verifiedRemover = null; });
         if (widget.item['_version'] != null) {
           Navigator.maybePop(context);
         } else {
@@ -3593,7 +3600,7 @@ class _Detail extends State<Detail> {
     final uid = db.auth.currentUser?.id;
     final mine = uid != null && uid == x['owner_id'];
     final readOnly = listingReadOnly(x);
-    final canModerate = uid != null && verifiedModerator == uid;
+    final canModerate = uid != null && verifiedRemover == uid;
     final wide = isWide(c);
     final seller = x['profiles']?['name'] ?? 'Thành viên';
     final description = x['description'] as String? ?? '';
@@ -3798,8 +3805,8 @@ class _Detail extends State<Detail> {
             : null,
         title: const PassyText('Chi tiết món đồ'),
         actions: [
-          if (verifiedOwner != null && verifiedOwner == db.auth.currentUser?.id)
-            IconButton(tooltip: 'Sửa tin với quyền chủ Passy', onPressed: _editAsOwner,
+          if (verifiedEditor != null && verifiedEditor == db.auth.currentUser?.id)
+            IconButton(tooltip: 'Sửa tin (quản trị)', onPressed: _editAsOwner,
               icon: const Icon(Icons.admin_panel_settings_outlined)),
           if (!readOnly)
             IconButton(tooltip: tr('Sao chép liên kết'), onPressed: share, icon: const Icon(Icons.ios_share)),

@@ -595,7 +595,8 @@ class _MemberPage extends State<MemberPage> {
 }
 
 class ModerationPage extends StatefulWidget {
-  const ModerationPage({super.key});
+  const ModerationPage({super.key, this.embedded = false});
+  final bool embedded;
   @override
   State<ModerationPage> createState() => _ModerationPage();
 }
@@ -708,7 +709,7 @@ class _ModerationPage extends State<ModerationPage> {
 
   @override
   Widget build(BuildContext c) => Scaffold(
-    appBar: AppBar(title: const PassyText('Quản trị báo cáo'), actions: [
+    appBar: widget.embedded ? null : AppBar(title: const PassyText('Quản trị báo cáo'), actions: [
       if (reopenQueueAvailable)
         IconButton(
           tooltip: tr('Yêu cầu mở lại trò chuyện'),
@@ -721,6 +722,12 @@ class _ModerationPage extends State<ModerationPage> {
         : ListView(
             padding: const EdgeInsets.all(24),
             children: [
+              if (widget.embedded && reopenQueueAvailable)
+                Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                  onPressed: openReopenQueue,
+                  icon: const Icon(Icons.lock_open),
+                  label: const PassyText('Yêu cầu mở lại trò chuyện'),
+                )),
               if (error != null) PassyText(error!),
               if (reports.isEmpty && error == null)
                 const PassyText('Không có báo cáo chờ xử lý.'),

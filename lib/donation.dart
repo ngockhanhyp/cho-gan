@@ -60,9 +60,11 @@ class DonationPage extends StatefulWidget {
     this.preview = false,
     this.manage = false,
     this.registerOnOpen = false,
+    this.embedded = false,
   });
   final bool preview;
   final bool manage;
+  final bool embedded;
   final bool registerOnOpen;
 
   @override
@@ -126,9 +128,9 @@ class _DonationPageState extends State<DonationPage> {
       );
     }
     final uid = db.auth.currentUser?.id;
-    if (_manage && (uid == null || await db.rpc('is_passy_owner') != true)) {
+    if (_manage && (uid == null || await db.rpc('has_permission', params: {'permission': 'donations.manage'}) != true)) {
       throw const FormatException(
-        'Chỉ chủ tài khoản quản trị Passy có quyền điều phối.',
+        'Tài khoản chưa được cấp quyền điều phối quyên góp.',
       );
     }
     const campaignFields =
@@ -592,7 +594,7 @@ class _DonationPageState extends State<DonationPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
+    appBar: widget.embedded ? null : AppBar(
       title: PassyText(_manage ? 'Điều phối quyên góp' : 'Quyên góp'),
       actions: [
         if (!widget.preview && !_manage && kIsWeb)

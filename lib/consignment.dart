@@ -1,8 +1,10 @@
 part of 'cloud_app.dart';
 
 class ConsignmentPage extends StatefulWidget {
-  const ConsignmentPage({super.key, this.staffQueue = false, this.historyOnly = false, this.embedded = false});
+  const ConsignmentPage({super.key, this.staffQueue = false, this.historyOnly = false, this.embedded = false, this.adminPanel = false});
   final bool embedded;
+  /// Hiển thị trong khung Quản trị: không vẽ thanh tiêu đề riêng.
+  final bool adminPanel;
   final bool staffQueue;
   final bool historyOnly;
   @override
@@ -116,7 +118,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
         if (!['42P01','PGRST205'].contains(e.code)) rethrow;
         enabled = false;
       }
-      final canPayout = enabled && allowed && await db.rpc('is_passy_owner') == true;
+      final canPayout = enabled && allowed && await db.rpc('has_permission', params: {'permission': 'consignments.payout'}) == true;
       final query = db.from('consignment_requests').select(enabled ? '*,consignment_operations(*)' : '*');
       final scoped = allowed ? query : query.eq('owner_id', uid!);
       final ordered = scoped.order('created_at', ascending: false).order('id');
@@ -259,7 +261,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       ]);
     }
     return Scaffold(
-    appBar: AppBar(
+    appBar: widget.adminPanel ? null : AppBar(
       title: PassyText(widget.staffQueue ? 'Phê duyệt ký gửi' : widget.historyOnly ? 'Đơn ký gửi của tôi' : 'Ký gửi tại Passy'),
       actions: [
         if (widget.historyOnly)

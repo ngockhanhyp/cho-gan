@@ -1,68 +1,110 @@
-# Passy V1 — bản thử nội bộ
+# Passy
 
-## Mở và cài
-- Web (domain chính): https://passy.id.vn/ — cần CNAME và cấu hình Pages; bản cũ https://ngockhanhyp.github.io/cho-gan/ không còn được build với base path mới.
-- Tên miền dự kiến: https://passy.id.vn (đang chờ cấu hình DNS CNAME).
-- Web trên máy phát triển: http://127.0.0.1:8788
-- APK: outputs/ChoGan-v1-android-arm64.apk (sau khi build).
-- GitHub Actions tự build và deploy web khi cập nhật code liên quan.
-- Trang GitHub Pages hiện công khai; đăng ký/email xác nhận cần URL redirect và SMTP Supabase được cấu hình phù hợp.
-- Android kết nối cùng Supabase với web, cần Internet.
+Passy là sàn mua bán đồ cũ theo khu vực, cho phép giao dịch trực tiếp miễn phí. Web và Android dùng chung một mã nguồn Flutter, cùng một tài khoản và cùng một cơ sở dữ liệu Supabase.
 
-## Có trong V1
-- Tài khoản email/mật khẩu; xác nhận email của Supabase.
-- Tin đăng có ảnh thật (tối đa 5 MB), khu vực, danh mục, giá, mô tả; sửa nội dung, đặt trạng thái đang bán/đang hẹn/đã bán/ẩn.
-- Tìm kiếm và lọc; yêu thích đồng bộ tài khoản.
-- Hội thoại riêng theo món hàng; kiểm tra tin mới mỗi 3 giây khi mở hội thoại.
-- Lịch hẹn: đề xuất, bên kia chấp nhận, hủy, hai bên xác nhận hoàn tất.
-- Đánh giá chỉ sau giao dịch đã được cả hai bên xác nhận; hồ sơ phản hồi.
-- Chặn liên hệ mới, báo cáo tin; quản trị viên ẩn tin và đóng báo cáo; nhật ký quản trị trong DB.
-- Cộng đồng bằng mã mời, bảng tin chỉ thành viên đọc/đăng; mã mời không đồng nghĩa xác minh cư trú.
-- Web và Android dùng chung mã nguồn, tài khoản và dữ liệu.
+- Trang chính: https://passy.id.vn/
+- Bản thử (staging): https://passy.id.vn/test/
 
-## Chạy / build
-SDK hiện tại: C:/Users/vanma/dev/flutter (Flutter 3.47 / Dart 3.13).
+## Quy tắc làm việc (quan trọng)
 
-```powershell
+Xem thêm `AGENTS.md`.
+
+1. Mọi thay đổi làm trên nhánh `staging` trước. Nhánh này được phục vụ tại `/test/`.
+2. Chỉ đưa lên `main` (trang chính) khi chủ dự án nói rõ "áp dụng lên main".
+3. Web bản thử và web chính đều dùng **cùng một Supabase thật** và tài khoản thật. Một thao tác ghi từ bản nào cũng ảnh hưởng cả hai.
+4. Thay đổi cơ sở dữ liệu (migration SQL, Edge Function, mã bí mật) không tự lên production khi merge mã. Cần chủ dự án duyệt và áp dụng riêng. Thử thay đổi không tương thích trên một backend riêng dùng một lần.
+
+## Tính năng hiện có
+
+**Mua bán**
+- Tài khoản email/mật khẩu, đăng nhập Google và Facebook, quên và đặt lại mật khẩu.
+- Đăng tin nhiều ảnh (tối đa 5 MB mỗi ảnh), có video, chụp ảnh bằng camera Passy trên web; sửa tin; trạng thái đang bán, đang hẹn, đã bán, ẩn.
+- Tìm kiếm, lọc theo danh mục, khu vực hành chính Việt Nam, gợi ý tìm kiếm trên màn hình rộng.
+- Bản đồ chợ: xem tin theo vùng bản đồ đang hiển thị, tin gần bạn, dạng lưới hoặc danh sách.
+- Yêu thích đồng bộ theo tài khoản.
+- Chat riêng theo từng món (có ảnh, trả lời, biểu cảm), lịch hẹn gặp (đề xuất, chấp nhận, hủy, hai bên xác nhận hoàn tất).
+- Đánh giá chỉ sau giao dịch đã được hai bên xác nhận.
+- Chặn liên hệ, báo cáo tin; tin đã xóa chuyển sang chế độ chỉ đọc.
+- Thông báo trên web khi đang mở ứng dụng.
+
+**Cộng đồng và dịch vụ**
+- Cộng đồng chung cư vào bằng mã mời, bảng tin và trả lời bài. Mã mời không đồng nghĩa với xác minh cư trú.
+- Ký gửi: gửi đồ cho Passy bán hộ, có kho, lô hàng, quy trình xử lý và hoa hồng tối đa 450.000 đ mỗi món.
+- Quyên góp đồ cũ (trang `quyen-gop`).
+- Trang giới thiệu Passy, phòng trưng bày, điều khoản, quyền riêng tư.
+- Ba ngôn ngữ: Việt, Anh, Hàn (xem `docs/languages.md`).
+
+**Quản trị**
+- Chủ sàn: bảng điều khiển, xem và xuất dữ liệu (CSV, Google Sheets), nhập tin hàng loạt, ủy quyền nhân viên (báo cáo, ký gửi, huy hiệu Passy).
+- Quản trị được xác định bằng bảng `admin_emails` riêng có RLS và email đã được Supabase xác nhận, không dùng `user_metadata`.
+
+## Công nghệ
+
+| Thành phần | Dùng |
+| --- | --- |
+| Ứng dụng | Flutter (Dart ^3.13.5), web và Android |
+| Backend | Supabase: Postgres + RLS, Auth, Storage, Edge Functions (Singapore, gói Free) |
+| Bản đồ và địa điểm | flutter_map, Goong, Google Maps/Places |
+| Web tĩnh | HTML/CSS/JS trong `web/` (trang giới thiệu, ký gửi, quyên góp, quản trị, SEO) |
+| Hosting | GitHub Pages, tự động build và deploy bằng GitHub Actions |
+
+## Cấu trúc thư mục
+
+- `lib/`: mã Dart của ứng dụng. `main.dart` là điểm vào trực tuyến, `cloud_app.dart` là phần lõi, `demo_main.dart` là bản mẫu cục bộ tách riêng (không dùng dữ liệu thật).
+- `web/`: trang tĩnh, JavaScript phụ trợ, hình ảnh các trang giới thiệu.
+- `supabase/`: migration SQL (đánh số `001` đến `026`, sau đó theo thời gian) và Edge Function `owner-sheet-export`.
+- `test/`: kiểm thử Flutter. `tool/`: công cụ phụ (sinh bản dịch, tạo trang SEO, server cục bộ, kiểm tra đăng nhập mạng xã hội).
+- `locales/`: bản dịch Anh và Hàn. `docs/`: tài liệu ngôn ngữ, đăng nhập mạng xã hội, hiệu ứng trang giới thiệu.
+- `android/`, `assets/`: phần Android và tài nguyên.
+
+## Chạy và build
+
+Cần Flutter stable có Dart từ 3.13.5 trở lên.
+
+```bash
 flutter pub get
-flutter test
 flutter analyze
-flutter build web --no-web-resources-cdn --no-wasm-dry-run
-node tool/serve.cjs
+flutter test
+flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
+node tool/serve.cjs                       # phục vụ bản build web ở http://127.0.0.1:8788
 flutter build apk --release --target-platform android-arm64
 ```
 
-Điểm vào mặc định lib/main.dart là bản trực tuyến. lib/demo_main.dart là bản mẫu cục bộ tách riêng. Không đưa dữ liệu mẫu vào DB thật.
+Một số khóa bản đồ truyền qua `--dart-define`: `PASSY_GOOGLE_MAPS_KEY`, `PASSY_PLACES_KEY`, `PASSY_GOONG_TILES_KEY`, `PASSY_GOONG_PLACES_KEY`. Quy trình deploy lấy các giá trị này từ biến và secret của GitHub. Khi chạy cục bộ không có khóa, phần bản đồ và tìm địa điểm có thể bị giới hạn.
 
-## Máy chủ
-Supabase project yfqvfkmbvaaujheiivuz, Singapore, gói Free. Migration trong supabase/ đã áp dụng qua SQL Editor. Không chạy lại các migration đã áp dụng. Khóa publishable được phép nằm trong ứng dụng; không đưa service-role key hoặc mật khẩu DB vào mã nguồn.
+## Deploy
 
-Quản trị dùng bảng admin_emails riêng với RLS. Email cấu hình phải được Supabase xác nhận. Không sử dụng user_metadata để cấp quyền quản trị. Chưa có cơ chế mời thêm quản trị trong app.
+`.github/workflows/deploy-web.yml` chạy khi có thay đổi trong `lib/`, `web/`, `assets/`, `tool/seo/` hoặc `pubspec`, và chạy hằng ngày lúc 03:00 giờ Việt Nam để cập nhật trang SEO từ tin công khai.
+- Build chạy từ `main`. Mỗi lần build tạo trang chính và nhúng thêm bản staging vào `/test/`.
+- Đẩy lên `staging` sẽ kích hoạt build từ `main`, vì vậy bản `/test/` chỉ cập nhật sau khi workflow trên `main` chạy.
+- Hiện quy trình **chưa chạy `flutter analyze` và `flutter test`** trước khi deploy.
+- Tên miền: `web/CNAME` chứa `passy.id.vn`, `base href` là `/`.
 
-## Kiểm chứng 26/11/2026
-- 5 bài Flutter test: định dạng giá, feed điện thoại, yêu cầu đăng nhập trước đăng tin, validation email/mật khẩu, cộng đồng yêu cầu đăng nhập, liên kết tin không tồn tại và bản demo (một số bài gộp nhiều assertion).
-- Kiểm thử transaction/rollback trực tiếp trên Supabase: quyền sửa tin, người ngoài không đọc/chèn chat, không tự chấp nhận lời hẹn, đánh giá sớm bị từ chối, hai bên hoàn tất thì đã bán, chặn gửi tin mới.
-- Kiểm thử cộng đồng: người ngoài không xem/đăng, mã mời đúng cho phép tham gia; tài khoản thường không thể gọi quản trị.
-- Dữ liệu kiểm thử DB đã rollback.
-- Web đã được mở trên Chrome và kiểm tra trang feed/đăng nhập. Chưa xác nhận end-to-end bằng hai thiết bị thật.
-- Commit `4e83e94` đã được build và deploy qua GitHub Actions. Trang Pages và `flutter_bootstrap.js` đều trả HTTP 200; chưa kiểm tra đăng nhập/email trên domain tùy chỉnh.
+## Supabase
 
-## Giới hạn trước khi mời đông người
-- Chưa GPS, chưa xác thực cư trú/doanh nghiệp, không có huy hiệu/điểm tin cậy giả.
-- Chưa push khi đóng app, chat tải 100 tin gần nhất, feed 200 tin gần nhất; cần phân trang cho quy mô lớn.
-- Tin hiện một ảnh; chưa đổi ảnh trên tin đã đăng. Cộng đồng chưa bình luận, xóa bài/rời nhóm/đổi mã mời.
-- Luồng quên/reset mật khẩu web đã được thêm; cần xác nhận redirect URL và email thật. Chưa có xóa tài khoản tự phục vụ, rate-limit nghiệp vụ và chống spam nâng cao.
-- Email xác nhận dùng cấu hình Supabase hiện tại. Cần SMTP riêng và URL sản phẩm trước khi mở đăng ký đại trà.
-- Chưa phát hành Google Play/App Store; APK ký khóa thử, chỉ dùng pilot. iOS chưa build.
-- Chưa có analytics/monitoring vận hành đầy đủ, chính sách pháp lý hoàn chỉnh hay kiểm định an toàn sản phẩm thương mại.
-- `passy.id.vn`: tạo CNAME `passy` → `ngockhanhyp.github.io`; file `web/CNAME` chứa `passy.id.vn`; base href build là `/`; cập nhật Supabase Auth Site URL và Redirect allowlist có `https://passy.id.vn/`.
+- Project `yfqvfkmbvaaujheiivuz`. Khóa publishable được phép nằm trong ứng dụng (`lib/supabase_config.dart`). **Không** đưa service-role key hay mật khẩu cơ sở dữ liệu vào mã nguồn.
+- Migration được áp dụng thủ công qua SQL Editor. Không chạy lại migration đã áp dụng.
+- Tính năng xuất Google Sheets cần: chạy `supabase/20261206010000_owner_export_media.sql`, đưa Edge Function `owner-sheet-export` lên, và cài 3 secret `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` (phạm vi `drive.file`). Nếu chưa cấu hình, nút xuất sẽ báo chưa kết nối Google Drive.
+- Ảnh camera Passy trong tin đăng cần migration `20261206000000_allow_passy_capture_gallery_paths.sql`.
+- Đăng nhập mạng xã hội: xem `docs/social-login-setup.md`. Supabase Auth cần Site URL `https://passy.id.vn/` và Redirect URLs có `https://passy.id.vn/**`.
 
-## Thiết lập tên miền passy.id.vn (việc cần làm ngoài mã nguồn)
-1. DNS tại nhà cung cấp .id.vn: bản ghi `CNAME` `passy` → `ngockhanhyp.github.io` (nếu dùng apex `passy.id.vn` thì tạo 4 bản ghi A: 185.199.108.153, .109.153, .110.153, .111.153).
-2. GitHub repo → Settings → Pages: Source = GitHub Actions, Custom domain = `passy.id.vn`, bật Enforce HTTPS sau khi chứng chỉ cấp xong.
-3. Supabase → Authentication → URL Configuration: Site URL `https://passy.id.vn/`, Redirect URLs thêm `https://passy.id.vn/**`.
-4. Merge nhánh vào `main` để workflow build và deploy.
-Trang tĩnh đã có sẵn: `/privacy.html`, `/terms.html`, `/robots.txt`, `/sitemap.xml`.
+## Kiểm chứng gần nhất (12/12/2026)
 
-## Benchmark 당근
-Bám theo cốt lõi địa phương, giao dịch trực tiếp miễn phí, tin dạng danh sách ảnh/giá, chat gắn món, lịch hẹn và phản hồi. Sử dụng tên/biểu tượng/mã nguồn riêng. Chưa đạt tương đương toàn bộ tính năng, chất lượng và quy mô của 당근.
+- `flutter test`: 38 bài, tất cả đạt.
+- `flutter analyze`: 0 lỗi, còn các cảnh báo gợi ý (một số mã thừa và cảnh báo `setState` trong file `part`).
+- `flutter build web` thành công.
+- Chưa kiểm tra đầy đủ end-to-end (đăng nhập, chat, ký gửi) trên hai thiết bị thật.
+
+## Giới hạn đã biết
+
+- Chưa có thanh toán online. Giao dịch là gặp trực tiếp.
+- Chưa có thông báo đẩy khi đóng ứng dụng.
+- Danh sách chưa phân trang: trang chủ 200 tin mới nhất, cộng đồng 100 bài, chat 100 tin gần nhất, trả lời bài 200.
+- Chưa xác thực cư trú hay doanh nghiệp. Chưa có xóa tài khoản tự phục vụ, giới hạn tần suất nghiệp vụ và chống spam nâng cao.
+- Email xác nhận dùng cấu hình Supabase mặc định. Cần SMTP riêng trước khi mở đăng ký đại trà.
+- APK ký khóa thử, chỉ dùng thử nội bộ. Chưa phát hành Google Play, chưa có bản iOS.
+- Ít kiểm thử tự động so với kích thước mã (khoảng 21.000 dòng Dart), chưa có giám sát vận hành.
+
+## Tham chiếu sản phẩm
+
+Passy bám theo cốt lõi của chợ địa phương kiểu 당근 (Daangn): giao dịch trực tiếp miễn phí, tin dạng ảnh và giá, chat gắn với món hàng, lịch hẹn và phản hồi. Tên, biểu tượng và mã nguồn là của riêng Passy. Passy chưa đạt tương đương toàn bộ tính năng và quy mô của 당근.

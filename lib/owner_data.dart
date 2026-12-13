@@ -43,7 +43,8 @@ String _ownerCsvCell(String value) {
 }
 
 class OwnerDataPage extends StatefulWidget {
-  const OwnerDataPage({super.key});
+  const OwnerDataPage({super.key, this.embedded = false});
+  final bool embedded;
 
   @override
   State<OwnerDataPage> createState() => _OwnerDataPageState();
@@ -57,6 +58,7 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
   String? ownerId;
   late Future<Map<String, dynamic>> data;
   late final StreamSubscription<AuthState> auth;
+  bool canDelete = false;
 
   Future<Map<String, dynamic>> _rpc(String operation, [Map<String, dynamic> args = const {}]) async {
     return Map<String, dynamic>.from(await db.rpc('owner_data', params: {
@@ -69,6 +71,9 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
   void initState() {
     super.initState();
     data = _rpc('list');
+    db.rpc('has_permission', params: {'permission': 'data.delete'}).then((v) {
+      if (mounted) setState(() => canDelete = v == true);
+    }).catchError((_) {});
     ownerId = db.auth.currentUser?.id;
     auth = db.auth.onAuthStateChange.listen((_) {
       if (mounted && db.auth.currentUser?.id != ownerId) {
@@ -150,7 +155,7 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
         ))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Đóng')),
-          if (schema['deletable'] == true)
+          if (schema['deletable'] == true && canDelete)
             TextButton(onPressed: () => Navigator.pop(dialog, 'delete'), child: const Text('Xóa bản ghi')),
           if (fields.isNotEmpty)
             FilledButton(
@@ -242,7 +247,7 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Quản trị dữ liệu'), actions: [
+    appBar: widget.embedded ? null : AppBar(title: const Text('Quản trị dữ liệu'), actions: [
       if (kIsWeb && ownerId != null) IconButton(
         tooltip: 'Đăng tin hàng loạt',
         icon: const Icon(Icons.playlist_add),

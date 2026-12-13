@@ -1,7 +1,10 @@
 part of 'cloud_app.dart';
 
 class OwnerConsole extends StatefulWidget {
-  const OwnerConsole({super.key});
+  const OwnerConsole({super.key, this.embedded = false, this.initialSection});
+  /// Hiển thị trong khung Quản trị: chỉ vẽ nội dung của một mục.
+  final bool embedded;
+  final String? initialSection;
   @override
   State<OwnerConsole> createState() => _OwnerConsoleState();
 }
@@ -11,16 +14,60 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   String? thread;
   int page = 0;
   late Future<List<dynamic>> rows;
+  Set<String> perms = {};
+  static const sectionPermissions = {
+    'Tin đăng': 'listings.moderate', 'Thành viên': 'members.view',
+    'Hội thoại': 'messages.read', 'Nhật ký': 'audit.view',
+  };
+  bool can(String permission) => perms.contains(permission);
+  List<String> get allowedSections =>
+      [for (final e in sectionPermissions.entries) if (can(e.value)) e.key];
   String? get uid => db.auth.currentUser?.id;
+
+  Future<void> loadPermissions() async {
+    if (uid == null) { perms = {}; return; }
+    perms = List<String>.from(await db.rpc('my_permissions') as List).toSet();
+    final allowed = allowedSections;
+    if (!widget.embedded && allowed.isNotEmpty && !allowed.contains(section)) section = allowed.first;
+  }
   late final StreamSubscription<AuthState> auth;
 
   Future<List<dynamic>> fetch() async {
-    if (uid == null) return [];
-    return List.from(await db.rpc('owner_console', params: {
+    if (uid == null || !(allowedSections.contains(section) || (section == 'Tin nhắn' && can('messages.read')))) return [];
+    final list = List.from(await db.rpc('owner_console', params: {
       'section': section, 'page_no': page, 'target': thread,
       'reason': reason, 'search_term': query,
     }));
+    if (section == 'Tin đăng' && list.isNotEmpty) {
+      try {
+        final found = await db.from('listings').select('id,image_path')
+            .inFilter('id', [for (final x in list) x['row_id']]);
+        thumbs = {for (final x in found) '${x['id']}': '${x['image_path'] ?? ''}'};
+      } catch (_) {
+        thumbs = {};
+      }
+    }
+    if (section == 'Thành viên' && list.isNotEmpty) {
+      try {
+        people = Map<String, dynamic>.from(await db.rpc('staff_member_avatars',
+            params: {'ids': [for (final x in list) x['row_id']]}) as Map);
+      } catch (_) {
+        people = {};
+      }
+    }
+    if (section == 'Hội thoại' && list.isNotEmpty) {
+      try {
+        convs = Map<String, dynamic>.from(await db.rpc('staff_conversation_overview',
+            params: {'ids': [for (final x in list) x['row_id']]}) as Map);
+      } catch (_) {
+        convs = {};
+      }
+    }
+    return list;
   }
+
+  Map<String, String> thumbs = {};
+  Map<String, dynamic> people = {}, convs = {};
 
   void refresh() => setState(() => rows = fetch());
   void select(String value) {
@@ -34,12 +81,20 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   @override
   void initState() {
     super.initState();
-    rows = fetch();
+    section = widget.initialSection ?? section;
+    rows = loadPermissions().then((_) {
+      if (mounted) setState(() {});
+      return fetch();
+    });
     var previous = uid;
     auth = db.auth.onAuthStateChange.listen((_) {
       if (mounted && previous != uid) {
         previous = uid;
-        select('Tin đăng');
+        page = 0; query = ''; thread = null; reason = '';
+        setState(() => rows = loadPermissions().then((_) {
+          if (mounted) setState(() {});
+          return fetch();
+        }));
       }
     });
   }
@@ -72,6 +127,63 @@ class _OwnerConsoleState extends State<OwnerConsole> {
     thread = id;
     reason = result;
     select('Tin nhắn');
+  }
+
+  Future<void> setSuspension(Map row, bool suspend) async {
+    var input = '';
+    final reasonText = await showDialog<String>(context: context, builder: (c) => AlertDialog(
+      title: Text('${suspend ? 'Khóa' : 'Mở khóa'} tài khoản · ${row['label']}'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (suspend) const Text('Thành viên bị đăng xuất, không đăng nhập lại được và mất mọi quyền nhân sự. Có thể mở khóa sau.'),
+        TextField(maxLength: 300, autofocus: true,
+          decoration: const InputDecoration(labelText: 'Lý do (ít nhất 5 ký tự)'),
+          onChanged: (v) => input = v.trim()),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
+        FilledButton(onPressed: () { if (input.length >= 5) Navigator.pop(c, input); },
+          child: Text(suspend ? 'Khóa tài khoản' : 'Mở khóa')),
+      ],
+    ));
+    if (reasonText == null || !mounted) return;
+    try {
+      await db.rpc('staff_set_suspension', params: {'member': row['row_id'], 'suspend': suspend, 'reason': reasonText});
+      if (mounted) notice(context, suspend ? 'Đã khóa tài khoản.' : 'Đã mở khóa tài khoản.');
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    }
+  }
+
+  Future<void> deleteAccount(Map row) async {
+    var input = '', confirm = '';
+    final reasonText = await showDialog<String>(context: context, builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+      title: Text('Xóa tài khoản · ${row['label']}'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Không thể hoàn tác. Tài khoản chưa có dữ liệu sẽ bị xóa hẳn. Tài khoản đã có tin đăng hoặc tin nhắn sẽ bị ẩn danh hóa: '
+            'đổi tên thành "Tài khoản đã xóa", ẩn mọi tin, khóa vĩnh viễn. Không thể xóa người đang giữ quyền nhân sự.'),
+        TextField(maxLength: 300, autofocus: true,
+          decoration: const InputDecoration(labelText: 'Lý do (ít nhất 5 ký tự)'),
+          onChanged: (v) => set(() => input = v.trim())),
+        TextField(decoration: const InputDecoration(labelText: 'Gõ XÓA để xác nhận'),
+          onChanged: (v) => set(() => confirm = v.trim().toUpperCase())),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Hủy')),
+        FilledButton(
+          onPressed: input.length >= 5 && confirm == 'XÓA' ? () => Navigator.pop(c, input) : null,
+          child: const Text('Xóa tài khoản')),
+      ],
+    )));
+    if (reasonText == null || !mounted) return;
+    try {
+      final result = await db.rpc('staff_delete_account', params: {'member': row['row_id'], 'reason': reasonText}) as Map;
+      if (mounted) {
+        notice(context, result['mode'] == 'deleted' ? 'Đã xóa tài khoản.' : 'Tài khoản có dữ liệu nên đã được ẩn danh hóa và khóa vĩnh viễn.');
+        refresh();
+      }
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    }
   }
 
   Future<void> manage(Map row, String op) async {
@@ -136,16 +248,26 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => widget.embedded ? buildBody(context) : Scaffold(
     appBar: AppBar(title: const Text('Quản trị Passy'), actions: [
-      if (uid != null) TextButton.icon(
+      if (uid != null && can('staff.manage')) TextButton.icon(
+        icon: const Icon(Icons.badge_outlined),
+        label: const Text('Nhân sự'),
+        onPressed: () => Navigator.push(context,
+          MaterialPageRoute(builder: (_) => const StaffRolesPage())),
+      ),
+      if (uid != null && can('data.export')) TextButton.icon(
         icon: const Icon(Icons.storage_outlined),
         label: const Text('Dữ liệu'),
         onPressed: () => Navigator.push(context,
           MaterialPageRoute(builder: (_) => const OwnerDataPage())),
       ),
     ]),
-    body: uid == null ? Center(child: FilledButton(
+    body: buildBody(context),
+  );
+
+  Widget buildBody(BuildContext context) =>
+    uid == null ? Center(child: FilledButton(
       onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const Login())),
       child: const Text('Đăng nhập quản trị'),
     )) : FutureBuilder<List<dynamic>>(
@@ -157,23 +279,32 @@ class _OwnerConsoleState extends State<OwnerConsole> {
         ));
         final entries = snapshot.data ?? [];
         final desktop = MediaQuery.sizeOf(context).width >= 900;
-        const sections = {'Tin đăng':Icons.storefront_outlined,'Thành viên':Icons.people_outline,
+        const allSections = {'Tin đăng':Icons.storefront_outlined,'Thành viên':Icons.people_outline,
           'Hội thoại':Icons.forum_outlined,'Nhật ký':Icons.history};
+        final sections = {for (final e in allSections.entries) if (allowedSections.contains(e.key)) e.key: e.value};
+        if (sections.isEmpty && !widget.embedded) return const Center(child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Tài khoản chưa được cấp quyền trong khu quản trị. Liên hệ Chủ sàn để được cấp vai trò.'),
+        ));
         final content = Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 960),
           child: ListView(padding: const EdgeInsets.all(16), children: [
-            if (!desktop) Wrap(spacing: 8, runSpacing: 6, children: [
-              ActionChip(
+            if (!desktop && !widget.embedded) Wrap(spacing: 8, runSpacing: 6, children: [
+              if (can('reports.handle')) ActionChip(
                 avatar: const Icon(Icons.flag_outlined),
                 label: const Text('Báo cáo'),
                 onPressed: () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => const ModerationPage())),
               ),
-              for (final name in ['Tin đăng','Thành viên','Hội thoại','Nhật ký'])
+              for (final name in sections.keys)
                 ChoiceChip(label: Text(name), selected: section == name,
                   onSelected: (_) => select(name)),
 
             ]),
             const SizedBox(height: 18),
+            if (widget.embedded && thread != null)
+              Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+                onPressed: () => select('Hội thoại'),
+                icon: const Icon(Icons.arrow_back), label: const Text('Danh sách hội thoại'))),
             Text(thread == null ? section : 'Nội dung hội thoại', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 12),
             if (thread == null) TextFormField(
@@ -183,8 +314,20 @@ class _OwnerConsoleState extends State<OwnerConsole> {
               onFieldSubmitted: (v) { query = v.trim(); page = 0; refresh(); },
             ),
             if (thread != null) const ListTile(title: Text('Tin nhắn · mới nhất trước')),
-            for (final row in entries) ListTile(title: Text(row['label']),
-              subtitle: SelectableText(row['detail'] ?? ''),
+            for (final row in entries) ListTile(
+              leading: section == 'Tin đăng' ? ClipRRect(borderRadius: BorderRadius.circular(8),
+                child: ListingImage(path: thumbs['${row['row_id']}'] ?? '', size: 56))
+                : section == 'Thành viên' ? Avatar(name: '${row['label']}', size: 48,
+                    path: (people['${row['row_id']}'] as Map?)?['avatar'] as String?)
+                : section == 'Hội thoại' && convs['${row['row_id']}'] != null ? ClipRRect(borderRadius: BorderRadius.circular(8),
+                    child: ListingImage(path: '${((convs['${row['row_id']}'] as Map)['listing'] as Map)['image_path'] ?? ''}', size: 56))
+                : null,
+              title: Text(row['label']),
+              subtitle: section == 'Thành viên' && (people['${row['row_id']}'] as Map?)?['suspended'] == true
+                  ? Text('${row['detail'] ?? ''} · Đang bị khóa')
+                  : section == 'Hội thoại' && convs['${row['row_id']}'] != null
+                    ? Text('${row['detail'] ?? ''} · ${(convs['${row['row_id']}'] as Map)['message_count']} tin nhắn')
+                    : SelectableText(row['detail'] ?? ''),
               trailing: section == 'Tin đăng' ? PopupMenuButton<String>(
                 onSelected: (action) {
                   if (['Ẩn tin','Gỡ ẩn'].contains(action)) {
@@ -196,15 +339,45 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                 itemBuilder: (_) => [
                   const PopupMenuItem(value:'edit',child: Text('Sửa nội dung và giá')),
                   const PopupMenuItem(value:'remove_photo',child: Text('Gỡ ảnh khỏi tin')),
-                  const PopupMenuItem(value:'delete_listing',child: Text('Xóa tin đăng')),
+                  if (can('listings.delete')) const PopupMenuItem(value:'delete_listing',child: Text('Xóa tin đăng')),
                   for (final name in ['Ẩn tin', 'Gỡ ẩn'])
                     PopupMenuItem(value: name, child: Text(name)),
                 ],
-              ) : section == 'Thành viên' && row['row_id'] != uid
-                ? TextButton(onPressed: () => editMemberPermissions(context, row), child: const Text('Ủy quyền'))
-                : section == 'Tin nhắn' ? IconButton(tooltip:'Xóa tin nhắn',icon:const Icon(Icons.delete_outline),
-                onPressed:()=>manage(row,'delete_message')) : section == 'Hội thoại' ? const Icon(Icons.chevron_right) : null,
-              onTap: section == 'Hội thoại' ? () => perform(row['row_id'], 'Đọc hội thoại')
+              ) : section == 'Thành viên' && row['row_id'] != uid && (can('staff.manage') || can('members.suspend') || can('members.delete'))
+                ? PopupMenuButton<String>(
+                    tooltip: 'Thao tác thành viên',
+                    onSelected: (action) {
+                      if (action == 'roles') {
+                        editMemberRoles(context, row['row_id'] as String, row['label'] as String);
+                      } else if (action == 'delete') {
+                        deleteAccount(row);
+                      } else {
+                        setSuspension(row, action == 'suspend');
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      if (can('staff.manage')) const PopupMenuItem(value: 'roles', child: Text('Phân quyền')),
+                      if (can('members.suspend')) ...const [
+                        PopupMenuItem(value: 'suspend', child: Text('Khóa tài khoản')),
+                        PopupMenuItem(value: 'unsuspend', child: Text('Mở khóa tài khoản')),
+                      ],
+                      if (can('members.delete')) const PopupMenuItem(value: 'delete', child: Text('Xóa tài khoản…')),
+                    ],
+                  )
+                : section == 'Tin nhắn' ? (can('messages.delete') ? IconButton(tooltip:'Xóa tin nhắn',icon:const Icon(Icons.delete_outline),
+                onPressed:()=>manage(row,'delete_message')) : null) : section == 'Hội thoại' ? const Icon(Icons.chevron_right) : null,
+              onTap: section == 'Hội thoại' ? () async {
+                  final info = convs['${row['row_id']}'] as Map?;
+                  if (info == null) { perform(row['row_id'], 'Đọc hội thoại'); return; }
+                  final read = await Navigator.push<bool>(context, MaterialPageRoute(
+                    builder: (_) => _ConversationDetailPage(owner: this, id: row['row_id'], info: info)));
+                  if (read == true && mounted) perform(row['row_id'], 'Đọc hội thoại');
+                }
+                : section == 'Thành viên' && can('members.view') ? () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => _MemberDetailPage(
+                    owner: this, memberId: row['row_id'], name: row['label'])));
+                  if (mounted) refresh();
+                }
                 : section == 'Tin đăng' ? () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => ListingLink(id: row['row_id'])));
                   if (mounted) refresh();
@@ -218,21 +391,22 @@ class _OwnerConsoleState extends State<OwnerConsole> {
             ]),
           ]),
         ));
-        if (!desktop) return content;
+        if (!desktop || widget.embedded) return content;
         return Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           SizedBox(width:226, child: Material(color:Theme.of(context).colorScheme.surfaceContainerLow,
             child:ListView(padding:const EdgeInsets.symmetric(vertical:16,horizontal:8),children:[
               for(final entry in sections.entries)
                 ListTile(selected:section==entry.key || (entry.key=='Hội thoại' && thread!=null),
                   leading:Icon(entry.value),title:Text(entry.key),onTap:()=>select(entry.key)),
-              const Divider(),
-              ListTile(leading:const Icon(Icons.flag_outlined),title:const Text('Báo cáo'),
-                onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ModerationPage()))),
+              if (can('reports.handle')) ...[
+                const Divider(),
+                ListTile(leading:const Icon(Icons.flag_outlined),title:const Text('Báo cáo'),
+                  onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const ModerationPage()))),
+              ],
             ]))),
           const VerticalDivider(width:1),
           Expanded(child:content),
         ]);
       },
-    ),
-  );
+    );
 }
