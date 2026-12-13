@@ -871,8 +871,8 @@ class _Home extends State<Home> {
                   label: tr('Trò chuyện'),
                 ),
                 NavigationDestination(
-                  icon: staffCountBadge(staff.total, Icon(staff.hasConsole ? Icons.admin_panel_settings_outlined : Icons.person_outline)),
-                  selectedIcon: staffCountBadge(staff.total, Icon(staff.hasConsole ? Icons.admin_panel_settings : Icons.person)),
+                  icon: staffCountBadge(staff.total, (staff.hasConsole ? staffAccountIcon() : const Icon(Icons.person_outline))),
+                  selectedIcon: staffCountBadge(staff.total, (staff.hasConsole ? staffAccountIcon(selected: true) : const Icon(Icons.person))),
                   label: tr('Của tôi'),
                   tooltip: staff.hasConsole ? tr('Tài khoản quản trị') : null,
                 ),
@@ -920,7 +920,7 @@ class _Home extends State<Home> {
   );
 
   Widget headerIcon({required String label, required IconData icon,
-    required VoidCallback action, bool selected = false, int count = 0}) => IconButton(
+    required VoidCallback action, bool selected = false, int count = 0, Widget? iconWidget}) => IconButton(
       tooltip: tr(label),
       onPressed: action,
       isSelected: selected,
@@ -928,7 +928,7 @@ class _Home extends State<Home> {
         foregroundColor: selected ? brand : Colors.black87,
         backgroundColor: selected ? brandSoft : null,
       ),
-      icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: Icon(icon)),
+      icon: Badge(isLabelVisible: count > 0, label: Text('$count'), child: iconWidget ?? Icon(icon)),
     );
 
   Widget storyShortcut() => TextButton.icon(
@@ -966,7 +966,8 @@ class _Home extends State<Home> {
                       headerIcon(label: 'Trò chuyện', icon: Icons.chat_bubble_outline,
                         action: () => go(2), selected: false, count: inboxUpdates.unreadCount),
                       headerIcon(label: db.auth.currentUser == null ? 'Đăng nhập' : staff.hasConsole ? 'Tài khoản quản trị' : 'Của tôi',
-                        icon: staff.hasConsole ? Icons.admin_panel_settings_outlined : Icons.person_outline,
+                        icon: Icons.person_outline,
+                        iconWidget: staff.hasConsole ? staffAccountIcon(selected: page == 3) : null,
                         action: () => go(3), selected: page == 3, count: staff.total),
                       const SizedBox(width: 8),
                       FilledButton.icon(onPressed: compose, icon: const Icon(Icons.add, size: 20),

@@ -347,7 +347,7 @@ class _AdminOverviewState extends State<_AdminOverview> {
           borderRadius: BorderRadius.circular(20),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(s.owner ? 'Chào chủ sàn' : 'Chào bạn', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+          Text('Chào ${s.title ?? (s.owner ? 'Quản trị viên cấp cao' : 'Nhân sự Passy')}', style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
           const SizedBox(height: 6),
           Text(
             s.total > 0 ? 'Hôm nay có ${s.total} việc đang chờ bạn xử lý.' : 'Mọi việc đã xử lý xong. Không có gì đang chờ.',

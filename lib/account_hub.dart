@@ -484,6 +484,7 @@ class _AccountMenuGroup extends StatelessWidget {
             SectionTitle(title),
             Card(
               margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
                   for (final (index, item) in items.indexed) ...[
