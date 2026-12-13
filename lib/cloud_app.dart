@@ -39,6 +39,7 @@ part 'neighborhood.dart';
 part 'trust.dart';
 part 'trade_preview.dart';
 part 'owner_console.dart';
+part 'admin_people.dart';
 part 'admin_shell.dart';
 part 'root_data.dart';
 part 'staff_permissions.dart';
