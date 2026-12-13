@@ -71,6 +71,13 @@ class InboxUpdates {
       return;
     }
     if (db.auth.currentUser == null) return;
+    if (wanted.startsWith('admin:')) {
+      wantedThread = null;
+      unawaited(Navigator.push(home.context, MaterialPageRoute<void>(
+        builder: (_) => AdminShell(initial: wanted.substring(6)),
+      )));
+      return;
+    }
     final known = home.threads.any((row) => row['id'] == wanted);
     if (!known) {
       if (wantedTicks % 4 == 1) unawaited(load());
@@ -301,7 +308,7 @@ class InboxUpdates {
         }).toList();
       });
       home.inboxRevision.value++;
-      setInboxBadge(unreadCount);
+      setInboxBadge(unreadCount + home.staff.total);
       unawaited(ensurePush());
       final meetingChanged = previousMeetings != null && nextMeetings.entries.any((entry) =>
           hasUnreadMeeting(entry.key) && previousMeetings[entry.key] != entry.value);

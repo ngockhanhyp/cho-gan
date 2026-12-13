@@ -488,15 +488,8 @@ class _AccountMenuGroup extends StatelessWidget {
                 children: [
                   for (final (index, item) in items.indexed) ...[
                     if (index > 0) const Divider(height: 1, indent: 52),
-                    Container(
-                      decoration: item.highlight
-                          ? const BoxDecoration(
-                              gradient: LinearGradient(colors: [
-                                Color(0xFFFFE3E3), Color(0xFFFFF0D9), Color(0xFFFFFBD6),
-                                Color(0xFFE2F6E3), Color(0xFFDDF0FF), Color(0xFFEBE0FF),
-                              ]),
-                            )
-                          : null,
+                    _MovingRainbow(
+                      enabled: item.highlight,
                       child: ListTile(
                         leading: Icon(item.icon, color: item.color),
                         title: PassyText(
@@ -738,4 +731,58 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
       ),
     );
   }
+}
+
+/// Nền nhiều màu pastel chạy chậm, để mục quan trọng luôn tươi và dễ nhận ra.
+class _MovingRainbow extends StatefulWidget {
+  const _MovingRainbow({required this.enabled, required this.child});
+  final bool enabled;
+  final Widget child;
+  @override
+  State<_MovingRainbow> createState() => _MovingRainbowState();
+}
+
+class _MovingRainbowState extends State<_MovingRainbow> with SingleTickerProviderStateMixin {
+  late final AnimationController controller =
+      AnimationController(vsync: this, duration: const Duration(seconds: 8))..repeat();
+
+  static const colors = [
+    Color(0xFFFFD6D6), Color(0xFFFFE8C7), Color(0xFFFFF7C2),
+    Color(0xFFD5F2D8), Color(0xFFCFEAFF), Color(0xFFE4D8FF), Color(0xFFFFD6D6),
+  ];
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    return AnimatedBuilder(
+      animation: controller,
+      child: widget.child,
+      builder: (_, child) => DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: colors,
+            begin: Alignment.centerLeft,
+            end: const Alignment(0, 0),
+            tileMode: TileMode.repeated,
+            transform: _SlideGradient(controller.value),
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _SlideGradient extends GradientTransform {
+  const _SlideGradient(this.progress);
+  final double progress;
+  @override
+  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
+      Matrix4.translationValues(bounds.width / 2 * progress, 0, 0);
 }

@@ -42,7 +42,8 @@ const _adminGroups = [
 ];
 
 class AdminShell extends StatefulWidget {
-  const AdminShell({super.key});
+  const AdminShell({super.key, this.initial});
+  final String? initial;
   @override
   State<AdminShell> createState() => _AdminShellState();
 }
@@ -50,7 +51,7 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   StaffSummary? staff;
   String? error;
-  String current = 'overview';
+  late String current = widget.initial ?? 'overview';
 
   @override
   void initState() { super.initState(); reload(); }
