@@ -47,22 +47,6 @@ class StaffSummary {
   }
 }
 
-/// Biểu tượng tài khoản thường, thêm khiên nhỏ ở góc cho tài khoản quản trị.
-Widget staffAccountIcon({bool selected = false, double size = 24}) => SizedBox(
-  width: size + 6, height: size + 2,
-  child: Stack(clipBehavior: Clip.none, children: [
-    Icon(selected ? Icons.person : Icons.person_outline, size: size),
-    Positioned(
-      right: -2, bottom: -3,
-      child: Container(
-        decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-        padding: const EdgeInsets.all(0.5),
-        child: Icon(Icons.shield, size: size * 0.5, color: const Color(0xFF1565C0)),
-      ),
-    ),
-  ]),
-);
-
 Widget staffCountBadge(int count, Widget child) =>
     Badge(isLabelVisible: count > 0, label: Text('$count'), child: child);
 
