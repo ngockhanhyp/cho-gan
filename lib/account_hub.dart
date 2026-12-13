@@ -231,6 +231,7 @@ extension _AccountHub on _Home {
                   if (mounted) await refreshStaff();
                 },
                 count: staff.total,
+                highlight: true,
               ),
             ],
           ),
@@ -459,12 +460,14 @@ class _AccountMenuAction {
     this.onTap, {
     this.count = 0,
     this.color,
+    this.highlight = false,
   });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final int count;
   final Color? color;
+  final bool highlight;
 }
 
 class _AccountMenuGroup extends StatelessWidget {
@@ -481,20 +484,27 @@ class _AccountMenuGroup extends StatelessWidget {
             SectionTitle(title),
             Card(
               margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
                   for (final (index, item) in items.indexed) ...[
                     if (index > 0) const Divider(height: 1, indent: 52),
-                    ListTile(
-                      leading: Icon(item.icon, color: item.color),
-                      title: PassyText(
-                        item.label,
-                        style: TextStyle(color: item.color),
+                    _MovingRainbow(
+                      enabled: item.highlight,
+                      child: ListTile(
+                        leading: Icon(item.icon, color: item.color),
+                        title: PassyText(
+                          item.label,
+                          style: TextStyle(
+                            color: item.color,
+                            fontWeight: item.highlight ? FontWeight.w800 : null,
+                          ),
+                        ),
+                        trailing: item.count > 0
+                            ? Badge(backgroundColor: const Color(0xFFD32F2F), label: Text('${item.count}'))
+                            : const Icon(Icons.chevron_right, color: muted),
+                        onTap: item.onTap,
                       ),
-                      trailing: item.count > 0
-                          ? Badge(label: Text('${item.count}'))
-                          : const Icon(Icons.chevron_right, color: muted),
-                      onTap: item.onTap,
                     ),
                   ],
                 ],
@@ -720,6 +730,56 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Nền aurora: hai đốm màu mềm trôi chậm sau nội dung, để mục quan trọng nổi bật mà không chói.
+class _MovingRainbow extends StatefulWidget {
+  const _MovingRainbow({required this.enabled, required this.child});
+  final bool enabled;
+  final Widget child;
+  @override
+  State<_MovingRainbow> createState() => _MovingRainbowState();
+}
+
+class _MovingRainbowState extends State<_MovingRainbow> with SingleTickerProviderStateMixin {
+  late final AnimationController controller =
+      AnimationController(vsync: this, duration: const Duration(seconds: 7))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  Widget blob(Alignment center, Color color) => Positioned.fill(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: center,
+          radius: 0.9,
+          colors: [color.withValues(alpha: 0.7), color.withValues(alpha: 0)],
+        ),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    return AnimatedBuilder(
+      animation: controller,
+      child: widget.child,
+      builder: (_, child) {
+        final t = Curves.easeInOut.transform(controller.value);
+        return Stack(children: [
+          const Positioned.fill(child: ColoredBox(color: Color(0xFFFDF7FF))),
+          blob(Alignment(-1.0 + 1.6 * t, -0.6 + 0.4 * t), const Color(0xFFFF9FBF)),
+          blob(Alignment(1.0 - 1.6 * t, 0.7 - 0.5 * t), const Color(0xFF9FD0FF)),
+          child!,
+        ]);
+      },
     );
   }
 }

@@ -1,4 +1,4 @@
-// Gửi Web Push cho người nhận tin nhắn / cập nhật lịch hẹn. Được gọi bởi trigger private.notify_push.
+// Gửi Web Push cho người nhận tin nhắn / lịch hẹn và nhân viên quản trị (báo cáo, ký gửi mới). Được gọi bởi trigger private.notify_push.
 // Khóa nằm trong Vault (push_webhook_secret, vapid_private_key) và đọc qua public.push_config(); khóa công khai: VAPID_PUBLIC_KEY.
 // Triển khai với verify_jwt = false (xác thực bằng header x-push-secret).
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -43,6 +43,24 @@ async function targets(kind: string, id: string) {
       body: clip(m.body),
     }];
   }
+  if (kind === 'report' || kind === 'consignment') {
+    const isReport = kind === 'report';
+    const { data: row, error: e4 } = isReport
+      ? await db.from('reports').select('reporter_id,reason,listings(title)').eq('id', id).maybeSingle()
+      : await db.from('consignment_requests').select('owner_id,title').eq('id', id).maybeSingle();
+    if (e4) errors.push(`${kind}:${e4.message}`);
+    if (!row) return [];
+    const { data: ids, error: e5 } = await db.rpc('push_staff_targets', { perm: isReport ? 'reports.handle' : 'consignments.handle' });
+    if (e5) errors.push(`staff:${e5.message}`);
+    const author = isReport ? (row as { reporter_id: string }).reporter_id : (row as { owner_id: string }).owner_id;
+    const body = isReport
+      ? clip(`${(row as { listings?: { title?: string } }).listings?.title ?? 'Tin đăng'}: ${(row as { reason: string }).reason}`)
+      : clip((row as { title: string }).title);
+    return ((ids ?? []) as string[]).filter((user) => user !== author).map((user) => ({
+      user, thread: isReport ? 'admin:reports' : 'admin:consignments',
+      title: isReport ? 'Báo cáo mới cần xử lý' : 'Yêu cầu ký gửi mới', body,
+    }));
+  }
   const { data: a, error: e3 } = await db.from('appointments')
     .select('status,proposer_id,conversation_id,buyer_done,seller_done,conversations(buyer_id,seller_id,listings(title))')
     .eq('id', id).maybeSingle();
@@ -65,7 +83,7 @@ Deno.serve(async (req) => {
     return new Response('forbidden', { status: 403 });
   }
   const { kind, id } = await req.json();
-  if (!['message', 'appointment'].includes(kind) || typeof id !== 'string') return new Response('bad request', { status: 400 });
+  if (!['message', 'appointment', 'report', 'consignment'].includes(kind) || typeof id !== 'string') return new Response('bad request', { status: 400 });
   let sent = 0;
   errors.length = 0;
   const list = await targets(kind, id);
