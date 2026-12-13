@@ -34,11 +34,23 @@ class _OwnerConsoleState extends State<OwnerConsole> {
 
   Future<List<dynamic>> fetch() async {
     if (uid == null || !(allowedSections.contains(section) || (section == 'Tin nhắn' && can('messages.read')))) return [];
-    return List.from(await db.rpc('owner_console', params: {
+    final list = List.from(await db.rpc('owner_console', params: {
       'section': section, 'page_no': page, 'target': thread,
       'reason': reason, 'search_term': query,
     }));
+    if (section == 'Tin đăng' && list.isNotEmpty) {
+      try {
+        final found = await db.from('listings').select('id,image_path')
+            .inFilter('id', [for (final x in list) x['row_id']]);
+        thumbs = {for (final x in found) '${x['id']}': '${x['image_path'] ?? ''}'};
+      } catch (_) {
+        thumbs = {};
+      }
+    }
+    return list;
   }
+
+  Map<String, String> thumbs = {};
 
   void refresh() => setState(() => rows = fetch());
   void select(String value) {
@@ -285,7 +297,10 @@ class _OwnerConsoleState extends State<OwnerConsole> {
               onFieldSubmitted: (v) { query = v.trim(); page = 0; refresh(); },
             ),
             if (thread != null) const ListTile(title: Text('Tin nhắn · mới nhất trước')),
-            for (final row in entries) ListTile(title: Text(row['label']),
+            for (final row in entries) ListTile(
+              leading: section == 'Tin đăng' ? ClipRRect(borderRadius: BorderRadius.circular(8),
+                child: ListingImage(path: thumbs['${row['row_id']}'] ?? '', size: 56)) : null,
+              title: Text(row['label']),
               subtitle: SelectableText(row['detail'] ?? ''),
               trailing: section == 'Tin đăng' ? PopupMenuButton<String>(
                 onSelected: (action) {
