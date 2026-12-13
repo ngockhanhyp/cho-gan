@@ -47,10 +47,27 @@ class _OwnerConsoleState extends State<OwnerConsole> {
         thumbs = {};
       }
     }
+    if (section == 'Thành viên' && list.isNotEmpty) {
+      try {
+        people = Map<String, dynamic>.from(await db.rpc('staff_member_avatars',
+            params: {'ids': [for (final x in list) x['row_id']]}) as Map);
+      } catch (_) {
+        people = {};
+      }
+    }
+    if (section == 'Hội thoại' && list.isNotEmpty) {
+      try {
+        convs = Map<String, dynamic>.from(await db.rpc('staff_conversation_overview',
+            params: {'ids': [for (final x in list) x['row_id']]}) as Map);
+      } catch (_) {
+        convs = {};
+      }
+    }
     return list;
   }
 
   Map<String, String> thumbs = {};
+  Map<String, dynamic> people = {}, convs = {};
 
   void refresh() => setState(() => rows = fetch());
   void select(String value) {
@@ -299,9 +316,18 @@ class _OwnerConsoleState extends State<OwnerConsole> {
             if (thread != null) const ListTile(title: Text('Tin nhắn · mới nhất trước')),
             for (final row in entries) ListTile(
               leading: section == 'Tin đăng' ? ClipRRect(borderRadius: BorderRadius.circular(8),
-                child: ListingImage(path: thumbs['${row['row_id']}'] ?? '', size: 56)) : null,
+                child: ListingImage(path: thumbs['${row['row_id']}'] ?? '', size: 56))
+                : section == 'Thành viên' ? Avatar(name: '${row['label']}', size: 48,
+                    path: (people['${row['row_id']}'] as Map?)?['avatar'] as String?)
+                : section == 'Hội thoại' && convs['${row['row_id']}'] != null ? ClipRRect(borderRadius: BorderRadius.circular(8),
+                    child: ListingImage(path: '${((convs['${row['row_id']}'] as Map)['listing'] as Map)['image_path'] ?? ''}', size: 56))
+                : null,
               title: Text(row['label']),
-              subtitle: SelectableText(row['detail'] ?? ''),
+              subtitle: section == 'Thành viên' && (people['${row['row_id']}'] as Map?)?['suspended'] == true
+                  ? Text('${row['detail'] ?? ''} · Đang bị khóa')
+                  : section == 'Hội thoại' && convs['${row['row_id']}'] != null
+                    ? Text('${row['detail'] ?? ''} · ${(convs['${row['row_id']}'] as Map)['message_count']} tin nhắn')
+                    : SelectableText(row['detail'] ?? ''),
               trailing: section == 'Tin đăng' ? PopupMenuButton<String>(
                 onSelected: (action) {
                   if (['Ẩn tin','Gỡ ẩn'].contains(action)) {
@@ -340,7 +366,18 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                   )
                 : section == 'Tin nhắn' ? (can('messages.delete') ? IconButton(tooltip:'Xóa tin nhắn',icon:const Icon(Icons.delete_outline),
                 onPressed:()=>manage(row,'delete_message')) : null) : section == 'Hội thoại' ? const Icon(Icons.chevron_right) : null,
-              onTap: section == 'Hội thoại' ? () => perform(row['row_id'], 'Đọc hội thoại')
+              onTap: section == 'Hội thoại' ? () async {
+                  final info = convs['${row['row_id']}'] as Map?;
+                  if (info == null) { perform(row['row_id'], 'Đọc hội thoại'); return; }
+                  final read = await Navigator.push<bool>(context, MaterialPageRoute(
+                    builder: (_) => _ConversationDetailPage(owner: this, id: row['row_id'], info: info)));
+                  if (read == true && mounted) perform(row['row_id'], 'Đọc hội thoại');
+                }
+                : section == 'Thành viên' && can('members.view') ? () async {
+                  await Navigator.push(context, MaterialPageRoute(builder: (_) => _MemberDetailPage(
+                    owner: this, memberId: row['row_id'], name: row['label'])));
+                  if (mounted) refresh();
+                }
                 : section == 'Tin đăng' ? () async {
                   await Navigator.push(context, MaterialPageRoute(builder: (_) => ListingLink(id: row['row_id'])));
                   if (mounted) refresh();
