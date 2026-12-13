@@ -9,6 +9,51 @@ const _importSeparators = {
   'title': ' ', 'description': '\n', 'area': ', ', 'image_url': '\n',
 };
 
+String _importKey(String text) {
+  const groups = {
+    'a': 'àáạảãâầấậẩẫăằắặẳẵ', 'e': 'èéẹẻẽêềếệểễ', 'i': 'ìíịỉĩ', 'o': 'òóọỏõôồốộổỗơờớợởỡ',
+    'u': 'ùúụủũưừứựửữ', 'y': 'ỳýỵỷỹ', 'd': 'đ',
+  };
+  var out = text.toLowerCase();
+  groups.forEach((plain, accented) {
+    for (final ch in accented.split('')) { out = out.replaceAll(ch, plain); }
+  });
+  return out.replaceAll(RegExp(r'[^a-z0-9]'), '');
+}
+
+const _importAliases = {
+  'title': ['tieude', 'ten', 'tenmondo', 'tensanpham', 'title', 'sanpham'],
+  'description': ['mota', 'description', 'noidung', 'chitiet'],
+  'price': ['gia', 'giadong', 'price', 'giaban'],
+  'category': ['danhmuc', 'category', 'loai'],
+  'area': ['khuvuc', 'area', 'diachi', 'diadiem'],
+  'image_url': ['linkanh', 'anh', 'hinhanh', 'imageurl', 'image', 'hinh'],
+};
+
+/// Đoán cột nào là trường nào theo tên cột (tiếng Việt hoặc tên trường), để người mới khỏi phải ghép tay.
+Map<String, int> _guessImportColumns(List<dynamic> header) {
+  final keys = [for (final cell in header) _importKey('${cell ?? ''}')];
+  final used = <int>{};
+  final result = <String, int>{};
+  for (final entry in _importAliases.entries) {
+    var found = keys.indexWhere((k) => k.isNotEmpty && entry.value.contains(k));
+    if (found < 0 || used.contains(found)) {
+      found = keys.indexWhere((k) => k.length >= 5 && entry.value.any((alias) => alias.length >= 5 && k.contains(alias)));
+    }
+    if (found >= 0 && !used.contains(found)) { result[entry.key] = found; used.add(found); }
+  }
+  return result;
+}
+
+String _csvLine(List<String> cells) =>
+    cells.map((c) => c.contains(RegExp(r'[",\n]')) ? '"${c.replaceAll('"', '""')}"' : c).join(',');
+
+const _importHeaderRow = ['Tiêu đề', 'Mô tả', 'Giá (đồng)', 'Danh mục', 'Khu vực', 'Link ảnh'];
+const _importExampleRows = [
+  ['Ghế gỗ còn mới', 'Ghế gỗ sồi, dùng 6 tháng, không trầy xước. Có thể xem hàng tại nhà.', '150000', 'Nội thất', 'Cầu Giấy', 'https://example.com/anh-ghe-1.jpg|https://example.com/anh-ghe-2.jpg'],
+  ['Nồi cơm điện Panasonic', 'Nồi 1,8 lít, còn bảo hành 3 tháng, đầy đủ phụ kiện.', '300k', 'Gia dụng', 'Hà Đông', 'https://example.com/anh-noi.jpg'],
+];
+
 String _importCell(Object? value) => value?.toString().replaceFirst('\uFEFF', '').trim() ?? '';
 
 String? _listingImageMime(Uint8List bytes) => switch (bytes) {
@@ -172,8 +217,14 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
       }
       showMapping = true;
       posted = 0;
+      final guess = _guessImportColumns(workbook.first);
+      guess.forEach((field, column) => mapping[field]!.add(column));
     });
-    _goToStep();
+    if (['title', 'description', 'price', 'image_url'].every((f) => mapping[f]!.isNotEmpty)) {
+      _makePreview();
+    } else {
+      _goToStep();
+    }
   }
 
   String _columnLabel(int index) {
@@ -535,18 +586,84 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
     }
   }
 
+  Widget _stepper() {
+    final current = source.isEmpty ? (posted > 0 ? 4 : 1) : showMapping ? 2 : 3;
+    const names = ['Chuẩn bị bảng', 'Ghép cột', 'Kiểm tra', 'Đăng'];
+    return Row(children: [
+      for (final (i, name) in names.indexed) ...[
+        if (i > 0) const Expanded(child: Divider(height: 1)),
+        Column(children: [
+          CircleAvatar(radius: 13, backgroundColor: i + 1 <= current ? brand : soft,
+            child: Text('${i + 1}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+              color: i + 1 <= current ? Colors.white : muted))),
+          const SizedBox(height: 4),
+          Text(name, style: TextStyle(fontSize: 11, fontWeight: i + 1 == current ? FontWeight.w800 : FontWeight.w400,
+            color: i + 1 == current ? ink : muted)),
+        ]),
+      ],
+    ]);
+  }
+
+  Widget _guide() {
+    Widget cell(String text, {bool head = false}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Text(text, style: TextStyle(fontSize: 12, fontWeight: head ? FontWeight.w800 : FontWeight.w400,
+        color: head ? ink : Colors.black87)));
+    return Card(child: ExpansionTile(
+      initiallyExpanded: source.isEmpty,
+      leading: const Icon(Icons.lightbulb_outline, color: brand),
+      title: const Text('Hướng dẫn nhanh: đăng nhiều tin trong vài phút', style: TextStyle(fontWeight: FontWeight.w700)),
+      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('1. Bấm "Tải mẫu có ví dụ" rồi mở bằng Excel hoặc Google Sheets.'),
+        const Text('2. Xóa hai dòng ví dụ, mỗi món đồ điền một dòng (tối đa 50 dòng mỗi lô).'),
+        const Text('3. Chọn tệp hoặc dán link Google Sheets bên dưới. Passy tự nhận cột nếu bạn giữ nguyên dòng tiêu đề.'),
+        const Text('4. Xem trước từng tin, sửa nếu cần rồi bấm đăng.'),
+        const SizedBox(height: 12),
+        const Text('Bảng mẫu', style: TextStyle(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        SingleChildScrollView(scrollDirection: Axis.horizontal, child: Table(
+          defaultColumnWidth: const IntrinsicColumnWidth(),
+          border: TableBorder.all(color: line),
+          children: [
+            TableRow(decoration: const BoxDecoration(color: brandSoft), children: [for (final h in _importHeaderRow) cell(h, head: true)]),
+            for (final row in _importExampleRows) TableRow(children: [
+              for (final (i, c) in row.indexed) cell(i == 1 && c.length > 32 ? '${c.substring(0, 32)}…' : i == 5 ? c.split('|').first : c),
+            ]),
+          ],
+        )),
+        const SizedBox(height: 12),
+        const Text('Mỗi cột điền thế nào', style: TextStyle(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        const Text('• Tiêu đề: 4–160 ký tự, ví dụ "Ghế gỗ còn mới".'),
+        const Text('• Mô tả: ít nhất 10 ký tự, nói rõ tình trạng và khuyết điểm.'),
+        const Text('• Giá: số nguyên bằng đồng (150000), hoặc viết gọn 300k, 1,5tr. Giá 0 là cho tặng.'),
+        Text('• Danh mục: ${categoryIcons.keys.where((k) => k != 'Tất cả').join(', ')}. Ghi sai hoặc bỏ trống thì Passy xếp vào "Khác" và bạn sửa lại được ở bước xem trước.'),
+        const Text('• Khu vực: ghi như trong bộ lọc trang chủ, ví dụ "Cầu Giấy", "Hà Đông". Thiếu thì chọn ở bước xem trước, hoặc đặt chung cho cả lô.'),
+        const Text('• Link ảnh: link https tới ảnh JPG/PNG/WebP (tối đa 5 MB). Nhiều ảnh thì ngăn cách bằng dấu |. Không có link thì chọn ảnh từ thiết bị ở bước xem trước.'),
+        const SizedBox(height: 8),
+        const Text('Mẹo: ảnh trên Google Drive cần mở quyền "Bất kỳ ai có đường liên kết" thì Passy mới đọc được.',
+          style: TextStyle(color: muted, fontSize: 12)),
+      ],
+    ));
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(canPop: !busy, child: Scaffold(
     appBar: widget.embedded ? null : AppBar(title: const Text('Đăng tin hàng loạt')),
     body: PageBody(maxWidth: 820, children: [
-      const Text('Dùng tab đầu của Excel hoặc dán link đúng tab Google Sheets. Mỗi dòng là một tin và tối đa 50 tin mỗi lô.'),
-      const SizedBox(height: 8),
-      const Text('Cột ảnh nhận link HTTPS trực tiếp. Phân cách nhiều link bằng dấu |. Giá 0 là cho tặng.'),
+      _stepper(),
+      const SizedBox(height: 12),
+      _guide(),
       const SizedBox(height: 12),
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(onPressed: busy ? null : () => downloadOwnerCsv('passy-mau-dang-tin.csv',
-          '\uFEFF${_importColumns.join(',')}\r\n'),
-          icon: const Icon(Icons.download), label: const Text('Tải mẫu cho Excel')),
+          '\uFEFF${_csvLine(_importHeaderRow)}\r\n'),
+          icon: const Icon(Icons.download), label: const Text('Tải mẫu trống')),
+        OutlinedButton.icon(onPressed: busy ? null : () => downloadOwnerCsv('passy-mau-dang-tin-co-vi-du.csv',
+          '\uFEFF${_csvLine(_importHeaderRow)}\r\n${_importExampleRows.map(_csvLine).join('\r\n')}\r\n'),
+          icon: const Icon(Icons.table_chart_outlined), label: const Text('Tải mẫu có ví dụ')),
         FilledButton.icon(onPressed: busy || submitted ? null : () => _read(false),
           icon: const Icon(Icons.upload_file), label: const Text('Chọn tệp XLSX hoặc CSV')),
       ]),
