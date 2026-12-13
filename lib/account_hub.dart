@@ -733,7 +733,7 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
   }
 }
 
-/// Nền nhiều màu pastel chạy chậm, để mục quan trọng luôn tươi và dễ nhận ra.
+/// Nền aurora: hai đốm màu mềm trôi chậm sau nội dung, để mục quan trọng nổi bật mà không chói.
 class _MovingRainbow extends StatefulWidget {
   const _MovingRainbow({required this.enabled, required this.child});
   final bool enabled;
@@ -744,12 +744,7 @@ class _MovingRainbow extends StatefulWidget {
 
 class _MovingRainbowState extends State<_MovingRainbow> with SingleTickerProviderStateMixin {
   late final AnimationController controller =
-      AnimationController(vsync: this, duration: const Duration(seconds: 8))..repeat();
-
-  static const colors = [
-    Color(0xFFFFD6D6), Color(0xFFFFE8C7), Color(0xFFFFF7C2),
-    Color(0xFFD5F2D8), Color(0xFFCFEAFF), Color(0xFFE4D8FF), Color(0xFFFFD6D6),
-  ];
+      AnimationController(vsync: this, duration: const Duration(seconds: 7))..repeat(reverse: true);
 
   @override
   void dispose() {
@@ -757,32 +752,33 @@ class _MovingRainbowState extends State<_MovingRainbow> with SingleTickerProvide
     super.dispose();
   }
 
+  Widget blob(Alignment center, Color color) => Positioned.fill(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: center,
+          radius: 0.9,
+          colors: [color.withValues(alpha: 0.7), color.withValues(alpha: 0)],
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (!widget.enabled) return widget.child;
     return AnimatedBuilder(
       animation: controller,
       child: widget.child,
-      builder: (_, child) => DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: colors,
-            begin: Alignment.centerLeft,
-            end: const Alignment(0, 0),
-            tileMode: TileMode.repeated,
-            transform: _SlideGradient(controller.value),
-          ),
-        ),
-        child: child,
-      ),
+      builder: (_, child) {
+        final t = Curves.easeInOut.transform(controller.value);
+        return Stack(children: [
+          const Positioned.fill(child: ColoredBox(color: Color(0xFFFDF7FF))),
+          blob(Alignment(-1.0 + 1.6 * t, -0.6 + 0.4 * t), const Color(0xFFFF9FBF)),
+          blob(Alignment(1.0 - 1.6 * t, 0.7 - 0.5 * t), const Color(0xFF9FD0FF)),
+          child!,
+        ]);
+      },
     );
   }
-}
-
-class _SlideGradient extends GradientTransform {
-  const _SlideGradient(this.progress);
-  final double progress;
-  @override
-  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
-      Matrix4.translationValues(bounds.width / 2 * progress, 0, 0);
 }
