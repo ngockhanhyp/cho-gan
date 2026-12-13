@@ -88,6 +88,15 @@ Future<bool> confirmDeleteListing(
   return false;
 }
 
+class _EditPhoto {
+  _EditPhoto.stored(this.path) : bytes = null, mime = null, captured = false;
+  _EditPhoto.fresh(this.bytes, this.mime, {this.captured = false}) : path = null;
+  final String? path;
+  final Uint8List? bytes;
+  final String? mime;
+  final bool captured;
+}
+
 class EditListing extends StatefulWidget {
   final Map<String, dynamic> item;
   final bool asOwner;
@@ -103,7 +112,16 @@ class _EditListing extends State<EditListing> {
   late bool acceptsOffers;
   String reason = '';
   final form = GlobalKey<FormState>();
-  bool busy = false;
+  bool busy = false, picking = false, photosReady = false;
+  final photos = <_EditPhoto>[];
+  List<String> originalPaths = [];
+  static const photoLimit = 10;
+
+  List<String> pathsOf(Map? row) => [
+    if ((row?['image_path'] as String?)?.isNotEmpty == true) row!['image_path'] as String,
+    ...((row?['additional_image_paths'] as List?) ?? const []).whereType<String>(),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -114,6 +132,24 @@ class _EditListing extends State<EditListing> {
     area = widget.item['area'] as String;
     status = widget.item['status'] as String;
     acceptsOffers = widget.item['accepts_offers'] == true;
+    loadPhotos();
+  }
+
+  Future<void> loadPhotos() async {
+    var paths = pathsOf(widget.item);
+    if (!widget.item.containsKey('additional_image_paths') && !widget.asOwner) {
+      try {
+        final row = await db.from('listings').select('image_path,additional_image_paths')
+            .eq('id', widget.item['id']).maybeSingle();
+        if (row != null) paths = pathsOf(row);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      originalPaths = paths;
+      photos..clear()..addAll(paths.map(_EditPhoto.stored));
+      photosReady = true;
+    });
   }
 
   @override
@@ -124,29 +160,100 @@ class _EditListing extends State<EditListing> {
     super.dispose();
   }
 
+  Future<PassyMediaFile> preparePhoto(PassyMediaFile photo) async {
+    if (photo.mime != 'image/jpeg' || photo.bytes.length <= 450000) return photo;
+    final resized = await encodeListingJpeg(photo.bytes, photo.mime, 1600, false);
+    return resized != null && resized.isNotEmpty && resized.length < photo.bytes.length
+        ? (bytes: resized, mime: photo.mime)
+        : photo;
+  }
+
+  Future<void> pick({bool camera = false}) async {
+    if (picking || busy || photos.length >= photoLimit) return;
+    setState(() => picking = true);
+    try {
+      if (camera) {
+        final photo = await capturePassyMedia();
+        if (photo == null || !mounted) return;
+        final prepared = await preparePhoto(photo);
+        if (mounted) setState(() => photos.add(_EditPhoto.fresh(prepared.bytes, prepared.mime, captured: kIsWeb)));
+        return;
+      }
+      final picked = await pickMixedPassyMedia(limit: photoLimit - photos.length, imagesOnly: true);
+      final prepared = <PassyMediaFile>[];
+      for (final file in picked.files.where((f) => f.mime.startsWith('image/')).take(photoLimit - photos.length)) {
+        if (!mounted) return;
+        prepared.add(await preparePhoto(file));
+      }
+      if (!mounted) return;
+      setState(() => photos.addAll(prepared.map((f) => _EditPhoto.fresh(f.bytes, f.mime))));
+      if (picked.skipped) notice(context, 'Ảnh nhận JPG, PNG hoặc WebP tối đa 5 MB.');
+    } on FormatException catch (e) {
+      if (mounted) notice(context, e.message);
+    } catch (e) {
+      if (mounted) notice(context, friendly(e));
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
   Future<void> save() async {
     if ((!widget.asOwner && listingReadOnly(widget.item)) || !form.currentState!.validate()) return;
+    if (!photosReady) { notice(context, 'Đang tải ảnh của tin, thử lại sau giây lát.'); return; }
+    if (photos.isEmpty) { notice(context, 'Tin cần ít nhất một ảnh.'); return; }
     setState(() => busy = true);
+    final uploaded = <String>[];
     try {
+      final uid = db.auth.currentUser!.id;
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final bucket = db.storage.from('listing-images');
+      final finalPaths = <String>[];
+      for (final (index, photo) in photos.indexed) {
+        if (photo.path != null) { finalPaths.add(photo.path!); continue; }
+        final bytes = photo.bytes!, mime = photo.mime!;
+        final extension = switch (mime) { 'image/png' => 'png', 'image/webp' => 'webp', _ => 'jpg' };
+        final origin = photo.captured ? '-passy-capture' : '';
+        var path = '$uid/$stamp-$index$origin.$extension';
+        if (index == 0) {
+          final thumbnail = await encodeListingJpeg(bytes, mime, 480, true);
+          if (thumbnail != null && thumbnail.isNotEmpty && thumbnail.length < bytes.length) {
+            final markedPath = '$uid/$stamp-$index$origin-feed-v1.$extension';
+            try {
+              await bucket.uploadBinary('$markedPath.feed.jpg', thumbnail,
+                fileOptions: const FileOptions(contentType: 'image/jpeg'));
+              uploaded.add('$markedPath.feed.jpg');
+              path = markedPath;
+            } catch (_) {}
+          }
+        }
+        await bucket.uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime));
+        uploaded.add(path);
+        finalPaths.add(path);
+      }
       final values = <String,dynamic>{
         if (pin != listingPin(widget.item)) ...publicPin(pin),
         if (area != widget.item['area']) 'area': area,
         'title': capitalizeOpening(title.text.trim()),
         'description': capitalizeOpening(description.text.trim()),
         'price': parseMarketPrice(price.text)!,
+        'category': category.trim(),
+        'accepts_offers': acceptsOffers,
+        if (finalPaths.join('|') != originalPaths.join('|')) ...{
+          'image_path': finalPaths.first,
+          'additional_image_paths': finalPaths.skip(1).toList(),
+        },
       };
       if (widget.asOwner) {
-        values.addAll({'category': category.trim(), 'area': area.trim(),
-          'status': status, 'accepts_offers': acceptsOffers});
-        await db.rpc('owner_data', params: {
-          'resource': 'listings', 'operation': 'update',
-          'record_key': {'id': widget.item['id']}, 'changes': values,
+        values.addAll({'area': area.trim(), 'status': status});
+        await db.rpc('staff_update_listing', params: {
+          'target': widget.item['id'], 'changes': values,
           'version': widget.item['_version'], 'reason': reason,
         });
       } else {
         final updated = await db.from('listings').update(values).eq('id', widget.item['id'])
             .neq('status', 'hidden').eq('moderated', false).select('id').maybeSingle();
         if (updated == null) {
+          if (uploaded.isNotEmpty) { try { await bucket.remove(uploaded); } catch (_) {} }
           if (mounted) notice(context, 'Tin này đã bị xóa hoặc không còn quyền sửa.');
           return;
         }
@@ -154,6 +261,9 @@ class _EditListing extends State<EditListing> {
       widget.item.addAll(values);
       if (mounted) Navigator.pop(context, values);
     } catch (e) {
+      if (uploaded.isNotEmpty) {
+        try { await db.storage.from('listing-images').remove(uploaded); } catch (_) {}
+      }
       if (mounted) notice(context, friendly(e));
     } finally {
       if (mounted) setState(() => busy = false);
@@ -172,9 +282,66 @@ class _EditListing extends State<EditListing> {
     }
   }
 
+  Widget label(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 10, top: 6),
+    child: PassyText(text, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+  );
+
+  Widget photoStrip() => SizedBox(
+    height: 100,
+    child: ListView(scrollDirection: Axis.horizontal, children: [
+      if (photos.length < photoLimit)
+        OutlinedButton(
+          onPressed: busy || picking || !photosReady ? null : pick,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const Icon(Icons.add_a_photo_outlined),
+            const SizedBox(height: 6),
+            Text('${photos.length}/$photoLimit'),
+          ]),
+        ),
+      for (final (index, photo) in photos.indexed)
+        Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: SizedBox(width: 100, height: 100, child: Stack(children: [
+            Tooltip(
+              message: index == 0 ? tr('Ảnh bìa') : tr('Đặt làm ảnh bìa'),
+              child: InkWell(
+                onTap: busy || picking || index == 0 ? null
+                    : () => setState(() => photos.insert(0, photos.removeAt(index))),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: photo.path != null
+                      ? ListingImage(path: photo.path!, size: 100)
+                      : Image.memory(photo.bytes!, width: 100, height: 100, fit: BoxFit.cover),
+                ),
+              ),
+            ),
+            if (index == 0) const Positioned(bottom: 6, left: 6, child: Chip(label: PassyText('Ảnh bìa'))),
+            Positioned(top: 0, right: 0, child: IconButton.filled(
+              icon: const Icon(Icons.close, size: 17),
+              onPressed: busy || picking ? null : () => setState(() => photos.removeAt(index)),
+              tooltip: tr('Xóa ảnh'),
+            )),
+          ])),
+        ),
+    ]),
+  );
+
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const PassyText('Chỉnh sửa tin')),
+    bottomNavigationBar: widget.asOwner || !listingReadOnly(widget.item) ? SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Center(heightFactor: 1, child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 632),
+          child: SizedBox(width: double.infinity, child: FilledButton(
+            onPressed: busy || picking ? null : save,
+            child: PassyText(busy ? 'Đang lưu…' : 'Lưu thay đổi'),
+          )),
+        )),
+      ),
+    ) : null,
     body: !widget.asOwner && listingReadOnly(widget.item)
         ? const Center(child: PassyText('Tin đã xóa chỉ có thể xem.'))
         : Form(
@@ -182,92 +349,99 @@ class _EditListing extends State<EditListing> {
       child: PageBody(
         maxWidth: 680,
         children: [
-              const PassyText(
-                'Cập nhật tin đăng',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 6),
-              const PassyText(
-                'Giá và mô tả rõ ràng giúp hàng xóm quyết định nhanh hơn.',
-                style: TextStyle(color: muted),
-              ),
-              const SizedBox(height: 24),
-              TextFormField(
-                controller: title,
-                textCapitalization: TextCapitalization.sentences,
-                maxLength: 160,
-                decoration:  InputDecoration(labelText: tr('Tên món đồ')),
-                validator: (v) =>
-                    (v?.trim().length ?? 0) < 4 ? tr('Nhập ít nhất 4 ký tự') : null,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: price,
-                keyboardType: TextInputType.number,
-                inputFormatters: const [MarketPriceFormatter()],
-                decoration:  InputDecoration(labelText: tr('Giá (đồng)')),
-                validator: (v) {
-                  final n = parseMarketPrice(v ?? '');
-                  return n == null || n < 0 || n > 100000000000
-                      ? tr('Nhập giá hợp lệ')
-                      : null;
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: description,
-                textCapitalization: TextCapitalization.sentences,
-                maxLength: 4000,
-                maxLines: 6,
-                decoration:  InputDecoration(labelText: tr('Mô tả')),
-                validator: (v) => (v?.trim().length ?? 0) < 10
-                    ? tr('Mô tả ít nhất 10 ký tự')
-                    : null,
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.place_outlined),
-                title: const Text('Địa điểm giao dịch'),
-                subtitle: Text(pin == null ? '${displayMarketArea(area)} · Chưa có ghim bản đồ' : '${displayMarketArea(area)} · Có ghim gần đúng'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: busy ? null : () async {
-                  final choice = await pickListingPlace(context, currentArea: area, initial: pin);
-                  final selected = choice?.location;
-                  if (mounted && selected != null) setState(() {
-                    area = selected.area;
-                    pin = selected.point;
-                  });
-                },
-              ),
-              if (widget.asOwner) ...[
-                TextFormField(initialValue: category, maxLength: 80,
-                  decoration: const InputDecoration(labelText: 'Danh mục'),
-                  onChanged: (value) => category = value,
-                  validator: (value) => value!.trim().isEmpty ? 'Nhập danh mục' : null),
-                DropdownButtonFormField<String>(initialValue: status,
-                  decoration: const InputDecoration(labelText: 'Trạng thái'),
-                  items: const [
-                    DropdownMenuItem(value: 'available', child: Text('Đang bán')),
-                    DropdownMenuItem(value: 'reserved', child: Text('Đang hẹn')),
-                    DropdownMenuItem(value: 'sold', child: Text('Đã bán')),
-                    DropdownMenuItem(value: 'hidden', child: Text('Đã xóa')),
-                  ],
-                  onChanged: (value) => status = value!),
-                SwitchListTile(title: const Text('Cho phép trả giá'), value: acceptsOffers,
-                  onChanged: (value) => setState(() => acceptsOffers = value)),
-                TextFormField(maxLength: 300,
-                  decoration: const InputDecoration(labelText: 'Lý do quản trị'),
-                  onChanged: (value) => reason = value.trim(),
-                  validator: (value) => reason.length < 5 ? 'Nhập ít nhất 5 ký tự' : null),
+          label('Ảnh món đồ'),
+          if (photos.length < photoLimit)
+            TextButton.icon(onPressed: busy || picking || !photosReady ? null : () => pick(camera: true),
+              icon: const Icon(Icons.photo_camera_outlined), label: const Text('Chụp ảnh trong Passy')),
+          photoStrip(),
+          const SizedBox(height: 4),
+          const PassyText('Chạm vào ảnh để đặt làm ảnh bìa, bấm × để gỡ ảnh.',
+            style: TextStyle(color: muted, fontSize: 12)),
+          const SizedBox(height: 20),
+          label('Tên món đồ'),
+          TextFormField(
+            controller: title,
+            textCapitalization: TextCapitalization.sentences,
+            maxLength: 160,
+            validator: (v) => (v?.trim().length ?? 0) < 4 ? tr('Nhập ít nhất 4 ký tự') : null,
+          ),
+          const SizedBox(height: 8),
+          label('Danh mục'),
+          Wrap(
+            spacing: 8, runSpacing: 8,
+            children: [
+              for (final v in {...categoryIcons.keys.skip(1), if (category.isNotEmpty) category})
+                ChoiceChip(
+                  label: PassyText(v),
+                  selected: category == v,
+                  showCheckmark: false,
+                  selectedColor: ink,
+                  labelStyle: TextStyle(color: category == v ? Colors.white : ink, fontWeight: FontWeight.w600),
+                  onSelected: busy ? null : (_) => setState(() => category = v),
+                ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          label('Giá bán'),
+          TextFormField(
+            controller: price,
+            keyboardType: TextInputType.number,
+            inputFormatters: const [MarketPriceFormatter()],
+            decoration: InputDecoration(hintText: tr('Nhập giá mong muốn'), suffixText: tr('đ')),
+            validator: (v) {
+              final n = parseMarketPrice(v ?? '');
+              return n == null || n < 0 || n > 100000000000 ? tr('Nhập giá hợp lệ') : null;
+            },
+          ),
+          CheckboxListTile(
+            value: acceptsOffers,
+            onChanged: busy ? null : (value) => setState(() => acceptsOffers = value ?? false),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            title: const PassyText('Nhận đề xuất giá'),
+          ),
+          const SizedBox(height: 16),
+          label('Mô tả'),
+          TextFormField(
+            controller: description,
+            textCapitalization: TextCapitalization.sentences,
+            maxLength: 4000,
+            maxLines: 6,
+            validator: (v) => (v?.trim().length ?? 0) < 10 ? tr('Mô tả ít nhất 10 ký tự') : null,
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.place_outlined),
+            title: const Text('Địa điểm giao dịch'),
+            subtitle: Text(pin == null ? '${displayMarketArea(area)} · Chưa có ghim bản đồ' : '${displayMarketArea(area)} · Có ghim gần đúng'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: busy ? null : () async {
+              final choice = await pickListingPlace(context, currentArea: area, initial: pin);
+              final selected = choice?.location;
+              if (mounted && selected != null) setState(() {
+                area = selected.area;
+                pin = selected.point;
+              });
+            },
+          ),
+          if (widget.asOwner) ...[
+            DropdownButtonFormField<String>(initialValue: status,
+              decoration: const InputDecoration(labelText: 'Trạng thái'),
+              items: const [
+                DropdownMenuItem(value: 'available', child: Text('Đang bán')),
+                DropdownMenuItem(value: 'reserved', child: Text('Đang hẹn')),
+                DropdownMenuItem(value: 'sold', child: Text('Đã bán')),
+                DropdownMenuItem(value: 'hidden', child: Text('Đã xóa')),
               ],
-              const SizedBox(height: 24),
-              FilledButton(
-                onPressed: busy ? null : save,
-                child: PassyText(busy ? 'Đang lưu…' : 'Lưu thay đổi'),
-              ),
-              if (!widget.asOwner && status != 'hidden' && widget.item['owner_id'] == db.auth.currentUser?.id)
-                TextButton.icon(onPressed: busy ? null : withdraw,
-                  icon: const Icon(Icons.visibility_off_outlined), label: const Text('Xóa bài')),
+              onChanged: (value) => status = value!),
+            TextFormField(maxLength: 300,
+              decoration: const InputDecoration(labelText: 'Lý do quản trị'),
+              onChanged: (value) => reason = value.trim(),
+              validator: (value) => reason.length < 5 ? 'Nhập ít nhất 5 ký tự' : null),
+          ],
+          if (!widget.asOwner && status != 'hidden' && widget.item['owner_id'] == db.auth.currentUser?.id)
+            TextButton.icon(onPressed: busy ? null : withdraw,
+              icon: const Icon(Icons.visibility_off_outlined), label: const Text('Xóa bài')),
         ],
       ),
     ),
