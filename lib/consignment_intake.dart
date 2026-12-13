@@ -194,7 +194,9 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
         final mime = _listingImageMime(bytes);
         size += bytes.length;
         if (mime == null || bytes.length > 5 * 1024 * 1024 || size > 30 * 1024 * 1024) {
-          throw const FormatException('Dùng ảnh JPG, PNG hoặc WebP, tối đa 5 MB mỗi ảnh và 30 MB mỗi đơn.');
+          // The form already shrinks every photo (web/passy-photo.js), so only a
+          // damaged file or a scripted request ends up here.
+          throw const FormatException('Có ảnh chưa đọc được. Hãy xóa ảnh đó và chọn lại.');
         }
         selected.add((bytes: bytes, mime: mime));
       }
@@ -218,7 +220,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
           final suffix = photo.mime.split('/').last;
           final nonce = DateTime.now().microsecondsSinceEpoch;
           final path = '$uid/$batch-${index + 1}-${photoIndex + 1}-$nonce.$suffix';
-          await store.uploadBinary(path, photo.bytes, fileOptions: FileOptions(contentType: photo.mime));
+          await store.uploadBinary(path, photo.bytes, fileOptions: passyUploadOptions(photo.mime));
           paths.add(path);
           uploaded.add(path);
           reportProgress(uploaded.length, totalPhotos);

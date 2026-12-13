@@ -2000,6 +2000,17 @@ class ListingImage extends StatelessWidget {
     width: size,
     height: size,
     fit: BoxFit.cover,
+    // Fades in over the placeholder colour instead of popping in.
+    frameBuilder: (_, child, frame, synchronous) => synchronous
+        ? child
+        : ColoredBox(
+            color: const Color(0xFFF1ECE6),
+            child: AnimatedOpacity(
+              opacity: frame == null ? 0 : 1,
+              duration: const Duration(milliseconds: 180),
+              child: child,
+            ),
+          ),
     errorBuilder: (_, _, _) => fallback == null ? _placeholder() : _image(fallback),
   );
 
@@ -2007,7 +2018,10 @@ class ListingImage extends StatelessWidget {
     if (path.isEmpty) return _placeholder();
     final bucket = db.storage.from('listing-images');
     final source = bucket.getPublicUrl(path);
-    if (!feedCover) return _image(source);
+    // Lists, avatars and chat headers show 40 to 120 px: the 480 px square
+    // cover is plenty there, and about a tenth of the full photo's size.
+    final thumbnail = (feedCover || (size.isFinite && size <= 200)) && !path.contains('/avatar-');
+    if (!thumbnail) return _image(source);
     if (RegExp(r'-feed-v1\.(jpg|png|webp)$').hasMatch(path)) {
       return _image(bucket.getPublicUrl('$path.feed.jpg'), fallback: source);
     }
@@ -2141,19 +2155,17 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
     setState(() => uploadingAvatar = true);
     String? uploaded;
     try {
-      final image = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 640, imageQuality: 82);
-      if (image == null || !mounted || db.auth.currentUser?.id != account) return;
-      final bytes = await image.readAsBytes();
-      final mime = _listingImageMime(bytes);
-      if (mime == null || bytes.length > 5 * 1024 * 1024) {
-        if (mounted) notice(context, 'Chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.');
+      final picked = await pickMixedPassyMedia(limit: 1, imagesOnly: true, edge: passyAvatarEdge);
+      if (!mounted || db.auth.currentUser?.id != account) return;
+      if (picked.files.isEmpty) {
+        if (picked.notice != null) notice(context, picked.notice!);
         return;
       }
-      final ext = mime.split('/').last;
-      final path = '$account/avatar-${DateTime.now().microsecondsSinceEpoch}.$ext';
+      final photo = picked.files.first;
+      final path = '$account/avatar-${DateTime.now().microsecondsSinceEpoch}.${passyImageExtension(photo.mime)}';
       final previous = avatarPath(user);
       final bucket = db.storage.from('listing-images');
-      await bucket.uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime));
+      await bucket.uploadBinary(path, photo.bytes, fileOptions: passyUploadOptions(photo.mime));
       uploaded = path;
       await db.auth.updateUser(UserAttributes(data: {'passy_avatar_path': path}));
       uploaded = null;
@@ -2845,14 +2857,6 @@ class _Compose extends State<Compose> {
     super.dispose();
   }
 
-  Future<PassyMediaFile> prepareListingPhoto(PassyMediaFile photo) async {
-    if (photo.mime != 'image/jpeg' || photo.bytes.length <= 450000) return photo;
-    final resized = await encodeListingJpeg(photo.bytes, photo.mime, 1600, false);
-    return resized != null && resized.isNotEmpty && resized.length < photo.bytes.length
-        ? (bytes: resized, mime: photo.mime)
-        : photo;
-  }
-
   Future<void> pick({bool camera = false}) async {
     if (picking || busy || (photos.length >= photoLimit && (camera || !videoEnabled || video != null))) return;
     setState(() => picking = true);
@@ -2860,9 +2864,7 @@ class _Compose extends State<Compose> {
       if (camera) {
         final photo = await capturePassyMedia();
         if (photo == null || !mounted) return;
-        final prepared = await prepareListingPhoto(photo);
-        if (!mounted) return;
-        setState(() => photos.add((bytes: prepared.bytes, mime: prepared.mime, captured: kIsWeb)));
+        setState(() => photos.add((bytes: photo.bytes, mime: photo.mime, captured: kIsWeb)));
         return;
       }
       final picked = await pickMixedPassyMedia(
@@ -2873,12 +2875,8 @@ class _Compose extends State<Compose> {
       final clips = picked.files.where((file) => file.mime.startsWith('video/'));
       final selectedVideo = clips.firstOrNull;
       final cover = selectedVideo == null ? null : await listingVideoPoster(selectedVideo.bytes, selectedVideo.mime);
-      final prepared = <PassyMediaFile>[];
-      for (final file in picked.files.where((file) => file.mime.startsWith('image/'))
-          .take(photoLimit - photos.length)) {
-        if (!mounted) return;
-        prepared.add(await prepareListingPhoto(file));
-      }
+      final prepared = picked.files.where((file) => file.mime.startsWith('image/'))
+          .take(photoLimit - photos.length).toList();
       if (!mounted) return;
       setState(() {
         if (selectedVideo != null) {
@@ -2890,8 +2888,10 @@ class _Compose extends State<Compose> {
       });
       if (selectedVideo != null && cover == null && photos.isEmpty) {
         notice(context, 'Chưa lấy được ảnh bìa từ video này. Hãy chọn video khác hoặc thêm một ảnh.');
-      } else if (picked.skipped || clips.length > 1) {
-        notice(context, 'Mỗi tin nhận tối đa một video MP4/WebM 20 MB và ảnh JPG, PNG hoặc WebP 5 MB.');
+      } else if (picked.notice != null) {
+        notice(context, picked.notice!);
+      } else if (clips.length > 1) {
+        notice(context, 'Mỗi tin nhận một video, video thêm sau chưa được dùng.');
       }
     } on FormatException catch (e) {
       if (mounted) notice(context, e.message);
@@ -2922,31 +2922,32 @@ class _Compose extends State<Compose> {
       final bucket = db.storage.from('listing-images');
 
       Future<void> uploadPhoto(
-        Uint8List bytes,
-        String mime,
+        Uint8List photoBytes,
+        String photoMime,
         String stem, {
         required bool cover,
       }) async {
-        final thumbnail = cover ? await encodeListingJpeg(bytes, mime, 480, true) : null;
-        final extension = switch (mime) {
-          'image/png' => 'png',
-          'image/webp' => 'webp',
-          _ => 'jpg',
-        };
+        final (:bytes, :mime) = cover
+            ? await passyCoverPhoto((bytes: photoBytes, mime: photoMime))
+            : (bytes: photoBytes, mime: photoMime);
+        final thumbnail = cover ? await passyFeedThumbnail((bytes: bytes, mime: mime)) : null;
+        final extension = passyImageExtension(mime);
         var path = '$uid/$stem.$extension';
-        if (thumbnail != null && thumbnail.isNotEmpty && thumbnail.length < bytes.length) {
+        if (thumbnail != null) {
           final markedPath = '$uid/$stem-feed-v1.$extension';
+          // The name keeps ".feed.jpg" so existing links stay valid; the stored
+          // type (WebP or JPEG) is what browsers go by.
           final thumbnailPath = '$markedPath.feed.jpg';
           try {
-            await bucket.uploadBinary(thumbnailPath, thumbnail,
-              fileOptions: const FileOptions(contentType: 'image/jpeg'));
+            await bucket.uploadBinary(thumbnailPath, thumbnail.bytes,
+              fileOptions: passyUploadOptions(thumbnail.mime));
             uploaded.add(thumbnailPath);
             path = markedPath;
           } catch (_) {
             // A thumbnail upload failure can still use the full-size cover.
           }
         }
-        await bucket.uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime));
+        await bucket.uploadBinary(path, bytes, fileOptions: passyUploadOptions(mime));
         uploaded.add(path);
         paths.add(path);
       }
@@ -2956,8 +2957,9 @@ class _Compose extends State<Compose> {
         await uploadPhoto(photo.bytes, photo.mime, '$stamp-$index$origin', cover: index == 0);
       }
       if (photos.isEmpty) {
-        final poster = await prepareListingPhoto((bytes: videoCover!, mime: 'image/jpeg'));
-        await uploadPhoto(poster.bytes, poster.mime, '$stamp-video-cover', cover: true);
+        // The poster is already encoded once by passy-photo.js.
+        final poster = videoCover!;
+        await uploadPhoto(poster, _listingImageMime(poster) ?? 'image/jpeg', '$stamp-video-cover', cover: true);
       }
       if (video != null) videoPath = await uploadPassyMedia('listing-videos', video!);
       await db.from('listings').insert({

@@ -81,7 +81,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
         final result = await pickMixedPassyMedia(limit: 6 - attachments.length);
         if (!mounted) return;
         setState(() => attachments.addAll(result.files));
-        if (result.skipped) notice(context, 'Chỉ nhận ảnh JPG, PNG, WebP tối đa 5 MB hoặc video MP4, WebM tối đa 20 MB.');
+        if (result.notice != null) notice(context, result.notice!);
       }
     } on FormatException catch (e) {
       if (mounted) notice(context, e.message);

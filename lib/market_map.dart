@@ -131,9 +131,9 @@ class _MarketMapPageState extends State<MarketMapPage> {
     if (mounted) notice(context, 'Đã gỡ vị trí khỏi bản đồ.');
   }
 
-  String imageUrl(Map<String, dynamic> listing) => db.storage
-      .from('listing-images')
-      .getPublicUrl('${listing['image_path']}');
+  // Small previews use the 480 px square cover when the listing has one.
+  String imageUrl(Map<String, dynamic> listing) =>
+      _mapCoverUrl('${listing['image_path']}');
 
   void showListing(Map<String, dynamic> pin) {
     final listing = pin['listing'] as Map<String, dynamic>;

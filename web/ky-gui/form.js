@@ -11,7 +11,6 @@ const currency = new Intl.NumberFormat('vi-VN', {
   currency: 'VND',
 });
 const items = new Map();
-const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const photoLimit = 5;
 let currentStep = 0;
 
@@ -77,22 +76,44 @@ function addItem(focus = false) {
   labelItems();
   if (focus) item.querySelector('[name=item-name]').focus();
 
-  picker.addEventListener('change', () => {
+  // Any photo the browser can open is accepted; passy-photo.js shrinks it
+  // once (1600 px, WebP or JPEG, no EXIF) so the request stays small.
+  picker.addEventListener('change', async () => {
     const photos = items.get(item);
-    let skipped = 0;
-    for (const file of picker.files) {
-      if (photos.length >= photoLimit || !imageTypes.has(file.type) ||
-          file.size === 0 || file.size > 5 * 1024 * 1024) {
-        skipped += 1;
-        continue;
-      }
-      photos.push({file, name: file.name, url: URL.createObjectURL(file)});
-    }
+    const files = [...picker.files];
     picker.value = '';
+    picker.disabled = true;
+    let skipped = 0;
+    let heic = 0;
+    feedback.hidden = false;
+    feedback.textContent = 'Đang chuẩn bị ảnh…';
+    try {
+      for (const file of files) {
+        if (photos.length >= photoLimit) {
+          skipped += 1;
+          continue;
+        }
+        try {
+          if (!window.passyPhoto) throw new Error('encoder missing');
+          const {blob} = await window.passyPhoto.prepare(file, {edge: 1600});
+          const ready = new File([blob], file.name.replace(/\.[^.]*$/, '') +
+            (blob.type === 'image/webp' ? '.webp' : '.jpg'), {type: blob.type});
+          if (!items.has(item)) return;
+          photos.push({file: ready, name: file.name, url: URL.createObjectURL(ready)});
+        } catch (_) {
+          skipped += 1;
+          if (window.passyPhoto && await window.passyPhoto.isHeic(file)) heic += 1;
+        }
+      }
+    } finally {
+      picker.disabled = false;
+    }
     feedback.hidden = skipped === 0;
-    feedback.textContent = skipped
-      ? `${skipped} ảnh chưa được thêm. Kiểm tra định dạng, dung lượng và giới hạn 5 ảnh.`
-      : '';
+    feedback.textContent = heic
+      ? 'Ảnh HEIC của iPhone chưa mở được trên trình duyệt này. Hãy chọn ảnh ngay trên iPhone, mở trang bằng Safari, hoặc lưu ảnh sang JPG rồi chọn lại.'
+      : skipped
+        ? `${skipped} ảnh chưa được thêm. Mỗi món nhận tối đa ${photoLimit} ảnh; ảnh hỏng hoặc không phải ảnh sẽ được bỏ qua.`
+        : '';
     showPhotos(item);
   });
 

@@ -10,7 +10,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
-<script src="form.js" defer></script>
+<script src="../passy-photo.js?v=1" defer></script>
+<script src="form.js?v=photo1" defer></script>
 </head>
 <body>
 <header class="nav shell">
@@ -116,7 +117,7 @@
       <label>Tên món <input name="item-name" maxlength="160" placeholder="Ví dụ: Túi da nâu" required></label>
       <label>Giá mong muốn (₫) <input name="price" type="number" inputmode="numeric" min="1" max="999999999999" step="1" placeholder="250000" required></label>
       <label class="full">Tình trạng <textarea name="condition" rows="2" maxlength="3000" placeholder="Dấu hiệu sử dụng, lỗi hoặc phụ kiện đi kèm" required></textarea></label>
-      <label class="upload full"><span>＋ Chọn ảnh</span><small>JPG, PNG, WebP · tối đa 5 ảnh mỗi món, 5 MB mỗi ảnh</small><input type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+      <label class="upload full"><span>＋ Chọn ảnh</span><small>Ảnh nào cũng được · tối đa 5 ảnh mỗi món, Passy tự nén cho nhẹ</small><input type="file" accept="image/*" multiple></label>
       <p class="photo-feedback full" role="status" hidden></p>
       <div class="photos full"></div>
     </div>

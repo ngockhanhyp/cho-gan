@@ -160,14 +160,6 @@ class _EditListing extends State<EditListing> {
     super.dispose();
   }
 
-  Future<PassyMediaFile> preparePhoto(PassyMediaFile photo) async {
-    if (photo.mime != 'image/jpeg' || photo.bytes.length <= 450000) return photo;
-    final resized = await encodeListingJpeg(photo.bytes, photo.mime, 1600, false);
-    return resized != null && resized.isNotEmpty && resized.length < photo.bytes.length
-        ? (bytes: resized, mime: photo.mime)
-        : photo;
-  }
-
   Future<void> pick({bool camera = false}) async {
     if (picking || busy || photos.length >= photoLimit) return;
     setState(() => picking = true);
@@ -175,19 +167,14 @@ class _EditListing extends State<EditListing> {
       if (camera) {
         final photo = await capturePassyMedia();
         if (photo == null || !mounted) return;
-        final prepared = await preparePhoto(photo);
-        if (mounted) setState(() => photos.add(_EditPhoto.fresh(prepared.bytes, prepared.mime, captured: kIsWeb)));
+        setState(() => photos.add(_EditPhoto.fresh(photo.bytes, photo.mime, captured: kIsWeb)));
         return;
       }
       final picked = await pickMixedPassyMedia(limit: photoLimit - photos.length, imagesOnly: true);
-      final prepared = <PassyMediaFile>[];
-      for (final file in picked.files.where((f) => f.mime.startsWith('image/')).take(photoLimit - photos.length)) {
-        if (!mounted) return;
-        prepared.add(await preparePhoto(file));
-      }
       if (!mounted) return;
+      final prepared = picked.files.where((f) => f.mime.startsWith('image/')).take(photoLimit - photos.length);
       setState(() => photos.addAll(prepared.map((f) => _EditPhoto.fresh(f.bytes, f.mime))));
-      if (picked.skipped) notice(context, 'Ảnh nhận JPG, PNG hoặc WebP tối đa 5 MB.');
+      if (picked.notice != null) notice(context, picked.notice!);
     } on FormatException catch (e) {
       if (mounted) notice(context, e.message);
     } catch (e) {
@@ -210,23 +197,27 @@ class _EditListing extends State<EditListing> {
       final finalPaths = <String>[];
       for (final (index, photo) in photos.indexed) {
         if (photo.path != null) { finalPaths.add(photo.path!); continue; }
-        final bytes = photo.bytes!, mime = photo.mime!;
-        final extension = switch (mime) { 'image/png' => 'png', 'image/webp' => 'webp', _ => 'jpg' };
+        final (:bytes, :mime) = index == 0
+            ? await passyCoverPhoto((bytes: photo.bytes!, mime: photo.mime!))
+            : (bytes: photo.bytes!, mime: photo.mime!);
+        final extension = passyImageExtension(mime);
         final origin = photo.captured ? '-passy-capture' : '';
         var path = '$uid/$stamp-$index$origin.$extension';
         if (index == 0) {
-          final thumbnail = await encodeListingJpeg(bytes, mime, 480, true);
-          if (thumbnail != null && thumbnail.isNotEmpty && thumbnail.length < bytes.length) {
+          final thumbnail = await passyFeedThumbnail((bytes: bytes, mime: mime));
+          if (thumbnail != null) {
             final markedPath = '$uid/$stamp-$index$origin-feed-v1.$extension';
             try {
-              await bucket.uploadBinary('$markedPath.feed.jpg', thumbnail,
-                fileOptions: const FileOptions(contentType: 'image/jpeg'));
+              // The name keeps ".feed.jpg" so existing links stay valid; the
+              // stored type (WebP or JPEG) is what browsers go by.
+              await bucket.uploadBinary('$markedPath.feed.jpg', thumbnail.bytes,
+                fileOptions: passyUploadOptions(thumbnail.mime));
               uploaded.add('$markedPath.feed.jpg');
               path = markedPath;
             } catch (_) {}
           }
         }
-        await bucket.uploadBinary(path, bytes, fileOptions: FileOptions(contentType: mime));
+        await bucket.uploadBinary(path, bytes, fileOptions: passyUploadOptions(mime));
         uploaded.add(path);
         finalPaths.add(path);
       }

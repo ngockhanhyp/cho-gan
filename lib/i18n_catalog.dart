@@ -444,4 +444,11 @@ const passyTranslations=<String,List<String>>{
 "Ẩn tin vi phạm":["Hide violating listing","위반 게시글 숨기기"],
 "• Hẹn gặp ở nơi công cộng, đông người.\n• Kiểm tra kỹ món đồ trước khi trả tiền.\n• Không chuyển khoản đặt cọc cho người lạ.\n• Không bấm link thanh toán lạ gửi qua tin nhắn.\n• Báo cáo ngay tin đăng hoặc tài khoản đáng ngờ.":["• Meet in a busy public place.\n• Check the item carefully before paying.\n• Don't send deposits to strangers.\n• Don't open unfamiliar payment links sent in messages.\n• Report suspicious listings or accounts promptly.","• 사람이 많은 공공장소에서 만나세요.\n• 결제 전에 물건을 꼼꼼히 확인하세요.\n• 모르는 사람에게 예약금을 보내지 마세요.\n• 메시지로 받은 낯선 결제 링크를 열지 마세요.\n• 의심스러운 게시글이나 계정은 즉시 신고하세요."],
 "Email":["Email","이메일"],
+"Ảnh HEIC của iPhone chưa mở được trên trình duyệt này. Hãy chọn ảnh ngay trên iPhone, hoặc mở Passy bằng Safari, hoặc lưu ảnh sang JPG rồi chọn lại.":["This browser can't open iPhone HEIC photos yet. Pick the photo on your iPhone, open Passy in Safari, or save it as JPG and choose it again.","이 브라우저에서는 아이폰 HEIC 사진을 아직 열 수 없어요. 아이폰에서 바로 선택하거나 Safari로 Passy를 열거나, JPG로 저장한 뒤 다시 선택해 주세요."],
+"Có ảnh chưa mở được nên chưa thêm. Hãy chọn ảnh khác hoặc chụp lại.":["Some photos couldn't be opened, so they weren't added. Choose another photo or take a new one.","열 수 없는 사진이 있어 추가하지 않았어요. 다른 사진을 고르거나 다시 찍어 주세요."],
+"Ở đây chỉ nhận ảnh, video chưa được thêm.":["Only photos can be added here, so the video wasn't added.","여기에는 사진만 추가할 수 있어 동영상은 추가하지 않았어요."],
+"Video tối đa 20 MB, hãy cắt ngắn video rồi chọn lại.":["Videos can be up to 20 MB. Trim the video and choose it again.","동영상은 최대 20MB예요. 길이를 줄인 뒤 다시 선택해 주세요."],
+"Mỗi tin nhận một video, video thêm sau chưa được dùng.":["Each listing takes one video, so the extra videos weren't used.","게시글마다 동영상은 하나만 올릴 수 있어 나머지는 사용하지 않았어요."],
+"Chưa đọc được ảnh vừa chụp, hãy chụp lại.":["We couldn't read the photo you just took. Please take it again.","방금 찍은 사진을 읽지 못했어요. 다시 찍어 주세요."],
+"Có ảnh chưa đọc được. Hãy xóa ảnh đó và chọn lại.":["A photo couldn't be read. Remove it and choose it again.","읽을 수 없는 사진이 있어요. 해당 사진을 삭제하고 다시 선택해 주세요."],
 };
