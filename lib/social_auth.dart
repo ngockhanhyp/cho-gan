@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'supabase_config.dart';
@@ -21,6 +22,12 @@ String socialProviderName(OAuthProvider provider) => switch (provider) {
 
 String socialAuthErrorMessage(Object error) {
   final text = error.toString().toLowerCase();
+  if (text.contains('otp_expired') || text.contains('expired')) {
+    return 'Liên kết đã hết hạn hoặc đã được dùng. Vui lòng yêu cầu gửi lại và mở liên kết mới ngay trên cùng trình duyệt.';
+  }
+  if (text.contains('code verifier')) {
+    return 'Liên kết này cần mở trên đúng trình duyệt và thiết bị đã bấm Quên mật khẩu. Hãy yêu cầu lại rồi mở email ngay trên thiết bị đó.';
+  }
   if (text.contains('access_denied') || text.contains('cancel')) {
     return 'Bạn đã hủy đăng nhập. Có thể thử lại hoặc dùng email.';
   }
@@ -42,7 +49,7 @@ String? socialCallbackMessage(Uri uri) {
   }
   if (parameters.containsKey('error') || parameters.containsKey('error_code')) {
     return socialAuthErrorMessage(
-      parameters['error'] ?? parameters['error_code']!,
+      parameters['error_code'] ?? parameters['error']!,
     );
   }
   return null;
@@ -90,4 +97,33 @@ Future<bool> startPassySocialSignIn(OAuthProvider provider) async {
         ? LaunchMode.platformDefault
         : LaunchMode.externalApplication,
   );
+}
+
+const _codeVerifierKey = 'supabase.auth.token-code-verifier';
+
+/// What the page address and stored PKCE verifier say about an email link.
+/// Must run before Supabase.initialize, which consumes both.
+class PassyEmailLink {
+  final bool isRecovery;
+  final String? message;
+  const PassyEmailLink({this.isRecovery = false, this.message});
+}
+
+PassyEmailLink classifyPassyEmailLink(Uri uri, String? storedVerifier) {
+  if (!uri.queryParameters.containsKey('code')) return const PassyEmailLink();
+  if (storedVerifier == null || storedVerifier.isEmpty) {
+    return const PassyEmailLink(
+      message:
+          'Liên kết này cần mở trên đúng trình duyệt và thiết bị đã bấm Quên mật khẩu. Hãy yêu cầu lại rồi mở email ngay trên thiết bị đó.',
+    );
+  }
+  return PassyEmailLink(
+    isRecovery: storedVerifier.endsWith('/${AuthChangeEvent.passwordRecovery.name}'),
+  );
+}
+
+Future<PassyEmailLink> readPassyEmailLink(Uri uri) async {
+  if (!uri.queryParameters.containsKey('code')) return const PassyEmailLink();
+  final prefs = await SharedPreferences.getInstance();
+  return classifyPassyEmailLink(uri, prefs.getString(_codeVerifierKey));
 }

@@ -14,11 +14,18 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await PassyLocale.initialize();
   final entry = Uri.base;
-  final callbackMessage = socialCallbackMessage(entry);
+  final emailLink = await readPassyEmailLink(entry);
+  final callbackMessage = socialCallbackMessage(entry) ?? emailLink.message;
   await Supabase.initialize(
     url: passySupabaseUrl,
     publishableKey: passySupabasePublishableKey,
   );
   if (Supabase.instance.client.auth.currentSession != null) protectPassyOAuthBack(entry);
-  runApp(ChoGan(authMessage: callbackMessage));
+  runApp(
+    ChoGan(
+      authMessage: callbackMessage,
+      startInRecovery: emailLink.isRecovery &&
+          Supabase.instance.client.auth.currentSession != null,
+    ),
+  );
 }
