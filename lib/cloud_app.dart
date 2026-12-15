@@ -3683,7 +3683,7 @@ class _Detail extends State<Detail> {
                   child: Text('${photoIndex + 1}/${gallery.length}', style: const TextStyle(fontSize: 12))),
               )),
             ),
-          if (!current.isVideo && current.path.contains('-passy-capture.'))
+          if (!current.isVideo && RegExp(r'-passy-capture(-feed-v1)?\.').hasMatch(current.path))
             Positioned(left: 10, bottom: 10, child: Tooltip(
               message: 'Ảnh chụp bằng Passy',
               child: DecoratedBox(
