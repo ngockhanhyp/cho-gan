@@ -147,10 +147,6 @@
     "No email address",
     "이메일 없음"
   ],
-  "Chưa có gợi ý gần vị trí này. Passy hiện hỗ trợ một số khu vực Hà Nội; bạn có thể chọn bên dưới.": [
-    "No suggestions near this location yet. Passy currently covers selected areas of Hanoi; choose an area below.",
-    "이 위치 근처의 추천 지역이 아직 없어요. Passy는 현재 하노이 일부 지역을 지원해요. 아래에서 지역을 선택해 주세요."
-  ],
   "Chưa có món nào ở đây": [
     "Nothing here yet",
     "아직 등록된 물건이 없어요"
@@ -267,9 +263,9 @@
     "Awaiting intake",
     "접수 대기"
   ],
-  "Chợ đồ cũ của hàng xóm Hà Nội": [
-    "Hanoi's neighborhood secondhand market",
-    "하노이 이웃들의 중고거래 공간"
+  "Chợ đồ cũ của hàng xóm quanh bạn": [
+    "Your neighborhood secondhand market",
+    "우리 동네 이웃들의 중고거래 공간"
   ],
   "Chợ đồ cũ của hàng xóm. Mua bán miễn phí, gặp nhau trực tiếp.": [
     "Your neighborhood secondhand market. Free listings, face-to-face exchanges.",
@@ -1359,9 +1355,9 @@
     "{0} VND",
     "{0} VND"
   ],
-  "© 2026 Passy · Dự án cộng đồng thử nghiệm tại Hà Nội": [
-    "© 2026 Passy · A community project being piloted in Hanoi",
-    "© 2026 Passy · 하노이에서 시범 운영 중인 커뮤니티 프로젝트"
+  "© 2026 Passy · Dự án cộng đồng thử nghiệm tại Việt Nam": [
+    "© 2026 Passy · A community project being piloted in Vietnam",
+    "© 2026 Passy · 베트남에서 시범 운영 중인 커뮤니티 프로젝트"
   ],
   "Ít nhất 8 ký tự": [
     "At least 8 characters",

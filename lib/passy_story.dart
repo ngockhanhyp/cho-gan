@@ -14,7 +14,7 @@ class PassyChapter {
 }
 
 const marketplaceOpening = PassyChapter(
-  'Chợ đồ cũ của hàng xóm Hà Nội',
+  'Chợ đồ cũ của hàng xóm quanh bạn',
   'couch',
   'Mua bán đồ cũ ngay gần bạn',
   'Chiếc ghế bạn không còn dùng có thể là góc đọc sách của một người hàng xóm. Đăng tin miễn phí, trò chuyện trực tiếp và hẹn gặp ở nơi thuận tiện cho cả hai.',
@@ -64,17 +64,21 @@ class PassyChapterPanel extends StatelessWidget {
     this.action,
     this.secondary,
     this.compact = false,
+    this.dense = false,
   });
 
   final PassyChapter chapter;
   final VoidCallback? action;
   final Widget? secondary;
   final bool compact;
+  /// Tighter phone layout for short screens, so the banner fits without scrolling.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final horizontal = box.maxWidth >= 640;
+      final tight = dense && !horizontal;
       final story = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,23 +90,23 @@ class PassyChapterPanel extends StatelessWidget {
               fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: tight ? 6 : 10),
           PassyText(
             chapter.title,
             style: TextStyle(
-              fontSize: horizontal && !compact ? 43 : 27,
+              fontSize: horizontal && !compact ? 43 : tight ? 23 : 27,
               height: 1.08,
               letterSpacing: -.8,
               fontWeight: FontWeight.w900,
             ),
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: tight ? 8 : 12),
           PassyText(
             chapter.story,
             style: const TextStyle(color: Color(0xFF53443E), height: 1.5),
           ),
           if (action != null || secondary != null) ...[
-            const SizedBox(height: 16),
+            SizedBox(height: tight ? 10 : 16),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -117,8 +121,8 @@ class PassyChapterPanel extends StatelessWidget {
       );
       final art = ExcludeSemantics(
         child: Container(
-          height: horizontal ? (compact ? 178 : 224) : 91,
-          width: horizontal ? (compact ? 190 : 264) : 106,
+          height: horizontal ? (compact ? 178 : 224) : tight ? 58 : 91,
+          width: horizontal ? (compact ? 190 : 264) : tight ? 68 : 106,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
@@ -147,7 +151,7 @@ class PassyChapterPanel extends StatelessWidget {
                 ),
               if (horizontal && chapter.icon == 'couch')
                 Positioned(left: 18, bottom: 6, child: emoji('books', 65)),
-              emoji(chapter.icon, horizontal ? (compact ? 147 : 177) : 78),
+              emoji(chapter.icon, horizontal ? (compact ? 147 : 177) : tight ? 50 : 78),
               if (horizontal && chapter.icon == 'couch')
                 Positioned(right: 4, bottom: 12, child: emoji('bicycle', 75)),
             ],
@@ -156,7 +160,7 @@ class PassyChapterPanel extends StatelessWidget {
       );
       return Container(
         width: double.infinity,
-        padding: EdgeInsets.all(horizontal ? 30 : 18),
+        padding: EdgeInsets.all(horizontal ? 30 : tight ? 14 : 18),
         decoration: BoxDecoration(
           color: chapter.color,
           borderRadius: BorderRadius.circular(24),
@@ -224,7 +228,14 @@ class _PassyStoryCarouselState extends State<PassyStoryCarousel> {
     builder: (context, box) {
       final desktop = box.maxWidth >= 640;
       final scaled = MediaQuery.textScalerOf(context).scale(16) / 16;
-      final height = (desktop ? 340.0 : 421.0) + (scaled - 1).clamp(0, 4) * 350;
+      final full = (desktop ? 340.0 : 421.0) + (scaled - 1).clamp(0, 4) * 350;
+      // On short phone screens keep the banner to a bit over half the screen,
+      // so the market below stays in view.
+      final screen = MediaQuery.sizeOf(context).height;
+      final height = desktop || scaled > 1.1
+          ? full
+          : (screen * .58).clamp(300.0, full).toDouble();
+      final dense = !desktop && height < 400;
       return SizedBox(
         height: height,
         child: PageView.builder(
@@ -240,11 +251,20 @@ class _PassyStoryCarouselState extends State<PassyStoryCarousel> {
                       child: const PassyText('Xem đồ quanh bạn'),
                     )
                   : null,
+              dense: dense,
             );
-            return SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: height),
-                child: panel,
+            // No inner scroll view: a vertical swipe on the banner must scroll
+            // the market page. If the text is still taller than the banner,
+            // shrink it to fit instead of cutting off the buttons.
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                width: box.maxWidth,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: height),
+                  child: panel,
+                ),
               ),
             );
           },

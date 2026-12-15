@@ -276,7 +276,7 @@ const catLinks = (prefix) => `<p class="chips">${[...byCat.keys()].sort((a, b) =
 
 write('do-cu/index.html', listPage({
   path: 'do-cu/', trail: [['', 'Passy'], ['do-cu/', 'Đồ cũ']], list: all,
-  h1: 'Đồ cũ đang bán trên Passy', title: 'Mua bán đồ cũ gần bạn – Bắc Ninh, Hà Nội | Passy',
+  h1: 'Đồ cũ đang bán trên Passy', title: 'Mua bán đồ cũ gần bạn | Passy',
   description: `${all.length} món đồ cũ đang bán: thời trang, gia dụng, nội thất, đồ em bé… Gặp người bán gần bạn, miễn phí trên Passy.`,
   intro: 'Đồ cũ còn tốt từ hàng xóm quanh bạn. Xem món, nhắn người bán, hẹn gặp trực tiếp. Hoàn toàn miễn phí.',
   links: provLinks() + catLinks('danh-muc/'),
@@ -288,7 +288,7 @@ for (const [cat, list] of byCat) {
   write(p + 'index.html', listPage({
     path: p, trail: [['', 'Passy'], ['do-cu/', 'Đồ cũ'], [p, cat]], list,
     h1: `${cat} cũ đang bán`, title: `${cat} cũ giá rẻ, gần bạn | Passy`,
-    description: `${list.length} món ${cat.toLowerCase()} cũ đang bán trên Passy ở Bắc Ninh, Hà Nội. Nhắn người bán, hẹn gặp trực tiếp, miễn phí.`,
+    description: `${list.length} món ${cat.toLowerCase()} cũ đang bán trên Passy. Nhắn người bán, hẹn gặp trực tiếp, miễn phí.`,
     intro: `Món ${esc(cat.toLowerCase())} đã qua sử dụng, còn tốt, đăng bởi người bán quanh bạn.`,
   }));
   urls.push({ path: p, priority: '0.7' });

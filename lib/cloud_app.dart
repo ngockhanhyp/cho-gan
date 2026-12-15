@@ -1614,7 +1614,7 @@ class _Home extends State<Home> {
               const Divider(color: Color(0xFFE5E5E5)),
               const SizedBox(height: 12),
               const PassyText(
-                '© 2026 Passy · Dự án cộng đồng thử nghiệm tại Hà Nội',
+                '© 2026 Passy · Dự án cộng đồng thử nghiệm tại Việt Nam',
                 style: TextStyle(color: Colors.black45, fontSize: 13),
               ),
             ],
