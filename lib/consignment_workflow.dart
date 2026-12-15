@@ -336,7 +336,7 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
         return;
       }
       if (image != null)
-        payload['image_path'] = await uploadPassyMedia('listing-images', image);
+        payload['image_path'] = await uploadPassyMedia('listing-images', await passyCoverPhoto(image));
       await db.rpc(
         'operate_consignment',
         params: {
@@ -648,6 +648,8 @@ class _ConsignmentActionFormState extends State<_ConsignmentActionForm> {
       final result = await pickMixedPassyMedia(limit: 1, imagesOnly: true);
       if (mounted && result.files.isNotEmpty)
         setState(() => cover = result.files.first);
+      else if (mounted && result.notice != null)
+        notice(context, result.notice!);
     } catch (e) {
       if (mounted) notice(context, friendly(e));
     } finally {

@@ -288,7 +288,9 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
             onPressed: picking ? null : () async {
               redraw(() => picking = true);
               try {
-                final files = await ImagePicker().pickMultiImage(limit: 10, maxWidth: 1600, imageQuality: 85);
+                // On the web Passy encodes once itself before upload.
+                final files = await ImagePicker().pickMultiImage(limit: 10,
+                  maxWidth: kIsWeb ? null : passyPhotoEdge.toDouble(), imageQuality: kIsWeb ? null : 85);
                 if (context.mounted && files.isNotEmpty) redraw(() => localImages = files.take(10).toList());
               } catch (_) {
                 if (context.mounted) notice(context, 'Không chọn được tệp ảnh.');
@@ -512,16 +514,17 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
       }
     }
     final client = http.Client();
-    const limit = 5 * 1024 * 1024;
+    // Originals may be large; Passy shrinks them before upload.
+    const limit = 40 * 1024 * 1024;
     try {
       final request = http.Request('GET', uri);
       final response = await client.send(request).timeout(const Duration(seconds: 15));
       if (response.statusCode != 200 || (response.contentLength ?? 0) > limit) {
-        throw const FormatException('Link ảnh lỗi hoặc ảnh vượt 5 MB.');
+        throw const FormatException('Link ảnh lỗi hoặc ảnh vượt 40 MB.');
       }
       final bytes = await response.stream
           .timeout(const Duration(seconds: 15)).fold<BytesBuilder>(BytesBuilder(), (output, chunk) {
-        if (output.length + chunk.length > limit) throw const FormatException('Ảnh vượt 5 MB.');
+        if (output.length + chunk.length > limit) throw const FormatException('Ảnh vượt 40 MB.');
         return output..add(chunk);
       });
       return bytes.takeBytes();
@@ -549,19 +552,18 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
           if (!mounted || db.auth.currentUser?.id != ownerId) return;
           setState(() => progress = 'Dòng ${row.line} · Đang tải ảnh ${index + 1}/${row.photoCount}');
           try {
-            final bytes = row.localImages.isEmpty ? await _download(row.imageLinks[index]!)
+            final original = row.localImages.isEmpty ? await _download(row.imageLinks[index]!)
                 : await row.localImages[index].readAsBytes();
-            if (bytes.length > 5 * 1024 * 1024) throw const FormatException('Ảnh vượt 5 MB.');
-            final mime = _listingImageMime(bytes);
-            if (mime == null) throw const FormatException('Ảnh phải là JPG, PNG hoặc WebP.');
-            final ext = {'image/png': 'png', 'image/webp': 'webp'}[mime] ?? 'jpg';
-            final path = '$ownerId/${DateTime.now().microsecondsSinceEpoch}-$index.$ext';
+            // The first photo is the cover, kept as JPEG for link previews.
+            final photo = await preparePassyPhoto(original, jpeg: index == 0);
+            if (photo == null) throw const FormatException('Passy không đọc được ảnh.');
+            final path = '$ownerId/${DateTime.now().microsecondsSinceEpoch}-$index.${passyImageExtension(photo.mime)}';
             if (!mounted || db.auth.currentUser?.id != ownerId) return;
-            await db.storage.from('listing-images').uploadBinary(path, bytes,
-              fileOptions: FileOptions(contentType: mime));
+            await db.storage.from('listing-images').uploadBinary(path, photo.bytes,
+              fileOptions: passyUploadOptions(photo.mime));
             row.paths.add(path);
           } catch (_) {
-            throw FormatException('Dòng ${row.line}, ảnh ${index + 1} · Passy không đọc được ảnh. Hãy mở quyền xem ảnh Drive hoặc chọn ảnh từ thiết bị trong bản xem trước. Nhận JPG, PNG hoặc WebP tối đa 5 MB.');
+            throw FormatException('Dòng ${row.line}, ảnh ${index + 1} · Passy không đọc được ảnh. Hãy mở quyền xem ảnh Drive hoặc chọn ảnh từ thiết bị trong bản xem trước.');
           }
         }
       }
@@ -641,7 +643,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
         const Text('• Giá: số nguyên bằng đồng (150000), hoặc viết gọn 300k, 1,5tr. Giá 0 là cho tặng.'),
         Text('• Danh mục: ${categoryIcons.keys.where((k) => k != 'Tất cả').join(', ')}. Ghi sai hoặc bỏ trống thì Passy xếp vào "Khác" và bạn sửa lại được ở bước xem trước.'),
         const Text('• Khu vực: ghi như trong bộ lọc trang chủ, ví dụ "Cầu Giấy", "Hà Đông". Thiếu thì chọn ở bước xem trước, hoặc đặt chung cho cả lô.'),
-        const Text('• Link ảnh: link https tới ảnh JPG/PNG/WebP (tối đa 5 MB). Nhiều ảnh thì ngăn cách bằng dấu |. Không có link thì chọn ảnh từ thiết bị ở bước xem trước.'),
+        const Text('• Link ảnh: link https tới ảnh bất kỳ (tối đa 40 MB, Passy tự nén). Nhiều ảnh thì ngăn cách bằng dấu |. Không có link thì chọn ảnh từ thiết bị ở bước xem trước.'),
         const SizedBox(height: 8),
         const Text('Mẹo: ảnh trên Google Drive cần mở quyền "Bất kỳ ai có đường liên kết" thì Passy mới đọc được.',
           style: TextStyle(color: muted, fontSize: 12)),

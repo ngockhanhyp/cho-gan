@@ -465,7 +465,7 @@ class _Chat extends State<Chat> {
             .uploadBinary(
               path,
               media!.bytes,
-              fileOptions: FileOptions(contentType: media.mime),
+              fileOptions: passyUploadOptions(media.mime),
             );
         uploaded = true;
       }
@@ -533,8 +533,8 @@ class _Chat extends State<Chat> {
       if (!mounted) return;
       if (selection.files.isNotEmpty) {
         setState(() => pendingImage = selection.files.first);
-      } else if (selection.skipped) {
-        notice(context, 'Chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.');
+      } else if (selection.notice != null) {
+        notice(context, selection.notice!);
       }
     } catch (e) {
       if (mounted) notice(context, friendly(e));

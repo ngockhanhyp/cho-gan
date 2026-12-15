@@ -18,15 +18,21 @@ window.passyVideoPoster = (bytes, mime) => {
     video.onerror = () => finish(null);
     video.onloadeddata = () => {
       const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      canvas.width = Math.max(1, video.videoWidth);
+      canvas.height = Math.max(1, video.videoHeight);
       try {
         canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-        finish(canvas.toDataURL('image/jpeg', .86).split(',')[1]);
       } catch (_) {
         finish(null);
+        return;
       }
+      // Same single encode as photos (WebP or JPEG, 1600 px), see passy-photo.js.
+      window.passyEncodeCanvas(canvas, 1600).then(({bytes}) => {
+        const reader = new FileReader();
+        reader.onload = () => finish(reader.result.split(',')[1]);
+        reader.onerror = () => finish(null);
+        reader.readAsDataURL(new Blob([bytes]));
+      }).catch(() => finish(null));
     };
     video.src = url;
   });
