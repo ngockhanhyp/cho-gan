@@ -67,14 +67,14 @@ class _ListingVideoState extends State<ListingVideo> {
           if (ready)
             Center(
               child: AspectRatio(
-                aspectRatio: controller!.value.aspectRatio,
-                child: VideoPlayer(controller!),
+                aspectRatio: controller.value.aspectRatio,
+                child: VideoPlayer(controller),
               ),
             ),
           if (ready)
             Align(
               alignment: Alignment.bottomCenter,
-              child: VideoProgressIndicator(controller!, allowScrubbing: true),
+              child: VideoProgressIndicator(controller, allowScrubbing: true),
             ),
           if (_failed)
             const Center(
@@ -85,7 +85,7 @@ class _ListingVideoState extends State<ListingVideo> {
           else
             ValueListenableBuilder<VideoPlayerValue>(
               valueListenable: controller,
-              builder: (_, value, __) => !value.isInitialized
+              builder: (_, value, _) => !value.isInitialized
                   ? const Center(child: CircularProgressIndicator(color: Colors.white))
                   : value.isPlaying
                       ? const SizedBox.shrink()
