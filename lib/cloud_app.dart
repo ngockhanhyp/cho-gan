@@ -702,7 +702,7 @@ class _Home extends State<Home> {
       }
       if (!current()) return;
       showListings();
-      if (!kIsWeb || isWide(context)) unawaited(refreshNearbyPreview());
+      unawaited(refreshNearbyPreview());
       await Future.wait([
         loadAccount(),
         if (firstBatch && publicRows.length == 24)

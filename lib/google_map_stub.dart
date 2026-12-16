@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'market_map_viewport.dart';
@@ -82,13 +82,16 @@ class _AndroidMapState extends State<_AndroidMap> {
     if (interactiveMapEnabled) unawaited(start());
   }
 
-  void fail() {
+  // Keep keys, URLs and coordinates out of CI and device logs.
+  void fail([String reason = 'bridge']) {
+    if (!mounted || failed) return;
+    debugPrint('PassyMapResult: $reason');
     timeout?.cancel();
     if (mounted && !failed) setState(() => failed = true);
   }
 
   Future<void> start() async {
-    timeout = Timer(const Duration(seconds: 18), fail);
+    timeout = Timer(const Duration(seconds: 25), () => fail("timeout"));
     try {
       final js = await rootBundle.loadString(
         goongMapEnabled ? 'web/passy-goong.js' : 'web/passy-map.js',
@@ -102,6 +105,10 @@ class _AndroidMapState extends State<_AndroidMap> {
         ),
       );
       await view.addJavaScriptChannel('PassyMap', onMessageReceived: receive);
+      if (!mounted || failed) return;
+      setState(() => controller = view);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || failed) return;
       final p = widget.picker;
       final l = widget.listings;
       final args = jsonEncode([
@@ -118,15 +125,26 @@ class _AndroidMapState extends State<_AndroidMap> {
         '''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body,#map{width:100%;height:100%;margin:0;overflow:hidden}</style>
 <div id="map"></div><script>$js</script><script>
+(() => {
 const node=document.getElementById("map"),args=$args;
 const send=type=>(...a)=>PassyMap.postMessage(JSON.stringify([type,...a]));
-window.gm_authFailure=send("error");
-$invoke.then(fn=>{window.updatePoint=fn;send("ready")()}).catch(send("error"));
+const report=send("error");
+window.gm_authFailure=()=>report("auth");
+function start(){
+  if(!node.clientWidth || !node.clientHeight) return requestAnimationFrame(start);
+  $invoke.then(fn=>{window.updatePoint=fn;send("ready")()}).catch(error=>{
+    const reason=String(error?.message||error);
+    report(/401|403|unauthorized|forbidden/i.test(reason)?"auth":
+      /webgl|context/i.test(reason)?"graphics":
+      /SDK/i.test(reason)?"sdk":/timed out/i.test(reason)?"tiles":
+      /fetch|network|load|http/i.test(reason)?"network":"init");
+  });
+}
+requestAnimationFrame(start);
+})();
 </script>''',
         baseUrl: 'https://appassets.androidplatform.net/',
       );
-      if (mounted) setState(() => controller = view);
-      syncPoint();
     } catch (_) {
       fail();
     }
@@ -138,12 +156,17 @@ $invoke.then(fn=>{window.updatePoint=fn;send("ready")()}).catch(send("error"));
       final data = jsonDecode(message.message) as List;
       if (data.isEmpty) return;
       if (data.first == 'error') {
-        fail();
+        const reasons = {'auth', 'graphics', 'sdk', 'tiles', 'network', 'init'};
+        final code = data.elementAtOrNull(1);
+        fail(code is String && reasons.contains(code) ? code : 'bridge');
         return;
       }
       if (data.first == 'ready') {
         timeout?.cancel();
-        ready = true;
+        debugPrint(
+          goongMapEnabled ? 'PassyMapResult: goong' : 'PassyMapResult: google',
+        );
+        setState(() => ready = true);
         syncPoint();
         return;
       }
@@ -213,16 +236,25 @@ $invoke.then(fn=>{window.updatePoint=fn;send("ready")()}).catch(send("error"));
     if (!interactiveMapEnabled || failed) {
       return widget.picker?.fallback ?? widget.listings!.fallback;
     }
-    if (controller == null) return const SizedBox.expand();
+    const loader = Center(child: CircularProgressIndicator(strokeWidth: 2));
+    if (controller == null) return loader;
     final preview = widget.listings?.preview ?? false;
     return IgnorePointer(
       ignoring: preview,
-      child: WebViewWidget(
-        controller: controller!,
-        gestureRecognizers: {
-          if (!preview)
-            Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
-        },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          WebViewWidget(
+            controller: controller!,
+            gestureRecognizers: {
+              if (!preview)
+                Factory<OneSequenceGestureRecognizer>(
+                  EagerGestureRecognizer.new,
+                ),
+            },
+          ),
+          if (!ready) const IgnorePointer(child: loader),
+        ],
       ),
     );
   }

@@ -75,7 +75,9 @@ def market():
     launch()
     locate("Khám phá Passy")
     tap("Bản đồ")
-    time.sleep(20)
+    time.sleep(26)
+    events = re.findall(r'PassyMapResult: (goong|google|auth|graphics|sdk|tiles|network|init|bridge|timeout)\b', shell('logcat -d -s flutter:I'))
+    print("Map renderer events", events[-6:])
     capture("05-map", "Toàn quốc")
     try:
         locate("OpenStreetMap", timeout=6)

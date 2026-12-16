@@ -10,6 +10,11 @@ class _PublicStory extends StatefulWidget {
 }
 
 class _PublicStoryState extends State<_PublicStory> {
+  static final site = Uri.parse(
+    const bool.fromEnvironment('PASSY_STAGING')
+        ? 'https://passy.id.vn/test/'
+        : 'https://passy.id.vn/',
+  );
   WebViewController? view;
   bool failed = false;
   @override
@@ -40,7 +45,7 @@ class _PublicStoryState extends State<_PublicStory> {
                 Navigator.pushNamed(context, uri.fragment);
                 return NavigationDecision.prevent;
               }
-              if (uri.path == '/') {
+              if (uri.path == '/' || uri.path == site.path) {
                 Navigator.maybePop(context);
                 return NavigationDecision.prevent;
               }
@@ -54,7 +59,7 @@ class _PublicStoryState extends State<_PublicStory> {
         ),
       );
       await controller.loadRequest(
-        passySiteBase
+        site
             .resolve(widget.donation ? 'quyen-gop/' : 'story.html')
             .replace(
               queryParameters: {'lang': PassyLocale.current.value.languageCode},

@@ -40,6 +40,7 @@
       node.classList.add('passy-goong-preview');
     }
     const map = new sdk.Map({
+      failIfMajorPerformanceCaveat: false,
       container: node,
       style: authenticate('https://tiles.goong.io/assets/goong_map_web.json'),
       transformRequest: url => ({url: authenticate(url)}),
@@ -67,7 +68,12 @@
           else resolve();
         }
         const onLoad = () => finish();
-        const onError = event => finish(event.error || new Error('Goong map unavailable'));
+        // A single missing tile or glyph must not discard the entire map.
+        // A failed style or denied request still needs the fallback.
+        const onError = event => {
+          if (event.tile && ![401, 403].includes(event.error?.status)) return;
+          finish(event.error || new Error('Goong map unavailable'));
+        };
         map.on('load', onLoad);
         map.on('error', onError);
       });
