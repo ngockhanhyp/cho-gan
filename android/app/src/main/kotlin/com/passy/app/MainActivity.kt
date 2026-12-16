@@ -1,4 +1,4 @@
-package vn.chogan.cho_gan
+package com.passy.app
 
 import io.flutter.embedding.android.FlutterActivity
 
