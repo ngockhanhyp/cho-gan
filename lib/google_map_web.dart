@@ -35,7 +35,9 @@ class InteractiveGooglePicker extends StatefulWidget {
   final double lat, lng;
   final bool hasPoint;
   final void Function(double, double) onPoint;
+  final Widget fallback;
   const InteractiveGooglePicker({
+    required this.fallback,
     super.key,
     required this.lat,
     required this.lng,
@@ -124,12 +126,8 @@ class _GooglePickerState extends State<InteractiveGooglePicker> {
   }
 
   @override
-  Widget build(BuildContext context) => failed
-      ? const Center(
-          child: Text(
-            'Chưa tải được bản đồ. Kiểm tra kết nối hoặc dùng vị trí hiện tại.',
-          ),
-        )
+  Widget build(BuildContext context) => !interactiveMapEnabled || failed
+      ? widget.fallback
       : HtmlElementView.fromTagName(tagName: 'div', onElementCreated: mount);
 }
 
@@ -183,7 +181,9 @@ class GoogleListingsMap extends StatefulWidget {
   final void Function(double, double) onMove;
   final bool preview, fitPins;
   final ValueChanged<MarketMapViewport>? onViewport;
+  final Widget fallback;
   const GoogleListingsMap({
+    required this.fallback,
     super.key,
     required this.lat,
     required this.lng,
@@ -264,9 +264,7 @@ class _GoogleGroups extends State<GoogleListingsMap> {
   }
 
   @override
-  Widget build(BuildContext context) => failed
-      ? const Center(
-          child: Text('Chưa tải được bản đồ. Danh sách món ở bên dưới.'),
-        )
+  Widget build(BuildContext context) => !interactiveMapEnabled || failed
+      ? widget.fallback
       : HtmlElementView.fromTagName(tagName: 'div', onElementCreated: mount);
 }

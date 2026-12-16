@@ -25,6 +25,7 @@ class ConsignmentLandingPage extends StatefulWidget {
 class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
   bool busy = false;
   bool preparing = false;
+  bool useBasicForm = false;
   Timer? preparationTimer;
   bool get protectingSubmission => busy || preparing;
   String placeToken = newPlaceSearchToken();
@@ -253,7 +254,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!kIsWeb) return const ConsignmentPage();
+    if (!kIsWeb && (defaultTargetPlatform != TargetPlatform.android || useBasicForm)) return const ConsignmentPage();
     return PopScope(
       canPop: !protectingSubmission,
       onPopInvokedWithResult: (didPop, _) {
@@ -275,7 +276,9 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
             ),
           ],
         ),
-        body: consignmentFrame(_message, protectingSubmission: protectingSubmission),
+        body: SafeArea(child: consignmentFrame(_message, protectingSubmission: protectingSubmission,
+          onUnavailable: () { if (mounted && !protectingSubmission) setState(() => useBasicForm = true); },
+        )),
       ),
     );
   }

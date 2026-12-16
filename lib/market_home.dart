@@ -295,20 +295,18 @@ extension MarketHome on _Home {
       final fit = preview && pins.isNotEmpty;
       final mapCenter = fit ? pins.keys.first : center;
       final mapZoom = focusZoom ?? (fit && pins.length == 1 ? 14.0 : zoom);
-      return interactiveMapEnabled
-        ? GoogleListingsMap(
-            key: ValueKey((mapCenter, mapZoom, preview ? previewPoints : points, fit)),
-            lat: mapCenter.latitude,
-            lng: mapCenter.longitude,
-            zoom: mapZoom,
-            fitPins: fit,
-            points: preview ? previewPoints : points,
-            onGroup: openGroup,
-            onMove: (_, _) {},
-            onViewport: onViewport,
-            preview: preview,
-          )
-        : FlutterMap(
+      return GoogleListingsMap(
+          key: ValueKey((mapCenter, mapZoom, preview ? previewPoints : points, fit)),
+          lat: mapCenter.latitude,
+          lng: mapCenter.longitude,
+          zoom: mapZoom,
+          fitPins: fit,
+          points: preview ? previewPoints : points,
+          onGroup: openGroup,
+          onMove: (_, _) {},
+          onViewport: onViewport,
+          preview: preview,
+          fallback: FlutterMap(
             key: ValueKey((mapCenter, mapZoom, preview ? previewPoints : points, fit)),
             options: MapOptions(
               initialCenter: mapCenter,
@@ -376,7 +374,8 @@ extension MarketHome on _Home {
                 ),
               ),
             ],
-          );
+          ),
+        );
     }
 
     if (full) return mapView(false);

@@ -1,4 +1,5 @@
 import 'market_map_viewport.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import 'i18n.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -59,6 +60,7 @@ part 'market_price.dart';
 part 'inbox_updates.dart';
 part 'chat.dart';
 part 'passy_story.dart';
+part 'public_story.dart';
 part 'donation.dart';
 
 const brand = Color(0xFFFF6F32);
@@ -1099,7 +1101,11 @@ class _Home extends State<Home> {
       await launchUrl(Uri.base.resolve('story.html').replace(queryParameters: {'lang': PassyLocale.current.value.languageCode}), webOnlyWindowName: '_self');
       return;
     }
-    await showDialog<void>(context: context, builder: (_) => const PassyStoryTour());
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const _PublicStory()));
+    } else {
+      await showDialog<void>(context: context, builder: (_) => const PassyStoryTour());
+    }
   }
 
   Future<void> maybeIntroducePassy() async {
@@ -1121,7 +1127,9 @@ class _Home extends State<Home> {
       } else {
         await prefs.setBool(key, true);
       }
-      if (!kIsWeb) await showPassyStory();
+      if (!kIsWeb && mounted) {
+        await showDialog<void>(context: context, builder: (_) => const PassyStoryTour());
+      }
     } finally {
       introductionOpen = false;
       if (mounted && db.auth.currentUser?.id != user?.id) {
@@ -1144,7 +1152,7 @@ class _Home extends State<Home> {
             webOnlyWindowName: '_self',
           ));
         } else {
-          Navigator.pushNamed(context, '/donation');
+          Navigator.push(context, MaterialPageRoute(builder: (_) => const _PublicStory(donation: true)));
         }
       case 3:
         go(1);

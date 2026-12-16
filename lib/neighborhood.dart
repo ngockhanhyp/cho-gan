@@ -97,6 +97,7 @@ class _PointPickerState extends State<_PointPicker> {
   final controller = MapController();
   late LatLng? point = widget.initial;
   bool locating = false;
+  bool fallbackReady = false;
 
   Future<void> gps() async {
     setState(() => locating = true);
@@ -113,7 +114,7 @@ class _PointPickerState extends State<_PointPicker> {
       );
       if (!mounted) return;
       final selected = LatLng(fix.latitude, fix.longitude);
-      if (!interactiveMapEnabled) controller.move(selected, 16);
+      if (fallbackReady) controller.move(selected, 16);
       setState(() => point = selected);
     } catch (_) {
       if (mounted)
@@ -142,24 +143,23 @@ class _PointPickerState extends State<_PointPicker> {
             onSelected: (lat, lng) {
               final selected = LatLng(lat, lng);
 
-              if (!interactiveMapEnabled) controller.move(selected, 16);
+              if (fallbackReady) controller.move(selected, 16);
               setState(() => point = selected);
             },
           ),
         Expanded(
-          child: interactiveMapEnabled
-              ? InteractiveGooglePicker(
+          child: InteractiveGooglePicker(
                   lat: point?.latitude ?? 16.05,
                   lng: point?.longitude ?? 108.2,
                   hasPoint: point != null,
                   onPoint: (lat, lng) =>
                       setState(() => point = LatLng(lat, lng)),
-                )
-              : FlutterMap(
+              fallback: FlutterMap(
                   mapController: controller,
                   options: MapOptions(
-                    initialCenter: widget.initial ?? const LatLng(16.05, 108.2),
-                    initialZoom: widget.initial == null ? 5 : 15,
+                    onMapReady: () => fallbackReady = true,
+                    initialCenter: point ?? const LatLng(16.05, 108.2),
+                    initialZoom: point == null ? 5 : 15,
                     onTap: (_, position) => setState(() => point = position),
                   ),
                   children: [
@@ -187,6 +187,7 @@ class _PointPickerState extends State<_PointPicker> {
                     ),
                   ],
                 ),
+            ),
         ),
         SafeArea(
           top: false,
@@ -334,8 +335,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
               if (map) ...[
                 SizedBox(
                   height: 340,
-                  child: interactiveMapEnabled
-                      ? GoogleListingsMap(
+                  child: GoogleListingsMap(
                           key: ValueKey((widget.center, widget.radius, points)),
                           lat: widget.center.latitude,
                           lng: widget.center.longitude,
@@ -348,8 +348,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
                           onGroup: (index) =>
                               openGroup(groups.values.elementAt(index)),
                           onMove: (lat, lng) => moved = LatLng(lat, lng),
-                        )
-                      : FlutterMap(
+                      fallback: FlutterMap(
                           key: ValueKey((widget.center, widget.radius)),
                           options: MapOptions(
                             initialCenter: widget.center,
@@ -386,6 +385,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
                             ),
                           ],
                         ),
+                    ),
                 ),
                 TextButton(
                   onPressed: () => widget.onMove(moved ?? widget.center),

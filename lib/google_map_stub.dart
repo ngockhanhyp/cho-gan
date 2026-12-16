@@ -1,38 +1,229 @@
-import 'market_map_viewport.dart';
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
+import 'market_map_viewport.dart';
+
+const _googleMapsKey = String.fromEnvironment('PASSY_GOOGLE_MAPS_KEY');
+const _goongTilesKey = String.fromEnvironment('PASSY_GOONG_TILES_KEY');
+const goongMapEnabled = _goongTilesKey != '';
+bool get interactiveMapEnabled =>
+    defaultTargetPlatform == TargetPlatform.android &&
+    (goongMapEnabled || _googleMapsKey.isNotEmpty);
+
+// Directions open in the device's maps application.
 const googleEmbedEnabled = false;
-const interactiveMapEnabled = false;
-
 Widget googleMarketEmbed(String query) => const SizedBox.shrink();
-
-class InteractiveGooglePicker extends StatelessWidget {
-  const InteractiveGooglePicker({
-    super.key,
-    required double lat,
-    required double lng,
-    required bool hasPoint,
-    required void Function(double, double) onPoint,
-  });
-  @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
-}
-
 Future<String?> googleAreaComponents(double lat, double lng) async => null;
 
-class GoogleListingsMap extends StatelessWidget {
-  const GoogleListingsMap({
+class InteractiveGooglePicker extends StatelessWidget {
+  final double lat, lng;
+  final bool hasPoint;
+  final void Function(double, double) onPoint;
+  final Widget fallback;
+  const InteractiveGooglePicker({
+    required this.fallback,
     super.key,
-    required double lat,
-    required double lng,
-    required double zoom,
-    required String points,
-    required void Function(int) onGroup,
-    required void Function(double, double) onMove,
-    ValueChanged<MarketMapViewport>? onViewport,
-    bool preview = false,
-    bool fitPins = false,
+    required this.lat,
+    required this.lng,
+    required this.hasPoint,
+    required this.onPoint,
   });
   @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
+  Widget build(BuildContext context) => _AndroidMap(picker: this);
+}
+
+class GoogleListingsMap extends StatelessWidget {
+  final double lat, lng, zoom;
+  final String points;
+  final void Function(int) onGroup;
+  final void Function(double, double) onMove;
+  final bool preview, fitPins;
+  final ValueChanged<MarketMapViewport>? onViewport;
+  final Widget fallback;
+  const GoogleListingsMap({
+    required this.fallback,
+    super.key,
+    required this.lat,
+    required this.lng,
+    required this.zoom,
+    required this.points,
+    required this.onGroup,
+    required this.onMove,
+    this.onViewport,
+    this.preview = false,
+    this.fitPins = false,
+  });
+  @override
+  Widget build(BuildContext context) => _AndroidMap(listings: this);
+}
+
+// Only map events cross this bridge. Account and listing records stay in Flutter.
+class _AndroidMap extends StatefulWidget {
+  const _AndroidMap({this.picker, this.listings});
+  final InteractiveGooglePicker? picker;
+  final GoogleListingsMap? listings;
+  @override
+  State<_AndroidMap> createState() => _AndroidMapState();
+}
+
+class _AndroidMapState extends State<_AndroidMap> {
+  WebViewController? controller;
+  Timer? timeout;
+  bool failed = false, ready = false;
+  @override
+  void initState() {
+    super.initState();
+    if (interactiveMapEnabled) unawaited(start());
+  }
+
+  void fail() {
+    timeout?.cancel();
+    if (mounted && !failed) setState(() => failed = true);
+  }
+
+  Future<void> start() async {
+    timeout = Timer(const Duration(seconds: 18), fail);
+    try {
+      final js = await rootBundle.loadString(
+        goongMapEnabled ? 'web/passy-goong.js' : 'web/passy-map.js',
+      );
+      if (!mounted) return;
+      final view = WebViewController();
+      await view.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await view.setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (_) => NavigationDecision.prevent,
+        ),
+      );
+      await view.addJavaScriptChannel('PassyMap', onMessageReceived: receive);
+      final p = widget.picker;
+      final l = widget.listings;
+      final args = jsonEncode([
+        goongMapEnabled ? _goongTilesKey : _googleMapsKey,
+        p?.lat ?? l!.lat,
+        p?.lng ?? l!.lng,
+        if (p != null) p.hasPoint else ...[l!.zoom, l.points],
+      ]).replaceAll('<', r'\u003c');
+      final name = goongMapEnabled ? 'passyGoong' : 'passy';
+      final invoke = p != null
+          ? '${name}PointMap(node,...args,send("point"))'
+          : '${name}ListingsMap(node,...args,send("group"),send("move"),${l!.preview},${l.fitPins})';
+      await view.loadHtmlString(
+        '''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body,#map{width:100%;height:100%;margin:0;overflow:hidden}</style>
+<div id="map"></div><script>$js</script><script>
+const node=document.getElementById("map"),args=$args;
+const send=type=>(...a)=>PassyMap.postMessage(JSON.stringify([type,...a]));
+window.gm_authFailure=send("error");
+$invoke.then(fn=>{window.updatePoint=fn;send("ready")()}).catch(send("error"));
+</script>''',
+        baseUrl: 'https://appassets.androidplatform.net/',
+      );
+      if (mounted) setState(() => controller = view);
+      syncPoint();
+    } catch (_) {
+      fail();
+    }
+  }
+
+  void receive(JavaScriptMessage message) {
+    if (!mounted || failed || message.message.length > 2048) return;
+    try {
+      final data = jsonDecode(message.message) as List;
+      if (data.isEmpty) return;
+      if (data.first == 'error') {
+        fail();
+        return;
+      }
+      if (data.first == 'ready') {
+        timeout?.cancel();
+        ready = true;
+        syncPoint();
+        return;
+      }
+      final l = widget.listings;
+      if (l?.preview == true) return;
+      if (data.first == 'group' && l != null) {
+        final i = data[1] as int;
+        if (i >= 0 && i < (jsonDecode(l.points) as List).length) l.onGroup(i);
+        return;
+      }
+      final v = data.skip(1).cast<num>().map((n) => n.toDouble()).toList();
+      if (v.length < 2 ||
+          v.any((n) => !n.isFinite) ||
+          v[0].abs() > 90 ||
+          v[1].abs() > 180) {
+        return;
+      }
+      if (data.first == 'point') widget.picker?.onPoint(v[0], v[1]);
+      if (data.first == 'move' && l != null && v.length == 7) {
+        l.onMove(v[0], v[1]);
+        l.onViewport?.call((
+          lat: v[0],
+          lng: v[1],
+          south: v[2],
+          west: v[3],
+          north: v[4],
+          east: v[5],
+          zoom: v[6],
+        ));
+      }
+    } on FormatException {
+      return;
+    } on TypeError {
+      return;
+    } on RangeError {
+      return;
+    }
+  }
+
+  void syncPoint() {
+    final p = widget.picker;
+    if (ready && !failed && p != null && p.hasPoint) {
+      controller
+          ?.runJavaScript('window.updatePoint(${p.lat},${p.lng})')
+          .catchError((_) => fail());
+    }
+  }
+
+  @override
+  void didUpdateWidget(_AndroidMap old) {
+    super.didUpdateWidget(old);
+    if (old.picker?.lat != widget.picker?.lat ||
+        old.picker?.lng != widget.picker?.lng ||
+        old.picker?.hasPoint != widget.picker?.hasPoint) {
+      syncPoint();
+    }
+  }
+
+  @override
+  void dispose() {
+    timeout?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!interactiveMapEnabled || failed) {
+      return widget.picker?.fallback ?? widget.listings!.fallback;
+    }
+    if (controller == null) return const SizedBox.expand();
+    final preview = widget.listings?.preview ?? false;
+    return IgnorePointer(
+      ignoring: preview,
+      child: WebViewWidget(
+        controller: controller!,
+        gestureRecognizers: {
+          if (!preview)
+            Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
+        },
+      ),
+    );
+  }
 }

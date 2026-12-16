@@ -1,10 +1,18 @@
-import 'dart:typed_data';
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
-Future<Uint8List?> listingVideoPoster(Uint8List bytes, String mime) async =>
-    null;
+Future<Uint8List?> listingVideoPoster(Uint8List bytes, String mime) async {
+  try {
+    return await const MethodChannel('passy/video')
+        .invokeMethod<Uint8List>('poster', bytes)
+        .timeout(const Duration(seconds: 12));
+  } catch (_) {
+    // Unsupported codecs can still be listed with a separate cover photo.
+    return null;
+  }
+}
 
 /// In-app video for Android: shows the poster, plays on tap (muted autoplay is
 /// avoided so the feed does not use data unasked), tap again to pause.

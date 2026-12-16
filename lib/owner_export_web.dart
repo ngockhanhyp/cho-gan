@@ -8,7 +8,7 @@ external JSPromise<JSString> _createSheet(JSString clientId, JSString title, JSS
 Future<String> createOwnerSheet(String clientId, String title, String rows) async =>
     (await _createSheet(clientId.toJS, title.toJS, rows.toJS).toDart).toDart;
 
-void downloadOwnerCsv(String filename, String content) {
+Future<bool> downloadOwnerCsv(String filename, String content) async {
   final blob = web.Blob([content.toJS].toJS, web.BlobPropertyBag(type: 'text/csv;charset=utf-8'));
   final url = web.URL.createObjectURL(blob);
   final link = web.HTMLAnchorElement()
@@ -18,6 +18,7 @@ void downloadOwnerCsv(String filename, String content) {
   link.click();
   link.remove();
   Future<void>.delayed(const Duration(seconds: 5), () => web.URL.revokeObjectURL(url));
+  return true;
 }
 
 @JS('passyReadOwnerWorkbook')

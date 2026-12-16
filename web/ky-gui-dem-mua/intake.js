@@ -4,7 +4,8 @@
     link.addEventListener('click', () => { deliveryPolicy.open = true; });
   }
   if (location.hash === '#giao-nhan') deliveryPolicy.open = true;
-  if (window.parent === window || new URLSearchParams(location.search).get('form') !== 'live') return;
+  const android = location.protocol === 'file:' && window.PassyIntake;
+  if (!android && (window.parent === window || new URLSearchParams(location.search).get('form') !== 'live')) return;
 
   const form = document.querySelector('#request');
   const fields = form.elements;
@@ -65,11 +66,15 @@
         if (message.error) reject(new Error(message.error));
         else resolve(message);
       });
-      parent.postMessage(JSON.stringify({channel: 'passy-consignment', id: messageId, type, ...details}), origin);
+      const payload = JSON.stringify({channel: 'passy-consignment', id: messageId, type, ...details});
+      if (android) android.postMessage(payload);
+      else parent.postMessage(payload, origin);
     });
   }
 
-  window.addEventListener('message', event => {
+  if (android) {
+    window.passyReply = message => pending.get(message.id)?.(message);
+  } else window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== origin || typeof event.data !== 'string') return;
     let message;
     try { message = JSON.parse(event.data); } catch { return; }

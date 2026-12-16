@@ -597,13 +597,13 @@ class _DonationPageState extends State<DonationPage> {
     appBar: widget.embedded ? null : AppBar(
       title: PassyText(_manage ? 'Điều phối quyên góp' : 'Quyên góp'),
       actions: [
-        if (!widget.preview && !_manage && kIsWeb)
+        if (!widget.preview && !_manage)
           IconButton(
             tooltip: tr('Sao chép liên kết quyên góp'),
             icon: const Icon(Icons.link),
             onPressed: () async {
-              final url = Uri.base.resolve(
-                '${passyBasePath(Uri.base)}quyen-gop/',
+              final url = passySiteBase.resolve(
+                '${passyBasePath(passySiteBase)}quyen-gop/',
               );
               await Clipboard.setData(ClipboardData(text: url.toString()));
               if (context.mounted) {

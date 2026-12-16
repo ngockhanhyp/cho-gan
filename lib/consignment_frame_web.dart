@@ -6,7 +6,7 @@ import 'package:web/web.dart' as web;
 
 import 'consignment_frame_stub.dart' show ConsignmentMessage;
 
-Widget consignmentFrame(ConsignmentMessage onMessage, {required bool protectingSubmission}) =>
+Widget consignmentFrame(ConsignmentMessage onMessage, {required bool protectingSubmission, required VoidCallback onUnavailable}) =>
     _ConsignmentFrame(onMessage: onMessage, protectingSubmission: protectingSubmission);
 
 class _ConsignmentFrame extends StatefulWidget {

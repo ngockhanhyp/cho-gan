@@ -205,9 +205,9 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
         for (final row in result['rows'])
           [for (final field in columns) _ownerCell(row[field])],
       ];
-      downloadOwnerCsv('passy-$resource.csv',
+      final saved = await downloadOwnerCsv('passy-$resource.csv',
         '\uFEFF${values.map((row) => row.map(_ownerCsvCell).join(',')).join('\r\n')}');
-      notice(context, 'Đã tạo CSV với ${values.length - 1} dòng.');
+      if (mounted && saved) notice(context, 'Đã tạo CSV với ${values.length - 1} dòng.');
     } on FunctionException catch (error) {
       final details = error.details;
       final code = details is Map ? details['error'] : null;
@@ -248,7 +248,7 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: widget.embedded ? null : AppBar(title: const Text('Quản trị dữ liệu'), actions: [
-      if (kIsWeb && ownerId != null) IconButton(
+      if (ownerId != null) IconButton(
         tooltip: 'Đăng tin hàng loạt',
         icon: const Icon(Icons.playlist_add),
         onPressed: () => Navigator.push(context,
@@ -285,12 +285,10 @@ class _OwnerDataPageState extends State<OwnerDataPage> {
           return Column(children: [
             if (busy) const LinearProgressIndicator(),
             Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Wrap(spacing: 8, runSpacing: 8, children: [
-              if (kIsWeb) ...[
-                OutlinedButton.icon(onPressed: busy ? null : () => _export(false),
-                  icon: const Icon(Icons.download), label: const Text('Tải CSV')),
-                OutlinedButton.icon(onPressed: busy ? null : () => _export(true),
-                  icon: const Icon(Icons.table_chart_outlined), label: const Text('Xuất sang Google Sheets')),
-              ],
+              OutlinedButton.icon(onPressed: busy ? null : () => _export(false),
+                icon: const Icon(Icons.download), label: const Text('Tải CSV')),
+              OutlinedButton.icon(onPressed: busy ? null : () => _export(true),
+                icon: const Icon(Icons.table_chart_outlined), label: const Text('Xuất sang Google Sheets')),
               if (resource == 'moderators')
                 FilledButton(onPressed: busy ? null : _addModerator, child: const Text('Thêm kiểm duyệt viên')),
             ])),

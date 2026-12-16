@@ -676,7 +676,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
       OutlinedButton(onPressed: busy || submitted ? null : () => _read(true),
         child: const Text('Đọc link chia sẻ')),
       const Text('Trong Google Sheets, chọn Chia sẻ → Bất kỳ ai có đường liên kết → Người xem.'),
-      ExpansionTile(
+      if (!kIsWeb) const Text("Với bảng riêng tư, hãy tải về dạng XLSX rồi chọn tệp. Bạn có thể đăng nhập Google trực tiếp trên bản web.") else ExpansionTile(
         title: const Text('Dùng bảng tính riêng tư'),
         children: [
           TextField(controller: googleClient, enabled: !busy && !submitted,
