@@ -398,7 +398,7 @@ extension _AccountHub on _Home {
       builder: (dialogContext) => AlertDialog(
         title: const PassyText('Quyền riêng tư của bạn'),
         content: const PassyText(
-          'Email đăng nhập không hiển thị trên hồ sơ. Bạn có thể sửa hoặc ẩn tin đăng trong mục “Tin của tôi”. Để yêu cầu xóa tài khoản và dữ liệu, vui lòng liên hệ quản trị viên theo hướng dẫn tại Chính sách riêng tư trên website.',
+          'Email đăng nhập không hiển thị trên hồ sơ. Bạn có thể sửa hoặc ẩn tin đăng trong mục “Tin của tôi”, hoặc xóa hẳn tài khoản và dữ liệu bằng nút “Xóa tài khoản” bên dưới.',
         ),
         actions: [
           TextButton(
@@ -444,12 +444,75 @@ extension _AccountHub on _Home {
             child: const Text('Gỡ ghim người bán trên bản đồ cũ'),
           ),
           TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              confirmDeleteOwnAccount();
+            },
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFFC62828)),
+            child: const PassyText('Xóa tài khoản'),
+          ),
+          TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const PassyText('Đã hiểu'),
           ),
         ],
       ),
     );
+  }
+
+  /// Self-service account deletion (required by Google Play for apps with
+  /// accounts). The server deletes the account, or anonymises it when trades
+  /// and chats must be kept for the other person.
+  Future<void> confirmDeleteOwnAccount() async {
+    final typed = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const PassyText('Xóa tài khoản Passy?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const PassyText(
+                'Hồ sơ, tin đăng và điểm đã lưu của bạn sẽ bị xóa và không khôi phục được. Tin nhắn đã gửi cho người khác được giữ ở dạng ẩn danh để họ còn đối chiếu giao dịch.',
+              ),
+              const SizedBox(height: 12),
+              const PassyText('Gõ XÓA để xác nhận.'),
+              TextField(
+                controller: typed,
+                autofocus: true,
+                textCapitalization: TextCapitalization.characters,
+                onChanged: (_) => setDialogState(() {}),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const PassyText('Hủy'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC62828)),
+              onPressed: typed.text.trim().toUpperCase() == 'XÓA'
+                  ? () => Navigator.pop(dialogContext, true)
+                  : null,
+              child: const PassyText('Xóa vĩnh viễn'),
+            ),
+          ],
+        ),
+      ),
+    );
+    typed.dispose();
+    if (confirmed != true) return;
+    try {
+      await unregisterInboxPush();
+      await db.rpc('delete_my_account');
+      await db.auth.signOut();
+      if (mounted) notice(context, 'Đã xóa tài khoản của bạn.');
+    } catch (error) {
+      if (mounted) notice(context, friendly(error));
+    }
   }
 }
 
