@@ -1,0 +1,116 @@
+name: Build Passy Android
+
+on:
+  push:
+    branches: [claude/android-play]
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Check code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib
+
+      - name: Restore upload key (only when the repository has it)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PASSY_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+            echo "PASSY_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+            echo "Release build is signed with the Passy upload key."
+          else
+            echo "::warning::No upload key secret: this build is signed with the debug key (fine for testing, not for Google Play)."
+          fi
+
+      - name: Build APK and app bundle
+        env:
+          PASSY_UPLOAD_STORE_PASSWORD: ${{ secrets.PASSY_UPLOAD_STORE_PASSWORD }}
+          PASSY_UPLOAD_KEY_ALIAS: ${{ secrets.PASSY_UPLOAD_KEY_ALIAS }}
+          PASSY_UPLOAD_KEY_PASSWORD: ${{ secrets.PASSY_UPLOAD_KEY_PASSWORD }}
+          PASSY_PLACES_KEY: ${{ vars.PASSY_PLACES_KEY }}
+          PASSY_GOOGLE_MAPS_KEY: ${{ vars.PASSY_GOOGLE_MAPS_KEY }}
+          PASSY_GOONG_TILES_KEY: ${{ secrets.PASSY_GOONG_TILES_KEY }}
+          PASSY_GOONG_PLACES_KEY: ${{ secrets.PASSY_GOONG_PLACES_KEY }}
+          # Firebase app values are public identifiers (they ship inside every app), so they are variables.
+          PASSY_FIREBASE_API_KEY: ${{ vars.PASSY_FIREBASE_API_KEY }}
+          PASSY_FIREBASE_APP_ID: ${{ vars.PASSY_FIREBASE_APP_ID }}
+          PASSY_FIREBASE_SENDER_ID: ${{ vars.PASSY_FIREBASE_SENDER_ID }}
+          PASSY_FIREBASE_PROJECT_ID: ${{ vars.PASSY_FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          defines=(--dart-define "PASSY_GOOGLE_MAPS_KEY=$PASSY_GOOGLE_MAPS_KEY" --dart-define "PASSY_PLACES_KEY=$PASSY_PLACES_KEY" --dart-define "PASSY_GOONG_TILES_KEY=$PASSY_GOONG_TILES_KEY" --dart-define "PASSY_GOONG_PLACES_KEY=$PASSY_GOONG_PLACES_KEY"
+            --dart-define "PASSY_FIREBASE_API_KEY=$PASSY_FIREBASE_API_KEY" --dart-define "PASSY_FIREBASE_APP_ID=$PASSY_FIREBASE_APP_ID" --dart-define "PASSY_FIREBASE_SENDER_ID=$PASSY_FIREBASE_SENDER_ID" --dart-define "PASSY_FIREBASE_PROJECT_ID=$PASSY_FIREBASE_PROJECT_ID")
+          if [ -z "$PASSY_FIREBASE_APP_ID" ]; then echo "::warning::No Firebase values: this build has no push notifications."; fi
+          flutter build apk --release "${defines[@]}"
+          flutter build appbundle --release "${defines[@]}"
+          ls -lh build/app/outputs/flutter-apk/app-release.apk build/app/outputs/bundle/release/app-release.aab
+
+      - name: Upload APK (install on a phone to test)
+        uses: actions/upload-artifact@v4
+        with:
+          name: passy-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
+      - name: Upload app bundle (for Google Play)
+        uses: actions/upload-artifact@v4
+        with:
+          name: passy-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+  # The website and the app share one codebase: every change must still build for the web.
+  web-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build web app (not deployed)
+        run: flutter build web --release
+
+      - name: Run tests
+        run: flutter test

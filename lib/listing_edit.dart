@@ -167,7 +167,7 @@ class _EditListing extends State<EditListing> {
       if (camera) {
         final photo = await capturePassyMedia();
         if (photo == null || !mounted) return;
-        setState(() => photos.add(_EditPhoto.fresh(photo.bytes, photo.mime, captured: kIsWeb)));
+        setState(() => photos.add(_EditPhoto.fresh(photo.bytes, photo.mime, captured: true)));
         return;
       }
       final picked = await pickMixedPassyMedia(limit: photoLimit - photos.length, imagesOnly: true);

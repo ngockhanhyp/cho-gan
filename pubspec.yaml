@@ -48,6 +48,10 @@ dependencies:
   web: ^1.1.1
   flutter_map: ^8.3.2
   latlong2: ^0.9.1
+  image: ^4.13.1
+  video_player: ^2.14.1
+  firebase_core: ^5.3.0
+  firebase_messaging: ^17.2.0
 
 dev_dependencies:
   flutter_test:

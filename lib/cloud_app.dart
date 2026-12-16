@@ -63,6 +63,10 @@ part 'donation.dart';
 
 const brand = Color(0xFFFF6F32);
 final db = Supabase.instance.client;
+
+/// Address that relative site links resolve against. On the web it is the page
+/// itself; in the Android app there is no page, so links go to passy.id.vn.
+Uri get passySiteBase => kIsWeb ? Uri.base : Uri.parse('https://passy.id.vn/');
 String? authRedirectUrl() =>
     kIsWeb ? Uri.base.resolve(passyBasePath(Uri.base)).toString() : null;
 String money(dynamic value) => value == 0
@@ -1568,7 +1572,7 @@ class _Home extends State<Home> {
         ],
       ),
     );
-    void open(String path) => launchUrl(Uri.base.resolve(path), webOnlyWindowName: '_self');
+    void open(String path) => launchUrl(passySiteBase.resolve(path), webOnlyWindowName: '_self');
     return Container(
       color: const Color(0xFFF7F7F8),
       padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 16, vertical: 40),
@@ -1962,10 +1966,12 @@ class MarketplaceListingTitle extends StatelessWidget {
   }
 }
 
-bool get _usesStaticFeedThumbnails => kIsWeb;
+// The website publishes small feed covers for older listings; the app reads the
+// same files from passy.id.vn.
+bool get _usesStaticFeedThumbnails => true;
 
 Uri _feedThumbnailUrl(String name) =>
-    Uri.base.resolve('${passyBasePath(Uri.base)}feed-thumbnails/$name');
+    passySiteBase.resolve('${passyBasePath(passySiteBase)}feed-thumbnails/$name');
 
 Map<String, String> _availableFeedThumbnails = const {};
 
@@ -2864,7 +2870,7 @@ class _Compose extends State<Compose> {
       if (camera) {
         final photo = await capturePassyMedia();
         if (photo == null || !mounted) return;
-        setState(() => photos.add((bytes: photo.bytes, mime: photo.mime, captured: kIsWeb)));
+        setState(() => photos.add((bytes: photo.bytes, mime: photo.mime, captured: true)));
         return;
       }
       final picked = await pickMixedPassyMedia(
@@ -3535,7 +3541,7 @@ class _Detail extends State<Detail> {
   }
 
   Future<void> share() async {
-    final url = publicListingUrl(Uri.base, widget.item['id'] as String).toString();
+    final url = publicListingUrl(passySiteBase, widget.item['id'] as String).toString();
     await Clipboard.setData(ClipboardData(text: url));
     if (mounted) notice(context, 'Đã sao chép liên kết tin đăng.');
   }

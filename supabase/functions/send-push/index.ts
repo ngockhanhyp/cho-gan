@@ -1,6 +1,9 @@
 // Gửi Web Push cho người nhận tin nhắn / lịch hẹn và nhân viên quản trị (báo cáo, ký gửi mới). Được gọi bởi trigger private.notify_push.
 // Khóa nằm trong Vault (push_webhook_secret, vapid_private_key) và đọc qua public.push_config(); khóa công khai: VAPID_PUBLIC_KEY.
 // Triển khai với verify_jwt = false (xác thực bằng header x-push-secret).
+// App Android đăng ký với endpoint "fcm:<token>" và được gửi qua Firebase Cloud Messaging (HTTP v1).
+// Khóa tài khoản dịch vụ Firebase (JSON) đặt trong secret FCM_SERVICE_ACCOUNT của Edge Function;
+// thiếu secret này thì chỉ bỏ qua thiết bị Android, Web Push vẫn chạy như cũ.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 
@@ -15,6 +18,66 @@ async function loadConfig() {
   config = data;
   webpush.setVapidDetails('mailto:admin@passy.id.vn', VAPID_PUBLIC_KEY, config!.vapid_private);
   return config!;
+}
+
+// ---- Firebase Cloud Messaging (app Android) ----
+type ServiceAccount = { client_email: string; private_key: string; project_id: string };
+const fcmAccount: ServiceAccount | null = (() => {
+  try {
+    const raw = Deno.env.get('FCM_SERVICE_ACCOUNT');
+    return raw ? JSON.parse(raw) as ServiceAccount : null;
+  } catch {
+    console.error('fcm_service_account_invalid');
+    return null;
+  }
+})();
+let fcmToken: { value: string; expires: number } | null = null;
+const b64url = (data: ArrayBuffer | Uint8Array | string) => {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+async function fcmAccessToken(account: ServiceAccount) {
+  if (fcmToken && fcmToken.expires > Date.now() + 60_000) return fcmToken.value;
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = `${b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64url(JSON.stringify({
+    iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600,
+  }))}`;
+  const pem = account.private_key.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned));
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${b64url(signature)}` }),
+  });
+  const json = await res.json();
+  if (!res.ok || !json.access_token) throw new Error(`fcm_oauth_${res.status}`);
+  fcmToken = { value: json.access_token, expires: Date.now() + (json.expires_in ?? 3600) * 1000 };
+  return fcmToken.value;
+}
+/** Returns 'sent', 'gone' (token no longer valid) or 'failed'. */
+async function sendFcm(token: string, t: { title: string; body: string; thread: string }) {
+  if (!fcmAccount) return 'failed';
+  const access = await fcmAccessToken(fcmAccount);
+  const res = await fetch(`https://fcm.googleapis.com/v1/projects/${fcmAccount.project_id}/messages:send`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: {
+      token,
+      notification: { title: t.title, body: t.body },
+      data: { thread: t.thread },
+      android: { priority: 'high', ttl: '86400s', collapse_key: `passy-thread-${t.thread}`,
+        notification: { tag: `passy-thread-${t.thread}`, color: '#FF6F32' } },
+    } }),
+  });
+  if (res.ok) return 'sent';
+  const text = (await res.text()).slice(0, 160);
+  errors.push(`fcm ${res.status}:${text}`);
+  return res.status === 404 || text.includes('UNREGISTERED') ? 'gone' : 'failed';
 }
 
 const clip = (text: string, n = 120) => {
@@ -92,6 +155,16 @@ Deno.serve(async (req) => {
     if (subsError) errors.push(`subs:${subsError.message}`);
     const payload = JSON.stringify({ title: t.title, body: t.body, thread: t.thread, tag: `passy-thread-${t.thread}` });
     await Promise.all((subs ?? []).map(async (s) => {
+      if (s.endpoint.startsWith('fcm:')) {
+        try {
+          const result = await sendFcm(s.endpoint.slice(4), t);
+          if (result === 'sent') sent++;
+          if (result === 'gone') await db.from('push_subscriptions').delete().eq('id', s.id);
+        } catch (e) {
+          errors.push(`fcm:${String(e).slice(0, 160)}`);
+        }
+        return;
+      }
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86400, urgency: 'high' });
         sent++;

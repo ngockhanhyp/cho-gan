@@ -471,7 +471,7 @@ class _InboxNotificationButton extends State<InboxNotificationButton> with Widge
     if (!mounted) return;
     setState(() => busy = false);
     if (result == 'denied') {
-      notice(context, 'Thông báo đang bị chặn. Hãy mở lại trong cài đặt trang của trình duyệt.');
+      notice(context, kIsWeb ? 'Thông báo đang bị chặn. Hãy mở lại trong cài đặt trang của trình duyệt.' : 'Thông báo đang bị chặn. Mở Cài đặt > Ứng dụng > Passy > Thông báo để bật lại.');
     }
   }
 
@@ -480,7 +480,7 @@ class _InboxNotificationButton extends State<InboxNotificationButton> with Widge
     final ok = await registerInboxPush();
     if (!mounted) return;
     setState(() => busy = false);
-    if (!ok) notice(context, 'Chưa kích hoạt được. Hãy tải lại trang rồi thử lại.');
+    if (!ok) notice(context, kIsWeb ? 'Chưa kích hoạt được. Hãy tải lại trang rồi thử lại.' : 'Chưa kích hoạt được. Hãy mở lại Passy rồi thử lại.');
   }
 
   Future<void> askPermission() async {
@@ -490,7 +490,7 @@ class _InboxNotificationButton extends State<InboxNotificationButton> with Widge
     if (!mounted) return;
     setState(() => busy = false);
     if (result == 'denied') {
-      notice(context, 'Thông báo đang bị chặn. Bấm ổ khóa cạnh địa chỉ trang, chọn Thông báo > Cho phép rồi tải lại trang.');
+      notice(context, kIsWeb ? 'Thông báo đang bị chặn. Bấm ổ khóa cạnh địa chỉ trang, chọn Thông báo > Cho phép rồi tải lại trang.' : 'Thông báo đang bị chặn. Mở Cài đặt > Ứng dụng > Passy > Thông báo để bật lại.');
     } else if (result != 'granted') {
       notice(context, 'Trình duyệt này chưa hỗ trợ thông báo.');
     }
@@ -528,6 +528,8 @@ class _InboxNotificationButton extends State<InboxNotificationButton> with Widge
     final permission = inboxNotificationPermission();
     const green = Color(0xFF2E7D32), amber = Color(0xFFE65100), red = Color(0xFFC62828);
     if (permission == 'unsupported') {
+      // The app build without a Firebase project has no notifications to offer.
+      if (!kIsWeb) return const SizedBox.shrink();
       return banner(
         icon: Icons.notifications_off_outlined, color: amber,
         title: 'Trình duyệt chưa hỗ trợ thông báo',
