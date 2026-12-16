@@ -1966,10 +1966,12 @@ class MarketplaceListingTitle extends StatelessWidget {
   }
 }
 
-bool get _usesStaticFeedThumbnails => kIsWeb;
+// The website publishes small feed covers for older listings; the app reads the
+// same files from passy.id.vn.
+bool get _usesStaticFeedThumbnails => true;
 
 Uri _feedThumbnailUrl(String name) =>
-    Uri.base.resolve('${passyBasePath(Uri.base)}feed-thumbnails/$name');
+    passySiteBase.resolve('${passyBasePath(passySiteBase)}feed-thumbnails/$name');
 
 Map<String, String> _availableFeedThumbnails = const {};
 
@@ -2868,7 +2870,7 @@ class _Compose extends State<Compose> {
       if (camera) {
         final photo = await capturePassyMedia();
         if (photo == null || !mounted) return;
-        setState(() => photos.add((bytes: photo.bytes, mime: photo.mime, captured: kIsWeb)));
+        setState(() => photos.add((bytes: photo.bytes, mime: photo.mime, captured: true)));
         return;
       }
       final picked = await pickMixedPassyMedia(

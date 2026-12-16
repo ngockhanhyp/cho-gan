@@ -460,6 +460,23 @@ extension _AccountHub on _Home {
     );
   }
 
+  /// Removes the photos and videos the user uploaded (storage only lets each
+  /// person delete files in their own folder). Best effort: a file left over
+  /// is no longer linked from any profile or visible listing.
+  Future<void> _removeOwnStoredMedia(String userId) async {
+    for (final bucket in ['listing-images', 'listing-videos']) {
+      try {
+        while (true) {
+          final files = await db.storage.from(bucket).list(path: userId, searchOptions: const SearchOptions(limit: 100));
+          final paths = [for (final f in files) if (f.id != null) '$userId/${f.name}'];
+          if (paths.isEmpty) break;
+          await db.storage.from(bucket).remove(paths);
+          if (files.length < 100) break;
+        }
+      } catch (_) {}
+    }
+  }
+
   /// Self-service account deletion (required by Google Play for apps with
   /// accounts). The server deletes the account, or anonymises it when trades
   /// and chats must be kept for the other person.
@@ -507,7 +524,9 @@ extension _AccountHub on _Home {
     if (confirmed != true) return;
     try {
       await unregisterInboxPush();
+      final userId = db.auth.currentUser?.id;
       await db.rpc('delete_my_account');
+      if (userId != null) await _removeOwnStoredMedia(userId);
       await db.auth.signOut();
       if (mounted) notice(context, 'Đã xóa tài khoản của bạn.');
     } catch (error) {
