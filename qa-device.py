@@ -46,24 +46,43 @@ launch()
 n=check('welcome','Bỏ qua','Tiếp theo')
 if tap(n,'Bỏ qua'):time.sleep(6)
 n=check('feed','Bản đồ','Ký gửi tại Passy','Quyên góp','Thử lại','Về chúng tôi')
-if tap(n,'Bản đồ'):
- time.sleep(23)
- check('map','OpenStreetMap','Goong','Google','Tìm trong khu vực này','Kéo bản đồ','Toàn quốc')
- a=crop();time.sleep(2);b=crop()
- sh('input swipe 810 650 320 710 700')
- time.sleep(6)
- print('MAP % changed at rest / after pan',diff(a,b),diff(b,crop()))
- check('pan','Tìm trong khu vực này','OpenStreetMap','Goong','Google')
-if home('Ký gửi tại Passy'):
- time.sleep(8)
- n=check('intake','Đơn của tôi','Đăng ký ký gửi','Passy bán hộ','Chọn đồ ký gửi')
- if not tap(n,'Đăng ký ký gửi'):sh('input swipe 500 1750 500 540 750')
- time.sleep(3)
- check('form','Chọn đồ ký gửi','Chọn ảnh','Tiếp tục','Thêm món','Đăng nhập')
+def health(tag):
+ proc=bool(sh('pidof com.passy.app').strip())
+ log=sh('logcat -d -t 4000')
+ reasons=re.findall(r'reason=\d+\s*\([A-Z_ ]+\)',sh('dumpsys activity exit-info com.passy.app'))
+ print('HEALTH',tag,proc,reasons[:2],[s for s in ['Fatal signal','FATAL EXCEPTION','OutOfMemoryError','ANR in com.passy','ERR_NAME_NOT_RESOLVED','ERR_CONNECTION','WebGL','Goong map unavailable','SIGSEGV','SIGABRT','renderer process','Render process','lmkd: Kill','crashpad','net::ERR','E/flutter','E flutter','chromium: [ERROR'] if s in log],flush=True)
+ return proc
+for attempt in range(2):
+ if attempt:
+  launch()
+  n=tree()
+ sh('logcat -c')
+ if tap(n,'Bản đồ'):
+  time.sleep(6)
+  health('map-6s')
+  if not attempt:check('early','OpenStreetMap','Goong','Google')
+  time.sleep(18)
+  if health('map-24s'):
+   a=crop()
+   time.sleep(3)
+   b=crop()
+   if health('before-swipe'):
+    sh('input swipe 810 650 320 710 700')
+    time.sleep(5)
+    if health('after-swipe'):
+     print('MAP % changed at rest / after pan',diff(a,b),diff(b,crop()))
+     check('pan','Tìm trong khu vực này','OpenStreetMap','Goong','Google')
+  time.sleep(6)
+  health('end')
 if home('Quyên góp'):
- time.sleep(10)
+ time.sleep(12)
  check('donate','Quyên góp','Đăng ký','Hành trình','ERR_')
-if home('Về chúng tôi'):
- time.sleep(8)
+ sh('input swipe 520 1700 520 650 650')
+ time.sleep(6)
+ check('donate-scroll','Đăng ký','Hành trình','Đội ngũ','ERR_','Đăng ký quyên góp')
+if home('Câu chuyện Passy'):
+ time.sleep(10)
  check('story','Về chúng tôi','Passy','ERR_')
-print('CRASH COUNT',sh('logcat -d -b crash | grep -c "com.passy.app"'))
+ sh('input swipe 520 1700 520 650 650')
+ time.sleep(6)
+ check('story-scroll','Về chúng tôi','Passy','ERR_','Hành trình','Đội ngũ','Chợ')
