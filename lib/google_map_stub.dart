@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -93,21 +92,47 @@ class _AndroidMapState extends State<_AndroidMap> {
   Future<void> start() async {
     timeout = Timer(const Duration(seconds: 25), () => fail("timeout"));
     try {
-      final js = await rootBundle.loadString(
-        goongMapEnabled ? 'web/passy-goong.js' : 'web/passy-map.js',
+      // Serve the same scripts from the Passy site as the browser. No keys
+      // or user coordinates are passed through URLs, HTTP logs or redirects.
+      final page = Uri.https(
+        'passy.id.vn',
+        const bool.fromEnvironment('PASSY_STAGING')
+            ? '/test/android-map.html'
+            : '/android-map.html',
       );
-      if (!mounted) return;
+      final loaded = Completer<bool>();
+      void finish(bool ok) {
+        if (!loaded.isCompleted) loaded.complete(ok);
+      }
+
       final view = WebViewController();
       await view.setJavaScriptMode(JavaScriptMode.unrestricted);
       await view.setNavigationDelegate(
         NavigationDelegate(
-          onNavigationRequest: (_) => NavigationDecision.prevent,
+          onNavigationRequest: (request) => request.url == page.toString()
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent,
+          onPageFinished: (url) => finish(url == page.toString()),
+          onWebResourceError: (error) {
+            if (error.isForMainFrame == true) finish(false);
+          },
         ),
       );
       await view.addJavaScriptChannel('PassyMap', onMessageReceived: receive);
       if (!mounted || failed) return;
       setState(() => controller = view);
       await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || failed) return;
+      await view.loadRequest(page);
+      final ok = await loaded.future.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => false,
+      );
+      if (!mounted || failed) return;
+      if (!ok || await view.currentUrl() != page.toString()) {
+        fail('page');
+        return;
+      }
       if (!mounted || failed) return;
       final p = widget.picker;
       final l = widget.listings;
@@ -121,11 +146,12 @@ class _AndroidMapState extends State<_AndroidMap> {
       final invoke = p != null
           ? '${name}PointMap(node,...args,send("point"))'
           : '${name}ListingsMap(node,...args,send("group"),send("move"),${l!.preview},${l.fitPins})';
-      await view.loadHtmlString(
-        '''<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body,#map{width:100%;height:100%;margin:0;overflow:hidden}</style>
-<div id="map"></div><script>$js</script><script>
+      await view.runJavaScript('''
 (() => {
+if(location.href!==${jsonEncode(page.toString())} || !document.querySelector('[data-passy-map="1"]')) {
+  PassyMap.postMessage('["error","page"]');
+  return;
+}
 const node=document.getElementById("map"),args=$args;
 const send=type=>(...a)=>PassyMap.postMessage(JSON.stringify([type,...a]));
 const report=send("error");
@@ -142,9 +168,7 @@ function start(){
 }
 requestAnimationFrame(start);
 })();
-</script>''',
-        baseUrl: 'https://appassets.androidplatform.net/',
-      );
+''');
     } catch (_) {
       fail();
     }
@@ -156,7 +180,15 @@ requestAnimationFrame(start);
       final data = jsonDecode(message.message) as List;
       if (data.isEmpty) return;
       if (data.first == 'error') {
-        const reasons = {'auth', 'graphics', 'sdk', 'tiles', 'network', 'init'};
+        const reasons = {
+          'page',
+          'auth',
+          'graphics',
+          'sdk',
+          'tiles',
+          'network',
+          'init',
+        };
         final code = data.elementAtOrNull(1);
         fail(code is String && reasons.contains(code) ? code : 'bridge');
         return;

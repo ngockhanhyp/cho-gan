@@ -82,8 +82,6 @@ flutter:
   uses-material-design: true
 
   assets:
-    - web/passy-goong.js
-    - web/passy-map.js
     - web/ky-gui-dem-mua/
     - web/ky-gui/style.css
     - web/ky-gui/form.js
