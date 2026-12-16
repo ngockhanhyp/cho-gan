@@ -99,16 +99,24 @@ def market():
 if __name__ == "__main__":
     launch()
     shell("settings put system screen_off_timeout 1200000")
-    try:
-        capture("01-welcome", "Bỏ qua")
-    except RuntimeError:
-        if "com.passy.app" in shell("dumpsys window | grep mCurrentFocus"):
-            capture("startup-diagnostic", None)
-        shell("pm clear com.passy.app")
-        launch()
-        capture("01-welcome", "Bỏ qua")
-    tap("Bỏ qua")
-    capture("02-home", "Khám phá Passy")
+    for attempt in range(2):
+        try:
+            try:
+                locate("Bỏ qua", timeout=10)
+            except RuntimeError:
+                # The onboarding dialog is optional on a returning session.
+                print("Checking direct entry into the feed")
+            else:
+                capture("01-welcome", None)
+                tap("Bỏ qua")
+            capture("02-home", "Khám phá Passy")
+            break
+        except RuntimeError:
+            if "com.passy.app" in shell("dumpsys window | grep mCurrentFocus"):
+                capture("startup-diagnostic", None)
+            if attempt:
+                raise
+            launch()
     failures = []
     for check in (intake, market):
         try:
