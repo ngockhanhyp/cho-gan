@@ -37,3 +37,9 @@ jobs:
           adb install apk/app-release.apk
           python3 -m pip install --quiet pillow
           python3 qa-device.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: passy-android-guest
+          path: screens/*.png
+          retention-days: 1
+          if-no-files-found: error

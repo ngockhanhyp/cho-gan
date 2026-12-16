@@ -1,5 +1,5 @@
 import subprocess as sp,time,re,xml.etree.ElementTree as ET,io
-from PIL import Image,ImageChops
+from PIL import Image
 def sh(cmd):
  return sp.run(['adb','shell',cmd],capture_output=True,timeout=25).stdout.decode(errors='replace')
 def tree():
@@ -29,11 +29,6 @@ def tap(nodes,term):
 def launch():
  sh('am force-stop com.passy.app; am start -n com.passy.app/.MainActivity')
  time.sleep(10)
-def crop():
- data=sp.check_output(['adb','exec-out','screencap','-p'])
- return Image.open(io.BytesIO(data)).convert('RGB').crop((80,330,1000,890)).resize((150,90))
-def diff(a,b):
- return round(sum(1 for px in ImageChops.difference(a,b).getdata() if max(px)>12)/135,1)
 def home(term):
  launch()
  nodes=check('home',term,'Thử lại','Khám phá Passy')
@@ -42,47 +37,41 @@ def home(term):
   time.sleep(2)
   nodes=tree()
  return tap(nodes,term)
+from pathlib import Path
+Path('screens').mkdir(exist_ok=True)
+def capture(name,nodes,term,limit=None):
+ if not find(nodes,term) or 'com.passy.app' not in sh('dumpsys window | grep mCurrentFocus'):
+  print('Skipped',name)
+  return
+ data=sp.check_output(['adb','exec-out','screencap','-p'])
+ im=Image.open(io.BytesIO(data)).convert('RGB')
+ if limit:im=im.crop((0,0,im.width,limit))
+ im.save('screens/'+name+'.png')
+ print('Saved',name,flush=True)
 launch()
-n=check('welcome','Bỏ qua','Tiếp theo')
-if tap(n,'Bỏ qua'):time.sleep(6)
-n=check('feed','Bản đồ','Ký gửi tại Passy','Quyên góp','Thử lại','Về chúng tôi')
-def health(tag):
- proc=bool(sh('pidof com.passy.app').strip())
- log=sh('logcat -d -t 4000')
- reasons=re.findall(r'reason=\d+\s*\([A-Z_ ]+\)',sh('dumpsys activity exit-info com.passy.app'))
- print('HEALTH',tag,proc,reasons[:2],[s for s in ['Fatal signal','FATAL EXCEPTION','OutOfMemoryError','ANR in com.passy','ERR_NAME_NOT_RESOLVED','ERR_CONNECTION','WebGL','Goong map unavailable','SIGSEGV','SIGABRT','renderer process','Render process','lmkd: Kill','crashpad','net::ERR','E/flutter','E flutter','chromium: [ERROR'] if s in log],flush=True)
- return proc
-for attempt in range(2):
- if attempt:
-  launch()
-  n=tree()
- sh('logcat -c')
- if tap(n,'Bản đồ'):
-  time.sleep(6)
-  health('map-6s')
-  if not attempt:check('early','OpenStreetMap','Goong','Google')
-  time.sleep(18)
-  if health('map-24s'):
-   a=crop()
-   time.sleep(3)
-   b=crop()
-   if health('before-swipe'):
-    sh('input swipe 810 650 320 710 700')
-    time.sleep(5)
-    if health('after-swipe'):
-     print('MAP % changed at rest / after pan',diff(a,b),diff(b,crop()))
-     check('pan','Tìm trong khu vực này','OpenStreetMap','Goong','Google')
-  time.sleep(6)
-  health('end')
-if home('Quyên góp'):
- time.sleep(12)
- check('donate','Quyên góp','Đăng ký','Hành trình','ERR_')
- sh('input swipe 520 1700 520 650 650')
- time.sleep(6)
- check('donate-scroll','Đăng ký','Hành trình','Đội ngũ','ERR_','Đăng ký quyên góp')
-if home('Câu chuyện Passy'):
- time.sleep(10)
- check('story','Về chúng tôi','Passy','ERR_')
- sh('input swipe 520 1700 520 650 650')
- time.sleep(6)
- check('story-scroll','Về chúng tôi','Passy','ERR_','Hành trình','Đội ngũ','Chợ')
+n=tree()
+capture('01-welcome',n,'Bỏ qua')
+tap(n,'Bỏ qua')
+time.sleep(7)
+n=tree()
+capture('02-home',n,'Khám phá Passy',1450)
+if tap(n,'Bản đồ'):
+ time.sleep(22)
+ n=check('map','OpenStreetMap','Goong','Google','Toàn quốc')
+ if tap(n,'Toàn quốc'):
+  time.sleep(3)
+  capture('03-area',tree(),'Dùng vị trí hiện tại')
+if home('Ký gửi tại Passy'):
+ time.sleep(9)
+ n=tree()
+ capture('04-intake',n,'Đơn của tôi')
+ if not tap(n,'Đăng ký ký gửi'):sh('input swipe 500 1750 500 540 750')
+ time.sleep(5)
+ capture('05-form',tree(),'Chọn ảnh')
+for name,term,header in [('06-donation','Quyên góp','Quyên góp'),('07-story','Câu chuyện Passy','Về chúng tôi')]:
+ if home(term):
+  time.sleep(12)
+  capture(name,tree(),header)
+  sh('input swipe 520 1700 520 650 650')
+  time.sleep(5)
+  capture(name+'-scroll',tree(),header)
