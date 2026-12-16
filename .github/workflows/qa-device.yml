@@ -1,0 +1,35 @@
+name: Passy device check
+on:
+  push:
+    branches: [qa/android-local-check]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49789531697
+          name: passy-apk
+          path: apk
+      - name: Boot Android and test signed APK
+        run: |
+          sudo chown "$USER" /dev/kvm
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager 'system-images;android-34;google_apis;x86_64' emulator >/tmp/sdklog
+          echo no | avdmanager create avd -n passy -k 'system-images;android-34;google_apis;x86_64' -d pixel_6
+          emulator -avd passy -no-window -noaudio -gpu swiftshader_indirect -no-snapshot -no-boot-anim -memory 4096 >/tmp/emu 2>&1 &
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 4; done' || { tail -40 /tmp/emu; exit 1; }
+          adb shell input keyevent 82
+          adb shell wm size 1080x2280
+          adb shell wm density 420
+          adb install apk/app-release.apk
+          python3 -m pip install --quiet pillow
+          python3 qa-device.py
