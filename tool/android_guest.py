@@ -68,7 +68,11 @@ def intake():
     capture("03-intake", "Đơn của tôi")
     shell("input swipe 500 1750 500 540 750")
     capture("04-form", "Chọn ảnh")
-    locate("Tiếp tục")
+    try:
+        locate("Tiếp tục", timeout=6)
+    except RuntimeError:
+        shell("input swipe 500 1590 500 1030 750")
+    capture("04-next", "Tiếp tục")
 
 
 def market():
@@ -98,7 +102,8 @@ if __name__ == "__main__":
     try:
         capture("01-welcome", "Bỏ qua")
     except RuntimeError:
-        capture("startup-diagnostic", None)
+        if "com.passy.app" in shell("dumpsys window | grep mCurrentFocus"):
+            capture("startup-diagnostic", None)
         shell("pm clear com.passy.app")
         launch()
         capture("01-welcome", "Bỏ qua")
