@@ -63,6 +63,10 @@ part 'donation.dart';
 
 const brand = Color(0xFFFF6F32);
 final db = Supabase.instance.client;
+
+/// Address that relative site links resolve against. On the web it is the page
+/// itself; in the Android app there is no page, so links go to passy.id.vn.
+Uri get passySiteBase => kIsWeb ? Uri.base : Uri.parse('https://passy.id.vn/');
 String? authRedirectUrl() =>
     kIsWeb ? Uri.base.resolve(passyBasePath(Uri.base)).toString() : null;
 String money(dynamic value) => value == 0
@@ -1568,7 +1572,7 @@ class _Home extends State<Home> {
         ],
       ),
     );
-    void open(String path) => launchUrl(Uri.base.resolve(path), webOnlyWindowName: '_self');
+    void open(String path) => launchUrl(passySiteBase.resolve(path), webOnlyWindowName: '_self');
     return Container(
       color: const Color(0xFFF7F7F8),
       padding: EdgeInsets.symmetric(horizontal: wide ? 24 : 16, vertical: 40),
@@ -3535,7 +3539,7 @@ class _Detail extends State<Detail> {
   }
 
   Future<void> share() async {
-    final url = publicListingUrl(Uri.base, widget.item['id'] as String).toString();
+    final url = publicListingUrl(passySiteBase, widget.item['id'] as String).toString();
     await Clipboard.setData(ClipboardData(text: url));
     if (mounted) notice(context, 'Đã sao chép liên kết tin đăng.');
   }
