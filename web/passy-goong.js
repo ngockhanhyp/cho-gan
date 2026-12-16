@@ -59,9 +59,19 @@
     };
     try {
       await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => finish(new Error('Goong map timed out')), 12000);
+        // 'load' waits for all tiles, fonts and sprites. On slower devices
+        // a usable map can already be visible while one resource is pending.
+        const timer = setTimeout(() => finish(new Error('Goong map timed out')), 18000);
+        let nextCheck = 0;
+        function onRender() {
+          if (performance.now() < nextCheck) return;
+          nextCheck = performance.now() + 350;
+          const middle = [node.clientWidth / 2, node.clientHeight / 2];
+          if (map.queryRenderedFeatures(middle).length) finish();
+        }
         function finish(error) {
           clearTimeout(timer);
+          map.off('render', onRender);
           map.off('load', onLoad);
           map.off('error', onError);
           if (error) reject(error);
@@ -74,6 +84,7 @@
           if (event.tile && ![401, 403].includes(event.error?.status)) return;
           finish(event.error || new Error('Goong map unavailable'));
         };
+        map.on('render', onRender);
         map.on('load', onLoad);
         map.on('error', onError);
       });

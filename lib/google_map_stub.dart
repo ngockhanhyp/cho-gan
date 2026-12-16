@@ -260,6 +260,8 @@ requestAnimationFrame(start);
   @override
   void dispose() {
     timeout?.cancel();
+    // Release WebGL resources immediately when switching from preview to map.
+    controller?.runJavaScript('window.updatePoint?.()').catchError((_) {});
     super.dispose();
   }
 

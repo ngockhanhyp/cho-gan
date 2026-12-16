@@ -74,11 +74,14 @@ def intake():
 def market():
     launch()
     locate("Khám phá Passy")
+    shell("logcat -c")
     tap("Bản đồ")
     time.sleep(26)
     events = re.findall(r'PassyMapResult: (goong|google|page|auth|graphics|sdk|tiles|network|init|bridge|timeout)\b', shell('logcat -d -s flutter:I'))
     print("Map renderer events", events[-6:])
     capture("05-map", "Toàn quốc")
+    if events and events[-1] not in ("goong", "google"):
+        print("::warning::Bản đồ chính chưa sẵn sàng", events[-1])
     try:
         locate("OpenStreetMap", timeout=6)
     except RuntimeError:
