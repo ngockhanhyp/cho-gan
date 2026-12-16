@@ -2,7 +2,7 @@ name: Build Passy Android
 
 on:
   push:
-    branches: [claude/android-play]
+    branches: [claude/android-play, staging]
   pull_request:
     paths:
       - 'android/**'
