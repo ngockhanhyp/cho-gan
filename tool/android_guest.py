@@ -62,7 +62,8 @@ def intake():
     launch()
     locate("Khám phá Passy")
     shell("input swipe 530 1540 530 840 900")
-    tap("Ký gửi tại Passy")
+    # The rotating banner also says Ký gửi tại Passy. Only the service card has this subtitle.
+    tap("Passy bán giúp bạn")
     time.sleep(8)
     capture("03-intake", "Đơn của tôi")
     shell("input swipe 500 1750 500 540 750")
