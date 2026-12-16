@@ -14,17 +14,20 @@ def shell(cmd):
 
 
 def launch():
+    shell("input keyevent KEYCODE_WAKEUP")
+    shell("wm dismiss-keyguard")
     shell("am force-stop com.passy.app")
-    shell("am start -W -n com.passy.app/.MainActivity")
+    shell("am start -n com.passy.app/.MainActivity")
+    time.sleep(10)
 
 
-def locate(term, timeout=35):
+def locate(term, timeout=45):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         time.sleep(2)
         try:
             root = ET.fromstring(shell(
-                "uiautomator dump /sdcard/pass.xml >/dev/null && cat /sdcard/pass.xml"
+                "uiautomator dump /sdcard/view.xml >/dev/null && cat /sdcard/view.xml; rm -f /sdcard/view.xml"
             ))
         except (ET.ParseError, subprocess.CalledProcessError):
             continue
@@ -44,7 +47,8 @@ def tap(term):
 
 
 def capture(name, term):
-    locate(term)
+    if term:
+        locate(term)
     if "com.passy.app" not in shell("dumpsys window | grep mCurrentFocus"):
         raise RuntimeError("Passy không còn ở trước màn hình")
     data = subprocess.check_output(["adb", "exec-out", "screencap", "-p"], timeout=20)
@@ -84,7 +88,14 @@ def market():
 
 if __name__ == "__main__":
     launch()
-    capture("01-welcome", "Bỏ qua")
+    shell("settings put system screen_off_timeout 1200000")
+    try:
+        capture("01-welcome", "Bỏ qua")
+    except RuntimeError:
+        capture("startup-diagnostic", None)
+        shell("pm clear com.passy.app")
+        launch()
+        capture("01-welcome", "Bỏ qua")
     tap("Bỏ qua")
     capture("02-home", "Khám phá Passy")
     failures = []
@@ -94,5 +105,7 @@ if __name__ == "__main__":
         except (RuntimeError, subprocess.SubprocessError) as error:
             print(f"::error::{check.__name__} {error}")
             failures.append(check.__name__)
+            if "com.passy.app" in shell("dumpsys window | grep mCurrentFocus"):
+                capture(check.__name__ + "-diagnostic", None)
     if failures:
         raise SystemExit(", ".join(failures))
