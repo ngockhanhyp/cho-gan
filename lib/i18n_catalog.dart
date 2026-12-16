@@ -113,6 +113,8 @@ const passyTranslations=<String,List<String>>{
 "Email không hiển thị công khai. Yêu cầu xóa dữ liệu theo hướng dẫn trong Chính sách riêng tư.":["Your email is not public. See the privacy policy to request deletion of your data.","이메일은 공개되지 않아요. 데이터 삭제 요청 방법은 개인정보 처리방침을 확인해 주세요."],
 "Email đăng nhập":["Sign-in email","로그인 이메일"],
 "Email đăng nhập không hiển thị trên hồ sơ. Bạn có thể sửa hoặc ẩn tin đăng trong mục “Tin của tôi”, hoặc xóa hẳn tài khoản và dữ liệu bằng nút “Xóa tài khoản” bên dưới.":["Your sign-in email is not shown on your profile. You can edit or hide listings under My listings, or delete your account and data with the Delete account button below.","로그인 이메일은 프로필에 표시되지 않아요. 내 게시글에서 글을 수정하거나 숨길 수 있고, 아래 계정 삭제 버튼으로 계정과 데이터를 완전히 삭제할 수 있어요."],
+"Thông báo đang bị chặn. Mở Cài đặt > Ứng dụng > Passy > Thông báo để bật lại.":["Notifications are blocked. Open Settings > Apps > Passy > Notifications to turn them back on.","알림이 차단되어 있어요. 설정 > 앱 > Passy > 알림에서 다시 켜 주세요."],
+"Chưa kích hoạt được. Hãy mở lại Passy rồi thử lại.":["Could not turn it on. Reopen Passy and try again.","켜지 못했어요. Passy를 다시 열고 시도해 주세요."],
 "Xóa tài khoản":["Delete account","계정 삭제"],
 "Xóa tài khoản Passy?":["Delete your Passy account?","Passy 계정을 삭제할까요?"],
 "Hồ sơ, tin đăng và điểm đã lưu của bạn sẽ bị xóa và không khôi phục được. Tin nhắn đã gửi cho người khác được giữ ở dạng ẩn danh để họ còn đối chiếu giao dịch.":["Your profile, listings and saved places will be deleted and cannot be restored. Messages you sent to others are kept anonymously so they can still check the trade.","프로필, 게시글, 저장한 장소가 삭제되며 복구할 수 없어요. 다른 사람에게 보낸 메시지는 거래 확인을 위해 익명으로 보관돼요."],
