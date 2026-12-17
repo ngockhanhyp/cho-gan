@@ -129,7 +129,11 @@
     } else if (fitPins && preview && groups.length === 1) {
       map.panBy([0, 20], {duration: 0});
     }
-    const markers = groups.map(([latitude, longitude, count, imageUrl], index) => {
+    let markers = [];
+    const render = () => {
+      markers.forEach(marker => marker.remove());
+      markers = window.passyClusters(groups, (lat,lng) => map.project([lng,lat]))
+        .map(({point:[latitude, longitude, count, imageUrl], ids}) => {
       const button = document.createElement('button');
       button.type = 'button';
       if (preview) {
@@ -172,10 +176,13 @@
       }
       if (!preview) button.addEventListener('click', event => {
         event.stopPropagation();
-        onGroup(index);
+        onGroup(ids[0],ids.join(','));
       });
       return new sdk.Marker({element: button}).setLngLat([longitude, latitude]).addTo(map);
     });
+    };
+    render();
+    if (!preview) map.on('zoomend', render);
     const reportViewport = () => {
       const center = map.getCenter();
       const bounds = map.getBounds();
@@ -187,6 +194,7 @@
       reportViewport();
     }
     return () => {
+      map.off('zoomend', render);
       markers.forEach(marker => marker.remove());
       dispose();
     };

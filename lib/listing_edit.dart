@@ -109,6 +109,7 @@ class _EditListing extends State<EditListing> {
   late final TextEditingController title, description, price;
   late String category, area, status;
   late LatLng? pin = listingPin(widget.item);
+  bool selectedPin = false, exactPlace = false;
   late bool acceptsOffers;
   String reason = '';
   final form = GlobalKey<FormState>();
@@ -222,7 +223,7 @@ class _EditListing extends State<EditListing> {
         finalPaths.add(path);
       }
       final values = <String,dynamic>{
-        if (pin != listingPin(widget.item)) ...publicPin(pin),
+        if (pin != listingPin(widget.item) || selectedPin) ...publicPin(pin),
         if (area != widget.item['area']) 'area': area,
         'title': capitalizeOpening(title.text.trim()),
         'description': capitalizeOpening(description.text.trim()),
@@ -248,6 +249,10 @@ class _EditListing extends State<EditListing> {
           if (mounted) notice(context, 'Tin này đã bị xóa hoặc không còn quyền sửa.');
           return;
         }
+      }
+      if (selectedPin && pin != null && mounted) {
+        await _saveStagePlace(context, widget.item['id'], pin!, exactPlace);
+        widget.item.remove('_stagePin');
       }
       widget.item.addAll(values);
       if (mounted) Navigator.pop(context, values);
@@ -407,14 +412,28 @@ class _EditListing extends State<EditListing> {
             subtitle: Text(pin == null ? '${displayMarketArea(area)} · Chưa có ghim bản đồ' : '${displayMarketArea(area)} · Có ghim gần đúng'),
             trailing: const Icon(Icons.chevron_right),
             onTap: busy ? null : () async {
-              final choice = await pickListingPlace(context, currentArea: area, initial: pin);
+              var initial = pin;
+              if (stageMap && !selectedPin && !widget.asOwner) {
+                try {
+                  final place = await db.rpc('stage_my_place', params: {'target': widget.item['id']}).maybeSingle();
+                  initial = place == null ? null : LatLng((place['lat'] as num).toDouble(), (place['lng'] as num).toDouble());
+                } catch (_) {
+                  initial = null;
+                }
+                if (!context.mounted) return;
+              }
+              final choice = await pickListingPlace(context, currentArea: area, initial: initial);
               final selected = choice?.location;
               if (mounted && selected != null) setState(() {
                 area = selected.area;
                 pin = selected.point;
+                selectedPin = stageMap && !widget.asOwner;
+                exactPlace = false;
               });
             },
           ),
+          if (selectedPin && pin != null)
+            _publicPlaceSwitch(exactPlace, busy ? null : (v) => setState(() => exactPlace = v)),
           if (widget.asOwner) ...[
             DropdownButtonFormField<String>(initialValue: status,
               decoration: const InputDecoration(labelText: 'Trạng thái'),

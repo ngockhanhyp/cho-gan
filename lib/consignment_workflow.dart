@@ -327,6 +327,7 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
     setState(() => busy = true);
     try {
       final (payload, image) = result;
+      final publicPlace = payload.remove('_stagePublicPlace') as LatLng?;
       if (widget.preview) {
         setState(() {
           applySample(action, payload);
@@ -351,6 +352,10 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
           .select('*,consignment_operations(*)')
           .eq('id', row['id'])
           .single();
+      final listingId = fresh['consignment_operations']?['listing_id'];
+      if (mounted && publicPlace != null && listingId is String) {
+        await _saveStagePlace(context, listingId, publicPlace, true);
+      }
       if (mounted)
         setState(() {
           row = {...fresh, '_can_payout': row['_can_payout']};
@@ -734,7 +739,7 @@ class _ConsignmentActionFormState extends State<_ConsignmentActionForm> {
                               : displayMarketArea(area),
                         ),
                         subtitle: field.errorText == null
-                            ? null
+                            ? (stageMap ? const Text('Chọn điểm ký gửi công khai. Ghim sẽ hiện chính xác.') : null)
                             : Text(field.errorText!),
                         onTap: () async {
                           final choice = await pickListingPlace(
@@ -896,6 +901,7 @@ class _ConsignmentActionFormState extends State<_ConsignmentActionForm> {
                         'category': category,
                       },
                       if (publish && pickup != null) ...{
+                        if (stageMap) '_stagePublicPlace': pickup,
                         'latitude': publicPin(pickup)['pickup_lat'],
                         'longitude': publicPin(pickup)['pickup_lng'],
                       },

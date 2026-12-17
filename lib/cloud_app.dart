@@ -37,6 +37,7 @@ import 'place_search.dart';
 import 'consignment_frame_stub.dart' if (dart.library.js_interop) 'consignment_frame_web.dart';
 
 part 'neighborhood.dart';
+part 'location_trial.dart';
 part 'trust.dart';
 part 'trade_preview.dart';
 part 'owner_console.dart';
@@ -659,6 +660,7 @@ class _Home extends State<Home> {
           try {
             ownRows = await db.from('listings').select('*,profiles!owner_id(name)')
                 .eq('owner_id', uid).order('created_at', ascending: false);
+            await _loadStagePins(ownRows);
             if (publicRows.isNotEmpty || (current() && !loading)) showListings();
           } catch (_) {
             // Account data can be retried independently of the public feed.
@@ -700,6 +702,7 @@ class _Home extends State<Home> {
       } else {
         publicRows = await latest.limit(200);
       }
+      await _loadStagePins(publicRows);
       if (!current()) return;
       showListings();
       unawaited(refreshNearbyPreview());
@@ -709,6 +712,7 @@ class _Home extends State<Home> {
           () async {
             try {
               final remaining = await latest.range(24, 199);
+              await _loadStagePins(remaining);
               publicRows = [...publicRows, ...remaining];
               showListings();
             } catch (_) {
@@ -2812,6 +2816,7 @@ class _Compose extends State<Compose> {
   LatLng? pickupPoint;
   String listingArea = '';
   String? pickupSource;
+  bool exactPlace = false;
   String category = 'Gia dụng';
   String condition = 'Đã qua sử dụng - tốt';
   String transactionMode = 'Bán';
@@ -2844,7 +2849,7 @@ class _Compose extends State<Compose> {
       currentArea: listingArea.isEmpty ? widget.area : listingArea, initial: pickupPoint);
     final place = selection?.location;
     if (!mounted || place == null) return;
-    setState(() { pickupPoint = place.point; listingArea = place.area; pickupSource = selection!.label; });
+    setState(() { exactPlace = false; pickupPoint = place.point; listingArea = place.area; pickupSource = selection!.label; });
   }
 
   Future<void> _checkListingFields() async {
@@ -2976,7 +2981,7 @@ class _Compose extends State<Compose> {
         await uploadPhoto(poster, _listingImageMime(poster) ?? 'image/jpeg', '$stamp-video-cover', cover: true);
       }
       if (video != null) videoPath = await uploadPassyMedia('listing-videos', video!);
-      await db.from('listings').insert({
+      final insert = db.from('listings').insert({
         'owner_id': uid,
         'title': capitalizeOpening(title.text.trim()),
         'description': [
@@ -2992,6 +2997,12 @@ class _Compose extends State<Compose> {
         if (paths.length > 1) 'additional_image_paths': paths.skip(1).toList(),
         if (acceptsOffers && transactionMode == 'Bán') 'accepts_offers': true,
       });
+      if (stageMap) {
+        final created = await insert.select('id').single();
+        if (mounted) await _saveStagePlace(context, created['id'], pickupPoint!, exactPlace);
+      } else {
+        await insert;
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (videoPath != null) {
@@ -3245,10 +3256,11 @@ class _Compose extends State<Compose> {
               Card(child: ListTile(
                 leading: const Icon(Icons.place_outlined),
                 title: Text(pickupSource == null ? 'Chọn địa điểm giao dịch' : '$pickupSource · ${displayMarketArea(listingArea)}'),
-                subtitle: const Text('Tin tự hiện trên bản đồ với ghim gần đúng.'),
+                subtitle: Text(stageMap ? (exactPlace ? 'Ghim chính xác' : 'Ghim cách điểm đã chọn khoảng 200 m') : 'Tin tự hiện trên bản đồ với ghim gần đúng.'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: busy ? null : changePickup,
               )),
+              if (stageMap) _publicPlaceSwitch(exactPlace, busy ? null : (v) => setState(() => exactPlace = v)),
         ],
       ),
     ),

@@ -40,7 +40,7 @@ class InteractiveGooglePicker extends StatelessWidget {
 class GoogleListingsMap extends StatelessWidget {
   final double lat, lng, zoom;
   final String points;
-  final void Function(int) onGroup;
+  final void Function(List<int>) onGroup;
   final void Function(double, double) onMove;
   final bool preview, fitPins;
   final ValueChanged<MarketMapViewport>? onViewport;
@@ -206,7 +206,10 @@ requestAnimationFrame(start);
       if (l?.preview == true) return;
       if (data.first == 'group' && l != null) {
         final i = data[1] as int;
-        if (i >= 0 && i < (jsonDecode(l.points) as List).length) l.onGroup(i);
+        final ids = data.length > 2 && data[2] is String
+            ? (data[2] as String).split(',').map(int.parse).toList() : [i];
+        final length = (jsonDecode(l.points) as List).length;
+        if (ids.isNotEmpty && ids.every((id) => id >= 0 && id < length)) l.onGroup(ids);
         return;
       }
       final v = data.skip(1).cast<num>().map((n) => n.toDouble()).toList();

@@ -177,7 +177,7 @@ external JSPromise<JSFunction> _goongGroups(
 class GoogleListingsMap extends StatefulWidget {
   final double lat, lng, zoom;
   final String points;
-  final void Function(int) onGroup;
+  final void Function(List<int>) onGroup;
   final void Function(double, double) onMove;
   final bool preview, fitPins;
   final ValueChanged<MarketMapViewport>? onViewport;
@@ -204,8 +204,9 @@ class _GoogleGroups extends State<GoogleListingsMap> {
   bool failed = false;
   Future<void> mount(Object node) async {
     try {
-      final cb = ((JSNumber index) {
-        if (mounted) widget.onGroup(index.toDartInt);
+      final cb = ((JSNumber index, JSString? members) {
+        if (mounted) widget.onGroup(members == null ? [index.toDartInt] :
+            members.toDart.split(',').map(int.parse).toList());
       }).toJS;
       final move = ((JSNumber lat, JSNumber lng, JSNumber south, JSNumber west,
           JSNumber north, JSNumber east, JSNumber zoom) {

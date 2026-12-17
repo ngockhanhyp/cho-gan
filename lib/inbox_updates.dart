@@ -605,8 +605,10 @@ extension FirstVisitLocation on _Home {
       final result = await db.rpc('nearby_market_listings', params: {
         'lat': point.latitude, 'lng': point.longitude, 'km': 10,
       });
+      final rows = List<Map<String, dynamic>>.from(result as List);
+      await _loadStagePins(rows);
       if (mounted && version == nearbyPreviewVersion) {
-        setState(() => nearbyPreviewRows = List<Map<String, dynamic>>.from(result as List));
+        setState(() => nearbyPreviewRows = rows);
       }
     } catch (_) {
       if (mounted && version == nearbyPreviewVersion) setState(() => nearbyPreviewRows = null);

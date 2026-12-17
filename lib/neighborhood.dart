@@ -12,7 +12,7 @@ typedef _ListingPinGroups = Map<LatLng, List<Map<String, dynamic>>>;
 _ListingPinGroups _groupListingPins(Iterable<Map<String, dynamic>> rows) {
   final groups = <LatLng, List<Map<String, dynamic>>>{};
   for (final row in rows) {
-    final pin = listingPin(row);
+    final pin = stageListingPin(row);
     if (pin != null) groups.putIfAbsent(pin, () => []).add(row);
   }
   return groups;
@@ -24,8 +24,10 @@ String _mapListingPoints(_ListingPinGroups groups) => jsonEncode([
       entry.key.latitude,
       entry.key.longitude,
       entry.value.length,
-      if (entry.value.first['image_path'] case final String path)
-        if (path.isNotEmpty) _mapCoverUrl(path),
+      if (entry.value.first['image_path'] case final String path when path.isNotEmpty)
+        _mapCoverUrl(path)
+      else null,
+      if (stageMap) true,
     ],
 ]);
 
@@ -266,7 +268,9 @@ class _NearbyResultsState extends State<_NearbyResults> {
             : 'sale',
       },
     );
-    return List<Map<String, dynamic>>.from(data);
+    final rows = List<Map<String, dynamic>>.from(data);
+    await _loadStagePins(rows);
+    return rows;
   }
 
   @override
@@ -345,8 +349,9 @@ class _NearbyResultsState extends State<_NearbyResults> {
                               ? 11.5
                               : 10,
                           points: points,
-                          onGroup: (index) =>
-                              openGroup(groups.values.elementAt(index)),
+                          onGroup: (ids) => openGroup([
+                            for (final id in ids) ...groups.values.elementAt(id),
+                          ]),
                           onMove: (lat, lng) => moved = LatLng(lat, lng),
                       fallback: FlutterMap(
                           key: ValueKey((widget.center, widget.radius)),
@@ -363,7 +368,8 @@ class _NearbyResultsState extends State<_NearbyResults> {
                           ),
                           children: [
                             marketTiles(),
-                            MarkerLayer(
+                            if (stageMap) _stageMarkers(groups, openGroup)
+                            else MarkerLayer(
                               markers: [
                                 for (final entry in groups.entries)
                                   Marker(

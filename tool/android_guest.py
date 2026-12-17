@@ -94,6 +94,9 @@ def market():
         print("::warning::Đang dùng OpenStreetMap. Đối chiếu bản đồ với web.")
     shell("input swipe 810 650 320 710 700")
     capture("06-pan", "Tìm trong khu vực này")
+    shell("input tap 510 800; sleep 0.08; input tap 510 800")
+    time.sleep(4)
+    capture("07-zoom", "Tin cũ dùng vị trí ước tính")
 
 
 if __name__ == "__main__":

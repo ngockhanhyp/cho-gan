@@ -38,7 +38,17 @@ Future<({String place, DateTime time})?> pickMeeting(
       text: defaultPlace == null ? _suggestedPickup(listingDescription)
           : displayMarketArea(defaultPlace.location.area),
     );
-    LatLng? meetingPin = defaultPlace?.location.point;
+    LatLng? meetingPin = stageMap ? null : defaultPlace?.location.point;
+    LatLng? listingPoint;
+    if (stageMap && !preview && thread['listing_id'] != null) {
+      try {
+        final place = await db.rpc('stage_my_place', params: {'target': thread['listing_id']}).maybeSingle();
+        if (place != null) listingPoint = LatLng((place['lat'] as num).toDouble(), (place['lng'] as num).toDouble());
+      } catch (_) {
+        // Manual meeting selection is still available.
+      }
+      if (!context.mounted) { location.dispose(); return null; }
+    }
     final place = await showDialog<String>(context: context, builder: (c) =>
       StatefulBuilder(builder: (dialog, redraw) {
         final pin = meetingPin;
@@ -69,6 +79,13 @@ Future<({String place, DateTime time})?> pickMeeting(
               },
             ),
             TextField(controller: location, maxLength: 200, decoration: const InputDecoration(hintText: 'Tên điểm hẹn')),
+            if (listingPoint != null)
+              TextButton.icon(icon: const Icon(Icons.pin_drop_outlined),
+                label: const Text('Chia sẻ vị trí gốc của tin trong lời hẹn'),
+                onPressed: () => redraw(() {
+                  meetingPin = listingPoint;
+                  location.clear();
+                })),
             TextButton.icon(icon: const Icon(Icons.place), label: Text(pin == null ? 'Gửi ghim trong cuộc hẹn' : 'Sửa ghim điểm hẹn'),
               onPressed: () async {
                 final next = await chooseMarketPoint(dialog, initial: pin, title: 'Chọn điểm hẹn chính xác');
