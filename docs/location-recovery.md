@@ -2,7 +2,7 @@
 
 Chạy lần lượt location_sync, recover_locations, match_locations một lần. Các điểm tham chiếu dùng ranh giới phường xã 2025 của Hà Nội và Bắc Ninh từ [dữ liệu GIS Việt Nam](https://github.com/LyondVa/vietnam-geojson-data). Dùng tâm phần giao của ô tọa độ 0,01 độ và phường xã, hoặc một điểm bên trong khi tâm nằm ngoài. Tin thiếu cả ô dùng điểm đại diện phường xã.
 
-Nếu có duy nhất một địa điểm của chính người bán khớp ô và khớp phường xã, chỉ lưu ghim đã dịch 150–250 m. Mọi kết quả đều là ước tính, trả về legacy cho ứng dụng cũ. Không dùng làm địa chỉ hẹn. Nhiều tin có thể trùng ghim.
+Nếu có duy nhất một địa điểm của chính người bán khớp ô và khớp phường xã, vị trí đăng ký được lưu riêng, làm tròn sáu chữ số và dùng làm ghim chính xác theo yêu cầu chủ Passy. Bản ghi private.restored_registered_locations giữ kết quả khôi phục; private.stage_map_places cung cấp ghim cho bản đồ. Những tin không khớp duy nhất vẫn dùng ghim ước tính. Không dùng dữ liệu ước tính làm địa chỉ hẹn.
 
 ## Hoàn tác phần ước tính
 
