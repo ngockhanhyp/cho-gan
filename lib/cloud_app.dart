@@ -38,6 +38,7 @@ import 'consignment_frame_stub.dart' if (dart.library.js_interop) 'consignment_f
 
 part 'neighborhood.dart';
 part 'location_trial.dart';
+part 'account_privacy.dart';
 part 'trust.dart';
 part 'trade_preview.dart';
 part 'owner_console.dart';
@@ -2816,7 +2817,6 @@ class _Compose extends State<Compose> {
   LatLng? pickupPoint;
   String listingArea = '';
   String? pickupSource;
-  bool exactPlace = false;
   String category = 'Gia dụng';
   String condition = 'Đã qua sử dụng - tốt';
   String transactionMode = 'Bán';
@@ -2849,7 +2849,7 @@ class _Compose extends State<Compose> {
       currentArea: listingArea.isEmpty ? widget.area : listingArea, initial: pickupPoint);
     final place = selection?.location;
     if (!mounted || place == null) return;
-    setState(() { exactPlace = false; pickupPoint = place.point; listingArea = place.area; pickupSource = selection!.label; });
+    setState(() { pickupPoint = place.point; listingArea = place.area; pickupSource = selection!.label; });
   }
 
   Future<void> _checkListingFields() async {
@@ -2937,6 +2937,7 @@ class _Compose extends State<Compose> {
     String? videoPath;
     try {
       final uid = db.auth.currentUser!.id;
+      final exactPlace = stageMap && await _readExactPickup(uid);
       final stamp = DateTime.now().microsecondsSinceEpoch;
       final bucket = db.storage.from('listing-images');
 
@@ -3256,11 +3257,10 @@ class _Compose extends State<Compose> {
               Card(child: ListTile(
                 leading: const Icon(Icons.place_outlined),
                 title: Text(pickupSource == null ? 'Chọn địa điểm giao dịch' : '$pickupSource · ${displayMarketArea(listingArea)}'),
-                subtitle: Text(stageMap ? (exactPlace ? 'Ghim chính xác' : 'Ghim cách điểm đã chọn khoảng 200 m') : 'Tin tự hiện trên bản đồ với ghim gần đúng.'),
+                subtitle: stageMap ? null : const Text('Tin tự hiện trên bản đồ với ghim gần đúng.'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: busy ? null : changePickup,
               )),
-              if (stageMap) _publicPlaceSwitch(exactPlace, busy ? null : (v) => setState(() => exactPlace = v)),
         ],
       ),
     ),

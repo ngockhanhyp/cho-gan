@@ -56,16 +56,6 @@ Future<void> _saveStagePlace(
   }
 }
 
-Widget _publicPlaceSwitch(bool value, ValueChanged<bool>? changed) =>
-    SwitchListTile(
-      title: const Text('Đây là điểm công cộng'),
-      subtitle: const Text(
-        'Hiển thị chính xác điểm này trên bản đồ thử nghiệm.',
-      ),
-      value: value,
-      onChanged: changed,
-    );
-
 Map<LatLng, List<int>> trialClusters(
   List<LatLng> points,
   Offset Function(LatLng) project,

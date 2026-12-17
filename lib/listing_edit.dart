@@ -109,7 +109,7 @@ class _EditListing extends State<EditListing> {
   late final TextEditingController title, description, price;
   late String category, area, status;
   late LatLng? pin = listingPin(widget.item);
-  bool selectedPin = false, exactPlace = false;
+  bool selectedPin = false;
   late bool acceptsOffers;
   String reason = '';
   final form = GlobalKey<FormState>();
@@ -193,6 +193,7 @@ class _EditListing extends State<EditListing> {
     final uploaded = <String>[];
     try {
       final uid = db.auth.currentUser!.id;
+      final exactPlace = selectedPin && await _readExactPickup(uid);
       final stamp = DateTime.now().microsecondsSinceEpoch;
       final bucket = db.storage.from('listing-images');
       final finalPaths = <String>[];
@@ -409,7 +410,7 @@ class _EditListing extends State<EditListing> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.place_outlined),
             title: const Text('Địa điểm giao dịch'),
-            subtitle: Text(pin == null ? '${displayMarketArea(area)} · Chưa có ghim bản đồ' : '${displayMarketArea(area)} · Có ghim gần đúng'),
+            subtitle: Text(pin == null ? '${displayMarketArea(area)} · Chưa có ghim bản đồ' : '${displayMarketArea(area)} · Có ghim bản đồ'),
             trailing: const Icon(Icons.chevron_right),
             onTap: busy ? null : () async {
               var initial = pin;
@@ -428,12 +429,9 @@ class _EditListing extends State<EditListing> {
                 area = selected.area;
                 pin = selected.point;
                 selectedPin = stageMap && !widget.asOwner;
-                exactPlace = false;
               });
             },
           ),
-          if (selectedPin && pin != null)
-            _publicPlaceSwitch(exactPlace, busy ? null : (v) => setState(() => exactPlace = v)),
           if (widget.asOwner) ...[
             DropdownButtonFormField<String>(initialValue: status,
               decoration: const InputDecoration(labelText: 'Trạng thái'),

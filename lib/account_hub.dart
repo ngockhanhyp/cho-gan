@@ -254,7 +254,7 @@ extension _AccountHub on _Home {
             _AccountMenuAction(
               Icons.privacy_tip_outlined,
               'Quyền riêng tư và dữ liệu',
-              () => openAccountPrivacy(user.id),
+              () => openAccountPrivacy(user.id, () => openListings(own: true)),
             ),
             _AccountMenuAction(
               Icons.verified_user_outlined,
@@ -392,72 +392,32 @@ extension _AccountHub on _Home {
     );
   }
 
-  void openAccountPrivacy(String userId) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const PassyText('Quyền riêng tư của bạn'),
-        content: const PassyText(
-          'Email đăng nhập không hiển thị trên hồ sơ. Bạn có thể sửa hoặc ẩn tin đăng trong mục “Tin của tôi”, hoặc xóa hẳn tài khoản và dữ liệu bằng nút “Xóa tài khoản” bên dưới.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              try {
-                final prefs = await SharedPreferences.getInstance();
-                for (final slot in ['Nhà', 'Nơi làm việc']) {
-                  await prefs.remove('passy.center.$userId.$slot');
-                }
-                if (mounted) setState(() => browseCenter = null);
-                if (dialogContext.mounted)
-                  notice(
-                    dialogContext,
-                    'Đã xóa các tâm tìm kiếm trên thiết bị.',
-                  );
-              } catch (_) {
-                if (dialogContext.mounted)
-                  notice(dialogContext, 'Chưa xóa được. Vui lòng thử lại.');
-              }
-            },
-            child: const Text('Xóa điểm Nhà và Nơi làm việc'),
-          ),
-          TextButton(
-            onPressed: () async {
-              try {
-                await db
-                    .from('seller_map_locations')
-                    .delete()
-                    .eq('owner_id', userId);
-                if (dialogContext.mounted)
-                  notice(
-                    dialogContext,
-                    'Đã gỡ vị trí người bán trên bản đồ cũ.',
-                  );
-              } catch (_) {
-                if (dialogContext.mounted)
-                  notice(
-                    dialogContext,
-                    'Chưa gỡ được vị trí. Vui lòng thử lại.',
-                  );
-              }
-            },
-            child: const Text('Gỡ ghim người bán trên bản đồ cũ'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              confirmDeleteOwnAccount();
-            },
-            style: TextButton.styleFrom(foregroundColor: const Color(0xFFC62828)),
-            child: const PassyText('Xóa tài khoản'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const PassyText('Đã hiểu'),
-          ),
-        ],
+  void openAccountPrivacy(String userId, VoidCallback manageListings) {
+    Navigator.push(context, MaterialPageRoute<void>(
+      builder: (page) => AccountPrivacyPage(
+        load: stageMap ? () => _readExactPickup(userId) : null,
+        save: (value) async {
+          if (db.auth.currentUser?.id != userId) throw StateError('Account changed');
+          final result = await db.auth.updateUser(UserAttributes(data: {_exactKey: value}));
+          if (result.user?.userMetadata?[_exactKey] != value) throw StateError('Not saved');
+        },
+        clearCenters: () async {
+          final prefs = await SharedPreferences.getInstance();
+          for (final slot in ['Nhà', 'Nơi làm việc']) {
+            await prefs.remove('passy.center.$userId.$slot');
+          }
+          if (mounted) setState(() => browseCenter = null);
+        },
+        removeSellerPin: () async {
+          await db.from('seller_map_locations').delete().eq('owner_id', userId);
+        },
+        manageListings: manageListings,
+        deleteAccount: () {
+          Navigator.pop(page);
+          confirmDeleteOwnAccount();
+        },
       ),
-    );
+    ));
   }
 
   /// Removes the photos and videos the user uploaded (storage only lets each

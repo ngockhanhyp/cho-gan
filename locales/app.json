@@ -1714,5 +1714,81 @@
   "Có ảnh chưa đọc được. Hãy xóa ảnh đó và chọn lại.": [
     "A photo couldn't be read. Remove it and choose it again.",
     "읽을 수 없는 사진이 있어요. 해당 사진을 삭제하고 다시 선택해 주세요."
+  ],
+  "Hiển thị trên bản đồ": [
+    "Map visibility",
+    "지도 표시"
+  ],
+  "Chưa tải được cài đặt · Thử lại": [
+    "Couldn’t load settings · Retry",
+    "설정 로드 실패 · 다시 시도"
+  ],
+  "Hiển thị vị trí chính xác": [
+    "Show exact location",
+    "정확한 위치 표시"
+  ],
+  "Mọi người thấy đúng điểm giao dịch bạn chọn, kể cả khi đó là nhà riêng.": [
+    "Everyone can see the exact meeting point you select, even if it is your home.",
+    "집을 선택한 경우에도 선택한 거래 장소가 모두에게 정확히 표시됩니다."
+  ],
+  "Mọi người thấy một ghim cách điểm giao dịch khoảng 200 m.": [
+    "Everyone sees a pin about 200 m from your meeting point.",
+    "거래 장소에서 약 200m 떨어진 위치에 핀이 표시됩니다."
+  ],
+  "Đã lưu cài đặt vị trí.": [
+    "Location setting saved.",
+    "위치 설정을 저장했습니다."
+  ],
+  "Chưa cập nhật được. Vui lòng thử lại.": [
+    "Couldn’t save changes. Try again.",
+    "저장하지 못했습니다. 다시 시도해 주세요."
+  ],
+  "Áp dụng cho tin mới và khi chọn lại địa điểm. Tin cũ giữ nguyên. Điểm ký gửi công khai luôn hiện chính xác.": [
+    "Applies to new listings and newly selected locations. Existing pins stay as they are. Public consignment points always show their exact location.",
+    "새 게시글과 장소를 다시 선택한 게시글에 적용됩니다. 기존 핀은 유지됩니다. 공개 위탁 접수처는 항상 정확히 표시됩니다."
+  ],
+  "Sửa địa điểm hoặc ẩn tin đã đăng.": [
+    "Change a location or hide a listing.",
+    "거래 장소를 수정하거나 게시글을 숨기세요."
+  ],
+  "Dữ liệu vị trí": [
+    "Location data",
+    "위치 데이터"
+  ],
+  "Xóa điểm tìm kiếm trên thiết bị": [
+    "Clear saved search locations on this device",
+    "기기에 저장된 검색 위치 삭제"
+  ],
+  "Giữ lại địa chỉ Nhà và Nơi làm việc trong tài khoản.": [
+    "Your home and work addresses stay in your account.",
+    "계정의 집 및 직장 주소는 유지됩니다."
+  ],
+  "Đã xóa các tâm tìm kiếm trên thiết bị.": [
+    "Search locations cleared on this device.",
+    "기기의 검색 위치를 삭제했습니다."
+  ],
+  "Gỡ ghim người bán cũ": [
+    "Remove old seller pin",
+    "이전 판매자 핀 삭제"
+  ],
+  "Chỉ gỡ ghim trên bản đồ cũ. Các tin đăng vẫn giữ nguyên.": [
+    "Removes only the pin on the old map. Your listings stay unchanged.",
+    "이전 지도 핀만 제거합니다. 게시글은 유지됩니다."
+  ],
+  "Đã gỡ vị trí người bán trên bản đồ cũ.": [
+    "Old seller pin removed.",
+    "이전 지도에서 판매자 핀을 삭제했습니다."
+  ],
+  "Tài khoản và dữ liệu": [
+    "Account and data",
+    "계정 및 데이터"
+  ],
+  "Email đăng nhập được giữ riêng tư. Tìm hiểu cách Passy sử dụng dữ liệu.": [
+    "Your sign-in email stays private. Learn how Passy uses your data.",
+    "로그인 이메일은 비공개입니다. Passy의 데이터 이용 방식을 확인하세요."
+  ],
+  "Xem những dữ liệu sẽ bị xóa trước khi xác nhận.": [
+    "Review what will be deleted before confirming.",
+    "확인 전에 삭제할 데이터를 검토하세요."
   ]
 }
