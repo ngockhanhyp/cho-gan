@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 import 'listing_url.dart';
 
 // Public project configuration, not a server credential.
@@ -22,7 +20,7 @@ const stagingKey = 'sb_publishable_9AYqcaZB_3eJmg-DU8Lm_g_Uy8WD2mj';
     ? (url: stagingUrl, key: stagingKey)
     : (url: productionUrl, key: productionKey);
 
-final _project = kIsWeb
+final _project = const bool.fromEnvironment('dart.library.js_interop')
     ? supabaseForWeb(Uri.base)
     : (url: productionUrl, key: productionKey);
 final passySupabaseUrl = _project.url;
