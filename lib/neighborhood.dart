@@ -406,7 +406,7 @@ Widget pinButton(
               final next = await chooseMarketPoint(
                 context,
                 initial: pin,
-                title: 'Ghim vị trí gần đúng của món đồ',
+                title: 'Ghim vị trí của món đồ',
               );
               if (context.mounted && next != null) change(next);
             },
@@ -414,7 +414,7 @@ Widget pinButton(
       label: Text(
         pin == null
             ? 'Thêm ghim để xuất hiện khi tìm quanh đây'
-            : 'Sửa ghim gần đúng',
+            : 'Sửa vị trí ghim',
       ),
     ),
     if (pin != null)

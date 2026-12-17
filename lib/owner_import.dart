@@ -163,6 +163,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
   int posted = 0;
   String progress = '';
   String? batchId;
+  bool? batchExact;
   bool submitted = false;
 
   @override
@@ -254,6 +255,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
       }
       showMapping = false;
       batchId = _newOwnerBatchId();
+      batchExact = null;
     });
     _goToStep();
   }
@@ -568,10 +570,23 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
         }
       }
       if (!mounted || db.auth.currentUser?.id != ownerId) return;
+      if (rows.any((row) => row.pickupPoint != null)) {
+        batchExact ??= await _readExactPickup(ownerId!);
+        if (!mounted || db.auth.currentUser?.id != ownerId) return;
+      }
       setState(() { submitted = true; progress = 'Đang đăng cả lô…'; });
       final count = await db.rpc('owner_import_listings', params: {
         'batch': batchId,
-        'listings': [for (final row in rows) row.payload],
+        'listings': [
+          for (final row in rows) {
+            ...row.payload,
+            if (row.pickupPoint case final point?) ...{
+              'original_lat': point.latitude,
+              'original_lng': point.longitude,
+              'exact_pin': batchExact,
+            },
+          },
+        ],
       });
       if (mounted) setState(() {
         posted = count as int;

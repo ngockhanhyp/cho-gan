@@ -6,7 +6,7 @@ bool get isStagingBuild => kIsWeb
 
 // Keep the original listings columns intact for editing and for the official app.
 Future<void> _loadStagePins(List<Map<String, dynamic>> rows) async {
-  if (rows.isEmpty) return;
+  if (rows.every((row) => row['_stagePin'] != null)) return;
   try {
     final pins = await db.rpc(
       'stage_map_pins',

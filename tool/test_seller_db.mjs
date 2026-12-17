@@ -48,4 +48,40 @@ assert.equal((await db.query(`select * from stage_my_place('${id}')`)).rows.leng
 await exec(`set app.uid='${uid}'`);
 await change("status='hidden'");
 await assert.rejects(change('price=30'),{code:'42501'});
-console.log('PASS seller create/edit, media, gift, map, ownership, lifecycle');await db.close();
+console.log('PASS seller create/edit, media, gift, map, ownership, lifecycle');
+
+// Verify all legacy sources, import idempotency and radius filtering on the public pin.
+await exec(`reset role;
+alter table public.profiles add column name text;
+grant select on public.profiles to authenticated;
+create table auth.users(id uuid primary key,raw_user_meta_data jsonb);
+insert into auth.users values('${uid}','{"passy_places":[{"place":{"area":"Yên Hòa","lat":21.0234567,"lng":105.7987654}}]}');
+create table public.moderation_log(actor_id uuid, action text);
+${read('013_owner_market.sql').split('create schema if not exists private;')[1].split('create function public.owner_import')[0]}
+create or replace function public.has_permission(text) returns boolean language sql as $$select $1='data.import'$$;
+insert into public.listings(owner_id,title,description,price,category,area,image_path,pickup_lat,pickup_lng)
+select '${uid}',t,'Kiểm tra vị trí',10000,'Sách',area,'${uid}/100-0.jpg',x,y from (values
+('Matched','Yên Hòa',21.02,105.80),('Cell','Cầu Giấy',21.02,105.79),('Area','Cầu Giấy',null,null)) v(t,area,x,y);
+${read('20261217040000_location_sync.sql')}
+${read('20261217041000_recover_locations.sql')}
+${read('20261217042000_match_locations.sql')}`);
+const q=async sql=>(await db.query(sql)).rows;
+assert.deepEqual((await q('select source from private.recovered_map_pins order by source')).map(r=>r.source),
+  ['area_estimate','cell_estimate','matched_estimate']);
+await exec('set role authenticated');
+await assert.rejects(q('select * from private.recovered_map_pins'),{code:'42501'});
+const result=await q("select v->>'title' title,v->'_stagePin' pin from nearby_market_listings(21.02,105.8,3) v");
+assert.equal(result.length,3);
+assert.ok(result.every(row=>row.pin.kind==="legacy"));
+const m=result.find(x=>x.title==='Matched').pin;
+assert.notEqual(m.lat,21.0234567);
+assert.equal((await q(`select * from stage_my_place('${m.id}')`)).length,0);
+assert.equal((await q(`select v->>'distance_km' d from nearby_market_listings(${m.lat},${m.lng},3,'Matched') v`))[0].d,'0.0');
+await exec(`select stage_set_place('${m.id}',21.0234567,105.7987654,true)`);
+assert.equal((await q(`select kind from stage_map_pins(array['${m.id}'::uuid])`))[0].kind,'public');
+const batch=JSON.stringify([{title:'Import',description:'Sách nhập lô',price:9000,area:'Yên Hòa',category:'Sách',photos:[uid+'/100-0.jpg'],pickup_lat:21.02,pickup_lng:105.80,original_lat:21.024321,original_lng:105.798765,exact_pin:true}]);
+for(let i=0;i<2;i++)await exec(`select owner_import_listings('${id}','${batch}')`);
+const bulk=await q("select v->'_stagePin' pin from nearby_market_listings(21.024321,105.798765,3,'Import') v");
+assert.equal(bulk.length,1);assert.equal(bulk[0].pin.lat,21.024321);
+console.log('PASS recovery, permissions, nearby distances, batch import and manual overrides');
+await db.close();
