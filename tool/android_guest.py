@@ -92,9 +92,10 @@ def market():
         print("Chưa xác định nhà cung cấp bản đồ")
     else:
         print("::warning::Đang dùng OpenStreetMap. Đối chiếu bản đồ với web.")
-    shell("input swipe 810 650 320 710 700")
+    shell("input swipe 770 880 315 1370 900")
     capture("06-pan", "Tìm trong khu vực này")
-    shell("input tap 510 800; sleep 0.08; input tap 510 800")
+    # Keep both taps below the floating search control and away from GPS.
+    shell("input tap 515 1170; sleep 0.08; input tap 515 1170")
     time.sleep(4)
     capture("07-zoom", "Tin cũ dùng vị trí ước tính")
 
