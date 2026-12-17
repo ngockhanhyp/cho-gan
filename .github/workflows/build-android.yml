@@ -75,9 +75,10 @@ jobs:
           defines=(--dart-define "PASSY_GOOGLE_MAPS_KEY=$PASSY_GOOGLE_MAPS_KEY" --dart-define "PASSY_PLACES_KEY=$PASSY_PLACES_KEY" --dart-define "PASSY_GOONG_TILES_KEY=$PASSY_GOONG_TILES_KEY" --dart-define "PASSY_GOONG_PLACES_KEY=$PASSY_GOONG_PLACES_KEY"
             --dart-define "PASSY_FIREBASE_API_KEY=$PASSY_FIREBASE_API_KEY" --dart-define "PASSY_FIREBASE_APP_ID=$PASSY_FIREBASE_APP_ID" --dart-define "PASSY_FIREBASE_SENDER_ID=$PASSY_FIREBASE_SENDER_ID" --dart-define "PASSY_FIREBASE_PROJECT_ID=$PASSY_FIREBASE_PROJECT_ID")
           if [ -z "$PASSY_FIREBASE_APP_ID" ]; then echo "::warning::No Firebase values: this build has no push notifications."; fi
-          if [ "$GITHUB_REF_NAME" = staging ]; then
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
             defines+=(--dart-define PASSY_STAGING=true)
           fi
+          flutter test "${defines[@]}" test/supabase_config_test.dart
           flutter build apk --release "${defines[@]}"
           flutter build appbundle --release "${defines[@]}"
           ls -lh build/app/outputs/flutter-apk/app-release.apk build/app/outputs/bundle/release/app-release.aab

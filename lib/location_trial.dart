@@ -1,8 +1,7 @@
 part of 'cloud_app.dart';
 
-bool get isStagingBuild => kIsWeb
-    ? Uri.base.path.startsWith('/test/')
-    : const bool.fromEnvironment('PASSY_STAGING');
+bool get isStagingBuild => stagingBuild ||
+    (kIsWeb && passyBasePath(Uri.base) == '/test/');
 
 // Keep the original listings columns intact for editing and for the official app.
 Future<void> _loadStagePins(List<Map<String, dynamic>> rows) async {

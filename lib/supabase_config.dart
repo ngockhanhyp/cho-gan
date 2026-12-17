@@ -13,15 +13,28 @@ const productionKey = String.fromEnvironment(
 const stagingUrl = 'https://efhxwiqbbmtctwjzunpw.supabase.co';
 const stagingKey = 'sb_publishable_9AYqcaZB_3eJmg-DU8Lm_g_Uy8WD2mj';
 
-// Pages builds both sites from the main workflow. Select once at startup,
-// including direct links to listings and OAuth callbacks under /test/.
+const stagingBuild = bool.fromEnvironment('PASSY_STAGING');
+const stagingProject = (url: stagingUrl, key: stagingKey);
+const productionProject = (url: productionUrl, key: productionKey);
+
+// Resolve once before initializing Auth. A staging build must stay isolated
+// even when opened outside /test/ (local previews and Android).
+({String url, String key}) projectForBuild({
+  required bool staging,
+  Uri? webUri,
+}) {
+  if (staging) return stagingProject;
+  if (webUri != null && passyBasePath(webUri) == '/test/') {
+    return stagingProject;
+  }
+  return productionProject;
+}
+
 ({String url, String key}) supabaseForWeb(Uri uri) =>
-    passyBasePath(uri) == '/test/'
-    ? (url: stagingUrl, key: stagingKey)
-    : (url: productionUrl, key: productionKey);
+    projectForBuild(staging: stagingBuild, webUri: uri);
 
 final _project = const bool.fromEnvironment('dart.library.js_interop')
     ? supabaseForWeb(Uri.base)
-    : (url: productionUrl, key: productionKey);
+    : projectForBuild(staging: stagingBuild);
 final passySupabaseUrl = _project.url;
 final passySupabasePublishableKey = _project.key;

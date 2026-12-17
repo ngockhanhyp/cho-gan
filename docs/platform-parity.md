@@ -1,6 +1,6 @@
 # Kiểm tra Passy trên Android và web
 
-So sánh APK và trang /test/ từ cùng một commit staging. Hai bản dùng chung dữ liệu thật. Dùng dữ liệu giả trên backend thử riêng cho các bước gửi đơn, đăng tin và xuất dữ liệu.
+So sánh APK và trang /test/ từ cùng một commit staging. APK CI staging và web `/test/` dùng chung passy-staging. Khi build APK thử cục bộ, thêm `--dart-define=PASSY_STAGING=true` vì bản mặc định dùng production. Dùng dữ liệu giả trên backend thử riêng cho các bước gửi đơn, đăng tin và xuất dữ liệu.
 
 | Màn hình | Cách kiểm tra |
 | --- | --- |

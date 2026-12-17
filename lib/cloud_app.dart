@@ -2,6 +2,7 @@ import 'market_map_viewport.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'i18n.dart';
 import 'dart:async';
+import 'supabase_config.dart' show stagingBuild;
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'dart:typed_data' show BytesBuilder, Uint8List;
@@ -71,7 +72,9 @@ final db = Supabase.instance.client;
 
 /// Address that relative site links resolve against. On the web it is the page
 /// itself; in the Android app there is no page, so links go to passy.id.vn.
-Uri get passySiteBase => kIsWeb ? Uri.base : Uri.parse('https://passy.id.vn/');
+Uri get passySiteBase => kIsWeb
+    ? Uri.base
+    : Uri.parse(stagingBuild ? 'https://passy.id.vn/test/' : 'https://passy.id.vn/');
 String? authRedirectUrl() =>
     kIsWeb ? Uri.base.resolve(passyBasePath(Uri.base)).toString() : null;
 String money(dynamic value) => value == 0

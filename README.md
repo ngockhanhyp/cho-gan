@@ -11,7 +11,7 @@ Xem thêm `AGENTS.md`.
 
 1. Mọi thay đổi làm trên nhánh `staging` trước. Nhánh này được phục vụ tại `/test/`.
 2. Chỉ đưa lên `main` (trang chính) khi chủ dự án nói rõ "áp dụng lên main".
-3. Web `/test/` dùng Supabase riêng. Trang chính và ứng dụng Android mặc định vẫn dùng production.
+3. Web `/test/`, APK và AAB từ CI ngoài main dùng Supabase riêng. Chạy thử cục bộ bằng `flutter run --dart-define=PASSY_STAGING=true`. Trang chính và ứng dụng Android mặc định vẫn dùng production.
 4. Thay đổi cơ sở dữ liệu (migration SQL, Edge Function, mã bí mật) không tự lên production khi merge mã. Cần chủ dự án duyệt và áp dụng riêng. Thử thay đổi không tương thích trên một backend riêng dùng một lần.
 
 ## Tính năng hiện có
@@ -65,9 +65,9 @@ Cần Flutter stable có Dart từ 3.13.5 trở lên.
 flutter pub get
 flutter analyze
 flutter test
-flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
+flutter build web --dart-define=PASSY_STAGING=true --release --no-web-resources-cdn --no-wasm-dry-run
 node tool/serve.cjs                       # phục vụ bản build web ở http://127.0.0.1:8788
-flutter build apk --release --target-platform android-arm64
+flutter build apk --dart-define=PASSY_STAGING=true --release --target-platform android-arm64
 ```
 
 Một số khóa bản đồ truyền qua `--dart-define`: `PASSY_GOOGLE_MAPS_KEY`, `PASSY_PLACES_KEY`, `PASSY_GOONG_TILES_KEY`, `PASSY_GOONG_PLACES_KEY`. Quy trình deploy lấy các giá trị này từ biến và secret của GitHub. Khi chạy cục bộ không có khóa, phần bản đồ và tìm địa điểm có thể bị giới hạn.
