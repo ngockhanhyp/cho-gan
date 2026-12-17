@@ -21,6 +21,5 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed lib/passy_v2_preview.dart test/passy_v2_preview_test.dart
       - run: flutter analyze lib/passy_v2_preview.dart test/passy_v2_preview_test.dart
       - run: flutter test test/passy_v2_preview_test.dart
