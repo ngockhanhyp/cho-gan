@@ -97,19 +97,17 @@ class _EditPhoto {
   final bool captured;
 }
 
-class EditListing extends StatefulWidget {
+class StaffListingEditor extends StatefulWidget {
   final Map<String, dynamic> item;
-  final bool asOwner;
-  const EditListing({super.key, required this.item, this.asOwner = false});
+  const StaffListingEditor({super.key, required this.item});
   @override
-  State<EditListing> createState() => _EditListing();
+  State<StaffListingEditor> createState() => _StaffListingEditor();
 }
 
-class _EditListing extends State<EditListing> {
+class _StaffListingEditor extends State<StaffListingEditor> {
   late final TextEditingController title, description, price;
   late String category, area, status;
   late LatLng? pin = listingPin(widget.item);
-  bool selectedPin = false;
   late bool acceptsOffers;
   String reason = '';
   final form = GlobalKey<FormState>();
@@ -137,14 +135,7 @@ class _EditListing extends State<EditListing> {
   }
 
   Future<void> loadPhotos() async {
-    var paths = pathsOf(widget.item);
-    if (!widget.item.containsKey('additional_image_paths') && !widget.asOwner) {
-      try {
-        final row = await db.from('listings').select('image_path,additional_image_paths')
-            .eq('id', widget.item['id']).maybeSingle();
-        if (row != null) paths = pathsOf(row);
-      } catch (_) {}
-    }
+    final paths = pathsOf(widget.item);
     if (!mounted) return;
     setState(() {
       originalPaths = paths;
@@ -186,14 +177,13 @@ class _EditListing extends State<EditListing> {
   }
 
   Future<void> save() async {
-    if ((!widget.asOwner && listingReadOnly(widget.item)) || !form.currentState!.validate()) return;
+    if (!form.currentState!.validate()) return;
     if (!photosReady) { notice(context, 'Đang tải ảnh của tin, thử lại sau giây lát.'); return; }
     if (photos.isEmpty) { notice(context, 'Tin cần ít nhất một ảnh.'); return; }
     setState(() => busy = true);
     final uploaded = <String>[];
     try {
       final uid = db.auth.currentUser!.id;
-      final exactPlace = selectedPin && await _readExactPickup(uid);
       final stamp = DateTime.now().microsecondsSinceEpoch;
       final bucket = db.storage.from('listing-images');
       final finalPaths = <String>[];
@@ -224,7 +214,7 @@ class _EditListing extends State<EditListing> {
         finalPaths.add(path);
       }
       final values = <String,dynamic>{
-        if (pin != listingPin(widget.item) || selectedPin) ...publicPin(pin),
+        if (pin != listingPin(widget.item)) ...publicPin(pin),
         if (area != widget.item['area']) 'area': area,
         'title': capitalizeOpening(title.text.trim()),
         'description': capitalizeOpening(description.text.trim()),
@@ -236,25 +226,11 @@ class _EditListing extends State<EditListing> {
           'additional_image_paths': finalPaths.skip(1).toList(),
         },
       };
-      if (widget.asOwner) {
-        values.addAll({'area': area.trim(), 'status': status});
-        await db.rpc('staff_update_listing', params: {
-          'target': widget.item['id'], 'changes': values,
-          'version': widget.item['_version'], 'reason': reason,
-        });
-      } else {
-        final updated = await db.from('listings').update(values).eq('id', widget.item['id'])
-            .neq('status', 'hidden').eq('moderated', false).select('id').maybeSingle();
-        if (updated == null) {
-          if (uploaded.isNotEmpty) { try { await bucket.remove(uploaded); } catch (_) {} }
-          if (mounted) notice(context, 'Tin này đã bị xóa hoặc không còn quyền sửa.');
-          return;
-        }
-      }
-      if (selectedPin && pin != null && mounted) {
-        await _saveStagePlace(context, widget.item['id'], pin!, exactPlace);
-        widget.item.remove('_stagePin');
-      }
+      values.addAll({'area': area.trim(), 'status': status});
+      await db.rpc('staff_update_listing', params: {
+        'target': widget.item['id'], 'changes': values,
+        'version': widget.item['_version'], 'reason': reason,
+      });
       widget.item.addAll(values);
       if (mounted) Navigator.pop(context, values);
     } catch (e) {
@@ -262,18 +238,6 @@ class _EditListing extends State<EditListing> {
         try { await db.storage.from('listing-images').remove(uploaded); } catch (_) {}
       }
       if (mounted) notice(context, friendly(e));
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> withdraw() async {
-    if (busy) return;
-    setState(() => busy = true);
-    try {
-      if (await confirmDeleteListing(context, widget.item) && mounted) {
-        Navigator.pop(context, const {'status': 'hidden'});
-      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -327,7 +291,7 @@ class _EditListing extends State<EditListing> {
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: AppBar(title: const PassyText('Chỉnh sửa tin')),
-    bottomNavigationBar: widget.asOwner || !listingReadOnly(widget.item) ? SafeArea(
+    bottomNavigationBar: SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: Center(heightFactor: 1, child: ConstrainedBox(
@@ -338,10 +302,8 @@ class _EditListing extends State<EditListing> {
           )),
         )),
       ),
-    ) : null,
-    body: !widget.asOwner && listingReadOnly(widget.item)
-        ? const Center(child: PassyText('Tin đã xóa chỉ có thể xem.'))
-        : Form(
+    ),
+    body: Form(
       key: form,
       child: PageBody(
         maxWidth: 680,
@@ -413,26 +375,15 @@ class _EditListing extends State<EditListing> {
             subtitle: Text(pin == null ? '${displayMarketArea(area)} · Chưa có ghim bản đồ' : '${displayMarketArea(area)} · Có ghim bản đồ'),
             trailing: const Icon(Icons.chevron_right),
             onTap: busy ? null : () async {
-              var initial = pin;
-              if (stageMap && !selectedPin && !widget.asOwner) {
-                try {
-                  final place = await db.rpc('stage_my_place', params: {'target': widget.item['id']}).maybeSingle();
-                  initial = place == null ? null : LatLng((place['lat'] as num).toDouble(), (place['lng'] as num).toDouble());
-                } catch (_) {
-                  initial = null;
-                }
-                if (!context.mounted) return;
-              }
-              final choice = await pickListingPlace(context, currentArea: area, initial: initial);
+              final choice = await pickListingPlace(context, currentArea: area, initial: pin);
               final selected = choice?.location;
               if (mounted && selected != null) setState(() {
                 area = selected.area;
                 pin = selected.point;
-                selectedPin = stageMap && !widget.asOwner;
               });
             },
           ),
-          if (widget.asOwner) ...[
+          ...[
             DropdownButtonFormField<String>(initialValue: status,
               decoration: const InputDecoration(labelText: 'Trạng thái'),
               items: const [
@@ -447,9 +398,6 @@ class _EditListing extends State<EditListing> {
               onChanged: (value) => reason = value.trim(),
               validator: (value) => reason.length < 5 ? 'Nhập ít nhất 5 ký tự' : null),
           ],
-          if (!widget.asOwner && status != 'hidden' && widget.item['owner_id'] == db.auth.currentUser?.id)
-            TextButton.icon(onPressed: busy ? null : withdraw,
-              icon: const Icon(Icons.visibility_off_outlined), label: const Text('Xóa bài')),
         ],
       ),
     ),

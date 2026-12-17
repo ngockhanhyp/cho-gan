@@ -53,7 +53,22 @@ void main() {
         if (request.url.path.endsWith('/listings') &&
             request.url.queryParametersAll['pickup_lat']?.length == 2) {
           nearbyRequests++;
-          rows = [listing(98)];
+          double midpoint(String field) {
+            final edges = request.url.queryParametersAll[field]!;
+            return edges
+                    .map((s) => double.parse(s.substring(4)))
+                    .reduce((a, b) => a + b) /
+                2;
+          }
+
+          rows = [
+            {
+              ...listing(98),
+              'pickup_lat': midpoint('pickup_lat'),
+              'pickup_lng': midpoint('pickup_lng'),
+            },
+            {...listing(99), 'pickup_lat': 0.0, 'pickup_lng': 0.0},
+          ];
         }
         if (remainingListings case final pending?) {
           if (request.url.path.endsWith('/listings')) {
@@ -255,6 +270,7 @@ void main() {
     await t.pumpAndSettle();
     expect(nearbyRequests, before + 1);
     expect(find.text('Món mẫu 98'), findsOneWidget);
+    expect(find.text('Món mẫu 99'), findsNothing);
     expect(t.takeException(), isNull);
   });
 

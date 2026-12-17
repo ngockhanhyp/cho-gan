@@ -195,7 +195,7 @@ extension _AccountHub on _Home {
                         await Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => EditListing(item: item),
+                            builder: (_) => SellerEditor(item: item),
                           ),
                         );
                         if (mounted) await refresh();
@@ -395,7 +395,7 @@ extension _AccountHub on _Home {
   void openAccountPrivacy(String userId, VoidCallback manageListings) {
     Navigator.push(context, MaterialPageRoute<void>(
       builder: (page) => AccountPrivacyPage(
-        load: stageMap ? () => _readExactPickup(userId) : null,
+        load: () => _readExactPickup(userId),
         save: (value) async {
           if (db.auth.currentUser?.id != userId) throw StateError('Account changed');
           final result = await db.auth.updateUser(UserAttributes(data: {_exactKey: value}));
@@ -682,7 +682,7 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
     await Navigator.push(
       context,
       edit
-          ? MaterialPageRoute(builder: (_) => EditListing(item: item))
+          ? MaterialPageRoute(builder: (_) => SellerEditor(item: item))
           : _listingDetailRoute(item),
     );
     if (mounted) await reload();

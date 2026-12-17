@@ -739,7 +739,7 @@ class _ConsignmentActionFormState extends State<_ConsignmentActionForm> {
                               : displayMarketArea(area),
                         ),
                         subtitle: field.errorText == null
-                            ? (stageMap ? const Text('Chọn điểm ký gửi công khai. Ghim sẽ hiện chính xác.') : null)
+                            ? const Text('Chọn điểm ký gửi công khai. Ghim sẽ hiện chính xác.')
                             : Text(field.errorText!),
                         onTap: () async {
                           final choice = await pickListingPlace(
@@ -901,7 +901,7 @@ class _ConsignmentActionFormState extends State<_ConsignmentActionForm> {
                         'category': category,
                       },
                       if (publish && pickup != null) ...{
-                        if (stageMap) '_stagePublicPlace': pickup,
+                        '_stagePublicPlace': pickup,
                         'latitude': publicPin(pickup)['pickup_lat'],
                         'longitude': publicPin(pickup)['pickup_lng'],
                       },

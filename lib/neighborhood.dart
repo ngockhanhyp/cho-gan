@@ -27,7 +27,7 @@ String _mapListingPoints(_ListingPinGroups groups) => jsonEncode([
       if (entry.value.first['image_path'] case final String path when path.isNotEmpty)
         _mapCoverUrl(path)
       else null,
-      if (stageMap) true,
+      true,
     ],
 ]);
 
@@ -368,24 +368,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
                           ),
                           children: [
                             marketTiles(),
-                            if (stageMap) _stageMarkers(groups, openGroup)
-                            else MarkerLayer(
-                              markers: [
-                                for (final entry in groups.entries)
-                                  Marker(
-                                    point: entry.key,
-                                    width: 50,
-                                    height: 46,
-                                    child: IconButton.filled(
-                                      tooltip: '${entry.value.length} món',
-                                      icon: entry.value.length == 1
-                                          ? const Icon(Icons.sell)
-                                          : Text('${entry.value.length}'),
-                                      onPressed: () => openGroup(entry.value),
-                                    ),
-                                  ),
-                              ],
-                            ),
+                            _stageMarkers(groups, openGroup),
                             const SimpleAttributionWidget(
                               source: Text('OpenStreetMap contributors'),
                             ),

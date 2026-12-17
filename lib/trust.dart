@@ -38,9 +38,9 @@ Future<({String place, DateTime time})?> pickMeeting(
       text: defaultPlace == null ? _suggestedPickup(listingDescription)
           : displayMarketArea(defaultPlace.location.area),
     );
-    LatLng? meetingPin = stageMap ? null : defaultPlace?.location.point;
+    LatLng? meetingPin;
     LatLng? listingPoint;
-    if (stageMap && !preview && thread['listing_id'] != null) {
+    if (!preview && thread['listing_id'] != null) {
       try {
         final place = await db.rpc('stage_my_place', params: {'target': thread['listing_id']}).maybeSingle();
         if (place != null) listingPoint = LatLng((place['lat'] as num).toDouble(), (place['lng'] as num).toDouble());

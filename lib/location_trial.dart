@@ -1,12 +1,12 @@
 part of 'cloud_app.dart';
 
-bool get stageMap => kIsWeb
+bool get isStagingBuild => kIsWeb
     ? Uri.base.path.startsWith('/test/')
     : const bool.fromEnvironment('PASSY_STAGING');
 
 // Keep the original listings columns intact for editing and for the official app.
 Future<void> _loadStagePins(List<Map<String, dynamic>> rows) async {
-  if (!stageMap || rows.isEmpty) return;
+  if (rows.isEmpty) return;
   try {
     final pins = await db.rpc(
       'stage_map_pins',
@@ -18,7 +18,7 @@ Future<void> _loadStagePins(List<Map<String, dynamic>> rows) async {
       if (pin != null) row['_stagePin'] = pin;
     }
   } catch (_) {
-    // A staging outage leaves the existing public grid usable.
+    // A temporary outage leaves the existing public grid usable.
   }
 }
 
@@ -50,7 +50,7 @@ Future<void> _saveStagePlace(
     if (context.mounted) {
       notice(
         context,
-        'Tin đã lưu nhưng chưa cập nhật được ghim thử nghiệm. Hãy chọn lại vị trí trong Sửa tin.',
+        'Tin đã lưu nhưng chưa cập nhật được ghim bản đồ. Hãy chọn lại vị trí trong Sửa tin.',
       );
     }
   }

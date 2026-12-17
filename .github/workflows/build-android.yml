@@ -122,6 +122,10 @@ jobs:
     needs: android
     if: github.ref == 'refs/heads/staging' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[qa-light]')))
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(contains(github.event.head_commit.message, '[release-check]') && '[34,35]' || '[34]') }}
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -135,10 +139,10 @@ jobs:
         run: |
           sudo chown "$USER" /dev/kvm
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
-          sdkmanager 'system-images;android-34;google_apis;x86_64' emulator >/tmp/sdklog
+          sdkmanager 'system-images;android-${{ matrix.api }};google_apis;x86_64' emulator >/tmp/sdklog
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd -n passy -k 'system-images;android-34;google_apis;x86_64' -d pixel_6
+          echo no | avdmanager create avd -n passy -k 'system-images;android-${{ matrix.api }};google_apis;x86_64' -d pixel_6
           if [ ! -f "$ANDROID_AVD_HOME/passy.ini" ]; then export ANDROID_AVD_HOME="$(dirname "$(find "$HOME" -name passy.ini -print -quit)")"; fi
           emulator -list-avds | grep passy
           emulator -avd passy -no-window -noaudio -gpu swiftshader_indirect -no-snapshot -no-boot-anim -memory 4096 >/tmp/emu 2>&1 &
@@ -151,7 +155,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: passy-android-guest
+          name: passy-android-guest${{ matrix.api == 35 && '-35' || '' }}
           path: screens/*.png
           retention-days: 1
           if-no-files-found: error

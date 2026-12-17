@@ -196,7 +196,7 @@ class _AccountPrivacyPageState extends State<AccountPrivacyPage> {
                   'Email đăng nhập được giữ riêng tư. Tìm hiểu cách Passy sử dụng dữ liệu.',
                   () => launchUrl(
                     Uri.parse(
-                      stageMap
+                      isStagingBuild
                           ? 'https://passy.id.vn/test/privacy.html'
                           : 'https://passy.id.vn/privacy.html',
                     ),

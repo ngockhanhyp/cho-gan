@@ -277,7 +277,7 @@ extension MarketHome on _Home {
             (entry) =>
                 full || selectedArea || distance.as(LengthUnit.Kilometer, center, entry.key) <= radius,
           )
-          .take(stageMap && full ? allPins.length : 12),
+          .take(full ? allPins.length : 12),
     );
     final zoom = radius == 3
         ? 13.0
@@ -287,9 +287,6 @@ extension MarketHome on _Home {
     final previewGroups = _ListingPinGroups.fromEntries(groups.entries.take(6));
     final points = _mapListingPoints(groups);
     final previewPoints = _mapListingPoints(previewGroups);
-    void openGroup(int index) =>
-        _openMapListings(context, groups.values.elementAt(index), openListing);
-
     Widget mapView(bool preview) {
       final pins = preview ? previewGroups : groups;
       final fit = preview && pins.isNotEmpty;
@@ -336,37 +333,7 @@ extension MarketHome on _Home {
             ),
             children: [
               marketTiles(preview: preview),
-              if (stageMap)
-                _stageMarkers(pins, preview ? null : (items) => _openMapListings(context, items, openListing))
-              else MarkerLayer(
-                markers: [
-                    for (final (index, entry) in (preview ? previewGroups : groups).entries.indexed)
-                    Marker(
-                      point: entry.key,
-                      width: 44,
-                      height: 44,
-                      child: GestureDetector(
-                        onTap: preview ? null : () => openGroup(index),
-                        child: DecoratedBox(
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(2),
-                            child: ClipOval(
-                              child: ListingImage(
-                                path: entry.value.first['image_path'] ?? '',
-                                size: 40,
-                                feedCover: true,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              _stageMarkers(pins, preview ? null : (items) => _openMapListings(context, items, openListing)),
               const Align(
                 alignment: Alignment.bottomRight,
                 child: ColoredBox(
@@ -547,7 +514,7 @@ extension MarketHome on _Home {
       area = selectedArea;
       wholeProvince = false;
       marketAreaPoint = null;
-      browseCenter = point == null ? null : stageMap ? point : listingPin(publicPin(point));
+      browseCenter = point;
     });
     final areaLookup = point == null && selectedArea != nationwideMarket
         ? findMarketAreaCenter(selectedArea)
@@ -623,7 +590,7 @@ class _MarketMapExplorerState extends State<_MarketMapExplorer> {
       areaSuggestions = [];
     });
     try {
-      final pad = stageMap ? .009 : 0;
+      const pad = .009;
       var query = db.from('listings').select()
           .eq('status', 'available').eq('moderated', false)
           .gte('pickup_lat', bounds.south-pad).lte('pickup_lat', bounds.north+pad);
@@ -637,11 +604,11 @@ class _MarketMapExplorerState extends State<_MarketMapExplorer> {
       if (term.isNotEmpty) query = query.ilike('title', '%$term%');
       final data = await query.order('created_at', ascending: false).limit(200);
       await _loadStagePins(data);
-      if (stageMap) { data.removeWhere((row) {
+      data.removeWhere((row) {
         final point = stageListingPin(row);
         return point == null || point.latitude < bounds.south || point.latitude > bounds.north ||
           point.longitude < bounds.west || point.longitude > bounds.east;
-      }); }
+      });
       if (!mounted) return;
       final selectedName = pendingArea;
       setState(() {
@@ -804,13 +771,11 @@ class _MarketMapExplorerState extends State<_MarketMapExplorer> {
       fit: StackFit.expand,
       children: [
         widget.buildMap(rows, center, zoom, updateViewport),
-        if (stageMap)
+        if (rows.any((r) => r['_stagePin']?['kind'] == 'legacy'))
           Positioned(left: 8, bottom: 26, child: IgnorePointer(child: Material(
             color: Colors.white, borderRadius: BorderRadius.circular(12),
-            child: Padding(padding: const EdgeInsets.all(7), child: Text(
-              rows.any((r) => r['_stagePin']?['kind'] == 'legacy')
-                ? 'Tin cũ dùng vị trí ước tính' : 'Bản đồ thử nghiệm',
-              style: const TextStyle(fontSize: 11))),
+            child: Padding(padding: const EdgeInsets.all(7), child: const Text('Tin cũ dùng vị trí ước tính',
+              style: TextStyle(fontSize: 11))),
           ))),
         if (searching) const Align(alignment: Alignment.topCenter, child: LinearProgressIndicator()),
         if (moved && !searching)
