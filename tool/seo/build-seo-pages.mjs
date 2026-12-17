@@ -26,9 +26,16 @@ const FIXTURE = arg('--fixture', null);
 
 // Public project configuration from lib/supabase_config.dart (not a server credential).
 const config = readFileSync(join(REPO, 'lib', 'supabase_config.dart'), 'utf8');
-const SUPABASE_URL = config.match(/passySupabaseUrl\s*=\s*'([^']+)'/)[1];
-const SUPABASE_KEY = config.match(/passySupabasePublishableKey\s*=\s*'([^']+)'/)[1];
-
+const staging = NOINDEX || /^\/test(?:\/|$)/.test(new URL(SITE).pathname);
+function publicSetting(field) {
+  const name = (staging ? 'staging' : 'production') + field;
+  const declaration = config.split('const ' + name + ' = ')[1]?.split(';')[0];
+  const value = declaration?.match(/(?:^|defaultValue:\s*)'([^']+)'/)?.[1];
+  if (!value) throw new Error('Missing Supabase setting ' + name);
+  return value;
+}
+const SUPABASE_URL = publicSetting('Url');
+const SUPABASE_KEY = publicSetting('Key');
 // ---------- helpers ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const slug = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd')

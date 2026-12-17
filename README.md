@@ -1,6 +1,6 @@
 # Passy
 
-Passy là sàn mua bán đồ cũ theo khu vực, cho phép giao dịch trực tiếp miễn phí. Web và Android dùng chung một mã nguồn Flutter, cùng một tài khoản và cùng một cơ sở dữ liệu Supabase.
+Passy là sàn mua bán đồ cũ theo khu vực, cho phép giao dịch trực tiếp miễn phí. Web và Android dùng chung mã nguồn Flutter.
 
 - Trang chính: https://passy.id.vn/
 - Bản thử (staging): https://passy.id.vn/test/
@@ -11,7 +11,7 @@ Xem thêm `AGENTS.md`.
 
 1. Mọi thay đổi làm trên nhánh `staging` trước. Nhánh này được phục vụ tại `/test/`.
 2. Chỉ đưa lên `main` (trang chính) khi chủ dự án nói rõ "áp dụng lên main".
-3. Web bản thử và web chính đều dùng **cùng một Supabase thật** và tài khoản thật. Một thao tác ghi từ bản nào cũng ảnh hưởng cả hai.
+3. Web `/test/` dùng Supabase riêng. Trang chính và ứng dụng Android mặc định vẫn dùng production.
 4. Thay đổi cơ sở dữ liệu (migration SQL, Edge Function, mã bí mật) không tự lên production khi merge mã. Cần chủ dự án duyệt và áp dụng riêng. Thử thay đổi không tương thích trên một backend riêng dùng một lần.
 
 ## Tính năng hiện có
@@ -82,7 +82,8 @@ Một số khóa bản đồ truyền qua `--dart-define`: `PASSY_GOOGLE_MAPS_KE
 
 ## Supabase
 
-- Project `yfqvfkmbvaaujheiivuz`. Khóa publishable được phép nằm trong ứng dụng (`lib/supabase_config.dart`). **Không** đưa service-role key hay mật khẩu cơ sở dữ liệu vào mã nguồn.
+- Web `/test/` và trang SEO thử dùng `passy-staging` (`efhxwiqbbmtctwjzunpw`). Dùng tài khoản thử riêng. Khi dựng mới, áp dụng SQL theo thứ tự, thêm `supabase/staging/map.sql` ngay trước `20261217040000_location_sync.sql`. Bỏ bốn tệp khôi phục vị trí từ `20261217041000` đến `20261217044000`. Trong bản SQL push cho staging, thay URL hàm bằng URL dự án thử. Không dùng bí mật production.
+- Production `yfqvfkmbvaaujheiivuz`. Khóa publishable được phép nằm trong ứng dụng (`lib/supabase_config.dart`). **Không** đưa service-role key hay mật khẩu cơ sở dữ liệu vào mã nguồn.
 - Migration được áp dụng thủ công qua SQL Editor. Không chạy lại migration đã áp dụng.
 - Tính năng xuất Google Sheets cần: chạy `supabase/20261206010000_owner_export_media.sql`, đưa Edge Function `owner-sheet-export` lên, và cài 3 secret `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` (phạm vi `drive.file`). Nếu chưa cấu hình, nút xuất sẽ báo chưa kết nối Google Drive.
 - Ảnh camera Passy trong tin đăng cần migration `20261206000000_allow_passy_capture_gallery_paths.sql`.
