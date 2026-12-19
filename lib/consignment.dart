@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_consignment.dart';
 
 class ConsignmentPage extends StatefulWidget {
   const ConsignmentPage({super.key, this.staffQueue = false, this.historyOnly = false, this.embedded = false, this.adminPanel = false});

@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_admin.dart';
 
 class OwnerConsole extends StatefulWidget {
   const OwnerConsole({super.key, this.embedded = false, this.initialSection});

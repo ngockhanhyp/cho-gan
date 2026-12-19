@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cho_gan/cloud_app.dart';
+import 'package:cho_gan/passy_donation.dart';
 
 void main() {
   testWidgets('Donation preview records a reviewed request and its handover', (

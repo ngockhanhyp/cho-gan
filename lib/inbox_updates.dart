@@ -89,7 +89,7 @@ class InboxUpdates {
     if (wanted.startsWith('admin:')) {
       wantedThread = null;
       unawaited(Navigator.push(home.context, MaterialPageRoute<void>(
-        builder: (_) => AdminShell(initial: wanted.substring(6)),
+        builder: (_) => DeferredPage(load: admin.loadLibrary, build: () => admin.AdminShell(initial: wanted.substring(6))),
       )));
       return;
     }

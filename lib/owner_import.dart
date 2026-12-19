@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_admin.dart';
 
 const _importColumns = ['title', 'description', 'price', 'category', 'area', 'image_url'];
 const _importLabels = {
@@ -55,13 +55,6 @@ const _importExampleRows = [
 ];
 
 String _importCell(Object? value) => value?.toString().replaceFirst('\uFEFF', '').trim() ?? '';
-
-String? _listingImageMime(Uint8List bytes) => switch (bytes) {
-  [0xff, 0xd8, 0xff, ...] => 'image/jpeg',
-  [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...] => 'image/png',
-  [0x52, 0x49, 0x46, 0x46, _, _, _, _, 0x57, 0x45, 0x42, 0x50, ...] => 'image/webp',
-  _ => null,
-};
 
 String _newOwnerBatchId() {
   final random = Random.secure();
@@ -571,7 +564,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
       }
       if (!mounted || db.auth.currentUser?.id != ownerId) return;
       if (rows.any((row) => row.pickupPoint != null)) {
-        batchExact ??= await _readExactPickup(ownerId!);
+        batchExact ??= await readExactPickup(ownerId!);
         if (!mounted || db.auth.currentUser?.id != ownerId) return;
       }
       setState(() { submitted = true; progress = 'Đang đăng cả lô…'; });

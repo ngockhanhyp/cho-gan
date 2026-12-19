@@ -45,7 +45,7 @@ Future<PassyMediaFile?> preparePassyPhoto(
       return null;
     }
   }
-  final mime = _listingImageMime(bytes);
+  final mime = listingImageMime(bytes);
   return mime != null && bytes.length <= passyStoredImageLimit
       ? (bytes: bytes, mime: mime)
       : null;
@@ -96,7 +96,7 @@ Future<PassyMediaFile?> capturePassyMedia() async {
   if (bytes == null) return null;
   // The in-app camera (web) and the system camera (apps) both hand back an
   // already sized and compressed photo with no EXIF, so it is not encoded again.
-  final mime = _listingImageMime(bytes);
+  final mime = listingImageMime(bytes);
   if (mime != null && bytes.length <= passyStoredImageLimit) {
     return (bytes: bytes, mime: mime);
   }
@@ -194,7 +194,7 @@ Future<({List<PassyMediaFile> files, bool skipped, String? notice})> pickMixedPa
       continue;
     }
     final bytes = await file.readAsBytes();
-    final video = imagesOnly || _listingImageMime(bytes) != null ? null : _passyVideoMime(bytes);
+    final video = imagesOnly || listingImageMime(bytes) != null ? null : _passyVideoMime(bytes);
     if (video != null) {
       if (bytes.length > 20 * 1024 * 1024) {
         notice ??= 'Video tối đa 20 MB, hãy cắt ngắn video rồi chọn lại.';
@@ -216,3 +216,11 @@ Future<({List<PassyMediaFile> files, bool skipped, String? notice})> pickMixedPa
   }
   return (files: accepted, skipped: notice != null, notice: notice);
 }
+
+/// The image type of [bytes] from its first bytes, or null if unsupported.
+String? listingImageMime(Uint8List bytes) => switch (bytes) {
+  [0xff, 0xd8, 0xff, ...] => 'image/jpeg',
+  [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...] => 'image/png',
+  [0x52, 0x49, 0x46, 0x46, _, _, _, _, 0x57, 0x45, 0x42, 0x50, ...] => 'image/webp',
+  _ => null,
+};

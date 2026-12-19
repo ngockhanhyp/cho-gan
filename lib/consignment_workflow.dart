@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_consignment.dart';
 
 class ConsignmentWarehousesPage extends StatefulWidget {
   const ConsignmentWarehousesPage({super.key, this.embedded = false});

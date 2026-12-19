@@ -252,7 +252,7 @@ class _Compose extends State<Compose> {
         }
         return;
       }
-      final exactPlace = saveLocation && await _readExactPickup(uid);
+      final exactPlace = saveLocation && await readExactPickup(uid);
       final stamp = DateTime.now().microsecondsSinceEpoch;
       final bucket = db.storage.from('listing-images');
 
@@ -317,7 +317,7 @@ class _Compose extends State<Compose> {
         final poster = videoCover!;
         await uploadPhoto(
           poster,
-          _listingImageMime(poster) ?? 'image/jpeg',
+          listingImageMime(poster) ?? 'image/jpeg',
           '$stamp-video-cover',
           cover: true,
         );

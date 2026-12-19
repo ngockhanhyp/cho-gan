@@ -8,7 +8,7 @@ bool exactPickupPreference(Map<String, dynamic>? metadata) =>
     metadata?[_exactKey] == true;
 
 // Re-read before publication so an opt-out on another device is respected.
-Future<bool> _readExactPickup(String uid) async {
+Future<bool> readExactPickup(String uid) async {
   final user = (await db.auth.getUser()).user;
   if (user == null || user.id != uid || db.auth.currentUser?.id != uid) {
     throw StateError('Account changed');

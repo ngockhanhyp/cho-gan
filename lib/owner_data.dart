@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_admin.dart';
 
 const _resources = {
   'profiles': 'Hồ sơ thành viên',

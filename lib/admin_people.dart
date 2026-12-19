@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_admin.dart';
 
 /// Hồ sơ thành viên cho quản trị: ảnh, thống kê, tin đăng gần đây và các thao tác theo quyền.
 class _MemberDetailPage extends StatefulWidget {
@@ -51,7 +51,7 @@ class _MemberDetailPageState extends State<_MemberDetailPage> {
                 const SizedBox(height: 2),
                 Text([
                   if ('${p['area'] ?? ''}'.isNotEmpty) displayMarketArea('${p['area']}'),
-                  'Tham gia ${_date(p['joined_at'])}',
+                  'Tham gia ${staffDate(p['joined_at'])}',
                 ].join(' · '), style: const TextStyle(color: muted)),
                 const SizedBox(height: 6),
                 Wrap(spacing: 6, runSpacing: 4, children: [
@@ -64,7 +64,7 @@ class _MemberDetailPageState extends State<_MemberDetailPage> {
             ]),
             if (suspended != null) Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Text('Khóa từ ${_date(suspended['since'])} · Lý do: ${suspended['reason']}',
+              child: Text('Khóa từ ${staffDate(suspended['since'])} · Lý do: ${suspended['reason']}',
                 style: const TextStyle(color: muted)),
             ),
             const SizedBox(height: 16),
@@ -112,7 +112,7 @@ class _MemberDetailPageState extends State<_MemberDetailPage> {
               leading: ClipRRect(borderRadius: BorderRadius.circular(8),
                 child: ListingImage(path: '${l['image_path'] ?? ''}', size: 56)),
               title: Text('${l['title']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text([money(l['price']), _date(l['created_at']), if (l['moderated'] == true) 'Đã ẩn do kiểm duyệt'].join(' · ')),
+              subtitle: Text([money(l['price']), staffDate(l['created_at']), if (l['moderated'] == true) 'Đã ẩn do kiểm duyệt'].join(' · ')),
               trailing: StatusBadge('${l['status']}'),
               onTap: () async {
                 await Navigator.push(context, MaterialPageRoute(builder: (_) => ListingLink(id: '${l['id']}')));
@@ -162,8 +162,8 @@ class _ConversationDetailPage extends StatelessWidget {
         person(context, 'Người hỏi mua', Map.from(info['buyer'] as Map)),
         person(context, 'Người bán', Map.from(info['seller'] as Map)),
         const Divider(height: 24),
-        Text('${info['message_count'] ?? 0} tin nhắn · bắt đầu ${_date(info['created_at'])}'
-            '${info['last_message_at'] == null ? '' : ' · mới nhất ${_date(info['last_message_at'])}'}',
+        Text('${info['message_count'] ?? 0} tin nhắn · bắt đầu ${staffDate(info['created_at'])}'
+            '${info['last_message_at'] == null ? '' : ' · mới nhất ${staffDate(info['last_message_at'])}'}',
           style: const TextStyle(color: muted)),
         const SizedBox(height: 16),
         FilledButton.icon(

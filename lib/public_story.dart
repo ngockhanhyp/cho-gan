@@ -73,7 +73,7 @@ class _PublicStoryState extends State<_PublicStory> {
 
   @override
   Widget build(BuildContext context) {
-    if (failed && widget.donation) return const DonationPage();
+    if (failed && widget.donation) return DeferredPage(load: donation.loadLibrary, build: () => donation.DonationPage());
     return Scaffold(
       appBar: AppBar(
         title: PassyText(widget.donation ? 'Quyên góp' : 'Về chúng tôi'),

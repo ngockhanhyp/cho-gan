@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_donation.dart';
 
 const _donationPaper = Color(0xFFF8F2E8);
 const _donationGreen = Color(0xFF264538);

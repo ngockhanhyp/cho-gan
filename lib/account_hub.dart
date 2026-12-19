@@ -154,10 +154,10 @@ extension _AccountHub on _Home {
         ),
         const SizedBox(height: 16),
         if (accountSection == 1)
-          ConsignmentPage(
+          DeferredPage(
             key: ValueKey(user.id),
-            historyOnly: true,
-            embedded: true,
+            load: consignment.loadLibrary,
+            build: () => consignment.ConsignmentPage(historyOnly: true, embedded: true),
           )
         else if (accountSection == 3)
           CommunitiesPage(key: ValueKey(user.id), embedded: true)
@@ -395,7 +395,7 @@ extension _AccountHub on _Home {
   void openAccountPrivacy(String userId, VoidCallback manageListings) {
     Navigator.push(context, MaterialPageRoute<void>(
       builder: (page) => AccountPrivacyPage(
-        load: () => _readExactPickup(userId),
+        load: () => readExactPickup(userId),
         save: (value) async {
           if (db.auth.currentUser?.id != userId) throw StateError('Account changed');
           final result = await db.auth.updateUser(UserAttributes(data: {_exactKey: value}));

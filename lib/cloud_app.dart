@@ -39,6 +39,9 @@ import 'error_report.dart';
 import 'passy_text.dart';
 import 'data/chat_repository.dart';
 import 'data/listing_repository.dart';
+import 'passy_admin.dart' deferred as admin;
+import 'passy_donation.dart' deferred as donation;
+import 'passy_consignment.dart' deferred as consignment;
 import 'consignment_frame_stub.dart' if (dart.library.js_interop) 'consignment_frame_web.dart';
 
 part 'neighborhood.dart';
@@ -47,20 +50,11 @@ part 'location_trial.dart';
 part 'account_privacy.dart';
 part 'trust.dart';
 part 'trade_preview.dart';
-part 'owner_console.dart';
-part 'admin_people.dart';
-part 'admin_shell.dart';
-part 'root_data.dart';
 part 'staff_permissions.dart';
-part 'owner_data.dart';
-part 'owner_import.dart';
 part 'community.dart';
 part 'listing_edit.dart';
 part 'listing_form.dart';
 part 'market_map.dart';
-part 'consignment.dart';
-part 'consignment_intake.dart';
-part 'consignment_workflow.dart';
 part 'market_home.dart';
 part 'account_places.dart';
 part 'account_hub.dart';
@@ -70,7 +64,6 @@ part 'inbox_updates.dart';
 part 'chat.dart';
 part 'passy_story.dart';
 part 'public_story.dart';
-part 'donation.dart';
 
 const brand = Color(0xFFFF6F32);
 final db = Supabase.instance.client;
@@ -475,19 +468,19 @@ class ChoGan extends StatelessWidget {
       }
       final n = settings.name ?? '';
       if (n == '/consignment-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
-        return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentRequestPage.preview());
+        return MaterialPageRoute(settings: settings, builder: (_) => DeferredPage(load: consignment.loadLibrary, build: () => consignment.ConsignmentRequestPage.preview()));
       }
       if (n == '/donation-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
-        return MaterialPageRoute(settings: settings, builder: (_) => const DonationPage(preview: true));
+        return MaterialPageRoute(settings: settings, builder: (_) => DeferredPage(load: donation.loadLibrary, build: () => donation.DonationPage(preview: true)));
       }
       if (n == '/donation-register-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
-        return MaterialPageRoute(settings: settings, builder: (_) => const DonationPage(preview: true, registerOnOpen: true));
+        return MaterialPageRoute(settings: settings, builder: (_) => DeferredPage(load: donation.loadLibrary, build: () => donation.DonationPage(preview: true, registerOnOpen: true)));
       }
       if (n == '/donation-register' || n == '/donation') {
-        return MaterialPageRoute(settings: settings, builder: (_) => DonationPage(registerOnOpen: n == '/donation-register'));
+        return MaterialPageRoute(settings: settings, builder: (_) => DeferredPage(load: donation.loadLibrary, build: () => donation.DonationPage(registerOnOpen: n == '/donation-register')));
       }
-      if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => const ConsignmentLandingPage());
-      if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => const AdminShell());
+      if (n == '/consignment') return MaterialPageRoute(settings: settings, builder: (_) => DeferredPage(load: consignment.loadLibrary, build: () => consignment.ConsignmentLandingPage()));
+      if (n == '/admin') return MaterialPageRoute(settings: settings, builder: (_) => DeferredPage(load: admin.loadLibrary, build: () => admin.AdminShell()));
       if (isListingAddress(n)) return _listingLinkRoute(settings);
       return null;
     },
@@ -576,7 +569,7 @@ class _Home extends State<Home> {
         if (ModalRoute.of(context)?.isCurrent ?? false) {
           notice(context, 'Quản trị: $message', action: SnackBarAction(
             label: 'Xem',
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AdminShell(initial: section))),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DeferredPage(load: admin.loadLibrary, build: () => admin.AdminShell(initial: section)))),
           ));
         }
         await showInboxNotification(message, title: 'Quản trị Passy', thread: 'admin:$section');
@@ -3546,4 +3539,39 @@ class _Detail extends State<Detail> {
             ),
     );
   }
+}
+
+/// Shows a screen from a library that is downloaded only when first opened.
+/// On Android everything is already in the app, so it appears at once.
+class DeferredPage extends StatefulWidget {
+  const DeferredPage({super.key, required this.load, required this.build});
+  final Future<void> Function() load;
+  final Widget Function() build;
+  @override
+  State<DeferredPage> createState() => _DeferredPageState();
+}
+
+class _DeferredPageState extends State<DeferredPage> {
+  late Future<void> ready = widget.load();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+    future: ready,
+    builder: (context, state) {
+      if (state.connectionState == ConnectionState.done && !state.hasError) {
+        return widget.build();
+      }
+      return Material(
+        child: Center(
+          child: state.hasError
+              ? TextButton.icon(
+                  onPressed: () => setState(() => ready = widget.load()),
+                  icon: const Icon(Icons.refresh),
+                  label: const PassyText('Chưa tải được. Thử lại'),
+                )
+              : const CircularProgressIndicator(),
+        ),
+      );
+    },
+  );
 }

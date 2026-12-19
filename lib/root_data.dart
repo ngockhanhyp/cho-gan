@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_admin.dart';
 
 /// Dữ liệu gốc: chỉ chủ sàn. Xem, thêm, sửa, xóa mọi bảng của ứng dụng.
 /// Mọi thay đổi bắt buộc ghi lý do, lưu trước/sau; dòng bị xóa vào thùng rác và khôi phục được.

@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_consignment.dart';
 
 const consignmentHandoffs = {
   'self_ship': 'Tự gửi hàng',
@@ -193,7 +193,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
       for (final raw in files) {
         if (raw is! String) throw const FormatException('Ảnh không hợp lệ.');
         final bytes = base64Decode(raw);
-        final mime = _listingImageMime(bytes);
+        final mime = listingImageMime(bytes);
         size += bytes.length;
         if (mime == null || bytes.length > 5 * 1024 * 1024 || size > 30 * 1024 * 1024) {
           // The form already shrinks every photo (web/passy-photo.js), so only a

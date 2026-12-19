@@ -1,4 +1,4 @@
-part of 'cloud_app.dart';
+part of 'passy_admin.dart';
 
 /// Trung tâm quản trị Passy: một khung duy nhất cho mọi công cụ vận hành.
 /// Mục nào hiện ra do quyền của người đang đăng nhập quyết định.
