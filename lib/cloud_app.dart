@@ -54,7 +54,6 @@ part 'staff_permissions.dart';
 part 'community.dart';
 part 'listing_edit.dart';
 part 'listing_form.dart';
-part 'market_map.dart';
 part 'market_home.dart';
 part 'account_places.dart';
 part 'account_hub.dart';
