@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'i18n_catalog.dart';
 import 'locale_url_stub.dart'
     if (dart.library.js_interop) 'locale_url_web.dart';
+import 'error_report.dart';
 
 class PassyLocale {
   static const preferenceKey = 'passy.language';
@@ -13,7 +14,7 @@ class PassyLocale {
     String? saved;
     try {
       saved = (await SharedPreferences.getInstance()).getString(preferenceKey);
-    } catch (_) {}
+    } catch (failure, trace) { reportPassyError(failure, trace, 'i18n:16');}
     final requested = Uri.base.queryParameters['lang'];
     final code = languages.containsKey(requested)
         ? requested
@@ -33,7 +34,7 @@ class PassyLocale {
         preferenceKey,
         code,
       );
-    } catch (_) {}
+    } catch (failure, trace) { reportPassyError(failure, trace, 'i18n:36');}
   }
 }
 

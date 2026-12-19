@@ -2084,7 +2084,7 @@ late final Future<Map<String, String>> _feedThumbnailIndex = () async {
         .timeout(const Duration(seconds: 2));
     if (response.statusCode != 200) return <String, String>{};
     return _availableFeedThumbnails = Map<String, String>.from(jsonDecode(response.body) as Map);
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'cloud_app:2087');
     return <String, String>{};
   }
 }();

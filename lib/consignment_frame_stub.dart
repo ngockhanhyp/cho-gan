@@ -7,6 +7,7 @@ import "package:url_launcher/url_launcher.dart";
 import "package:webview_flutter/webview_flutter.dart";
 import "package:webview_flutter_android/webview_flutter_android.dart";
 import 'package:flutter/widgets.dart';
+import 'error_report.dart';
 
 typedef ConsignmentProgress = void Function(int sent, int total);
 
@@ -74,7 +75,7 @@ class _IntakeState extends State<_Intake> {
                   .take(5)
                   .map((f) => Uri.file(f.path).toString())
                   .toList();
-            } catch (_) {
+            } catch (failure, trace) { reportPassyError(failure, trace, 'consignment_frame_stub:77');
               return <String>[];
             }
           });
@@ -106,7 +107,7 @@ class _IntakeState extends State<_Intake> {
       if (!mounted) return;
       await controller.loadFlutterAsset('web/ky-gui-dem-mua/index.html');
       if (mounted) setState(() => view = controller);
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'consignment_frame_stub:109');
       if (mounted) widget.unavailable();
     }
   }

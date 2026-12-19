@@ -1,4 +1,5 @@
 import 'dart:js_interop';
+import 'error_report.dart';
 
 const inboxNotificationsAvailable = true;
 
@@ -34,7 +35,7 @@ external JSPromise<JSString> _pushUnsubscribe();
 Future<String> requestInboxNotifications() async {
   try {
     return (await _request().toDart).toDart;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_web:37');
     return 'error';
   }
 }
@@ -42,7 +43,7 @@ Future<String> requestInboxNotifications() async {
 Future<void> showInboxNotification(String message, {String title = 'Passy', String? thread}) async {
   try {
     await _show(title.toJS, message.toJS, (thread == null ? 'passy-inbox' : 'passy-thread-$thread').toJS, (thread ?? '').toJS).toDart;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_web:45');
     // The inbox badge remains available when browser notification delivery fails.
   }
 }
@@ -51,7 +52,7 @@ String? takePendingInboxThread() {
   try {
     final id = _pendingThread().toDart;
     return id.isEmpty ? null : id;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_web:54');
     return null;
   }
 }
@@ -59,13 +60,13 @@ String? takePendingInboxThread() {
 void playInboxSound() {
   try {
     _sound();
-  } catch (_) {}
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_web:62');}
 }
 
 void setInboxBadge(int count) {
   try {
     _badge(count.toJS);
-  } catch (_) {}
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_web:68');}
 }
 
 /// Returns the browser push subscription as JSON, or null when push is unavailable.
@@ -73,7 +74,7 @@ Future<String?> subscribeInboxPush(String vapidKey) async {
   try {
     final json = (await _pushSubscribe(vapidKey.toJS).toDart).toDart;
     return json.isEmpty ? null : json;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_web:76');
     return null;
   }
 }
@@ -82,7 +83,7 @@ Future<String?> unsubscribeInboxPush() async {
   try {
     final endpoint = (await _pushUnsubscribe().toDart).toDart;
     return endpoint.isEmpty ? null : endpoint;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_web:85');
     return null;
   }
 }
@@ -90,5 +91,5 @@ Future<String?> unsubscribeInboxPush() async {
 Future<void> clearInboxNotifications(String thread) async {
   try {
     await _clear(thread.toJS).toDart;
-  } catch (_) {}
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_web:93');}
 }

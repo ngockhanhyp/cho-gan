@@ -57,7 +57,7 @@ Future<PassyMediaFile?> passyFeedThumbnail(PassyMediaFile photo) async {
   try {
     final thumbnail = await encodePassyPhoto(photo.bytes, edge: passyThumbEdge, square: true);
     return thumbnail.bytes.length < photo.bytes.length ? thumbnail : null;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'passy_media:60');
     return null;
   }
 }
@@ -70,7 +70,7 @@ Future<PassyMediaFile> passyCoverPhoto(PassyMediaFile photo) async {
   try {
     final cover = await encodePassyPhoto(photo.bytes, edge: passyPhotoEdge, jpeg: true);
     return cover.bytes.length <= passyStoredImageLimit ? cover : photo;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'passy_media:73');
     return photo;
   }
 }
@@ -149,7 +149,7 @@ Future<void> openPassyMedia(
       mode: LaunchMode.externalApplication,
     );
     if (!opened && context.mounted) notice(context, 'Chưa mở được tệp.');
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'passy_media:152');
     if (context.mounted) notice(context, 'Chưa mở được tệp.');
   }
 }

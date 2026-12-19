@@ -65,7 +65,7 @@ class _RootDataPageState extends State<RootDataPage> {
       return num.tryParse(t) ?? (throw 'Giá trị "$t" không phải số');
     }
     if (type == 'json' || type == 'jsonb' || type == 'ARRAY') {
-      try { return jsonDecode(t); } catch (_) { throw 'Giá trị "$t" không phải JSON hợp lệ'; }
+      try { return jsonDecode(t); } catch (failure, trace) { reportPassyError(failure, trace, 'root_data:68'); throw 'Giá trị "$t" không phải JSON hợp lệ'; }
     }
     return t;
   }

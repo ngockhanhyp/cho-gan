@@ -258,7 +258,7 @@ class _AdminOverviewState extends State<_AdminOverview> {
   late Future<List<dynamic>> activity;
 
   Future<int?> count(String table) async {
-    try { return await db.from(table).count(CountOption.exact); } catch (_) { return null; }
+    try { return await db.from(table).count(CountOption.exact); } catch (failure, trace) { reportPassyError(failure, trace, 'admin_shell:261'); return null; }
   }
 
   Future<Map<String, int?>> loadKpis() async => {
@@ -271,7 +271,7 @@ class _AdminOverviewState extends State<_AdminOverview> {
     try {
       return List.from(await db.rpc('owner_console', params: {
         'section': 'Nhật ký', 'page_no': 0, 'target': null, 'reason': '', 'search_term': ''}));
-    } catch (_) { return []; }
+    } catch (failure, trace) { reportPassyError(failure, trace, 'admin_shell:274'); return []; }
   }
 
   @override

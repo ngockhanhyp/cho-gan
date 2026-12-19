@@ -354,7 +354,7 @@ class _ConsignmentRequestPageState extends State<ConsignmentRequestPage> {
           .single();
       final listingId = fresh['consignment_operations']?['listing_id'];
       if (mounted && publicPlace != null && listingId is String) {
-        await _saveStagePlace(context, listingId, publicPlace, true);
+        await saveStagePlace(context, listingId, publicPlace, true);
       }
       if (mounted)
         setState(() {

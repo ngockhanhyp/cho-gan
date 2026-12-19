@@ -118,7 +118,7 @@ class _PointPickerState extends State<_PointPicker> {
       final selected = LatLng(fix.latitude, fix.longitude);
       if (fallbackReady) controller.move(selected, 16);
       setState(() => point = selected);
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'neighborhood:121');
       if (mounted)
         notice(
           context,

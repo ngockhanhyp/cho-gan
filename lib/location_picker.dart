@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'error_report.dart';
 
 /// Current Hanoi units (2025 administrative arrangement): 51 wards and 75 communes.
 /// Kept as plain labels so existing listing.area text remains searchable.
@@ -207,7 +208,7 @@ Future<String?> loadPreferredPassyArea() async {
     final prefs = await SharedPreferences.getInstance();
     final area = prefs.getString(_preferredAreaKey);
     return area != null && (marketProvince(area) != null || area == nationwideMarket) ? area : null;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'location_picker:210');
     return null;
   }
 }
@@ -281,7 +282,7 @@ Future<String?> showLocationPicker(
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_preferredAreaKey, area);
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'location_picker:284');
       // Storage may be unavailable in private browsing; selection still works.
     }
   }
@@ -384,7 +385,7 @@ class _LocationPickerState extends State<_LocationPicker> {
               'Dịch vụ vị trí đang tắt. Bạn vẫn có thể chọn khu vực bằng tay.',
         );
       }
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'location_picker:387');
       if (mounted) {
         setState(
           () => message = 'Không lấy được vị trí trên thiết bị này. Hãy kiểm tra quyền vị trí hoặc chọn khu vực bên dưới.',
@@ -590,7 +591,7 @@ Future<String?> suggestedMarketArea(double lat,double lng) async {
         }
         if (matches.length == 1) return matches.single;
       }
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'location_picker:593');
       // Keep manual area selection available when reverse geocoding fails.
     }
   }
@@ -669,7 +670,7 @@ Future<(double, double)?> findMarketAreaCenter(String label) async {
     final location = results.firstOrNull?['geometry']?['location'];
     if (location == null) return null;
     return ((location['lat'] as num).toDouble(), (location['lng'] as num).toDouble());
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'location_picker:672');
     return null;
   }
 }

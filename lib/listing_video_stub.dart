@@ -2,13 +2,14 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
+import 'error_report.dart';
 
 Future<Uint8List?> listingVideoPoster(Uint8List bytes, String mime) async {
   try {
     return await const MethodChannel('passy/video')
         .invokeMethod<Uint8List>('poster', bytes)
         .timeout(const Duration(seconds: 12));
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'listing_video_stub:11');
     // Unsupported codecs can still be listed with a separate cover photo.
     return null;
   }
@@ -47,7 +48,7 @@ class _ListingVideoState extends State<ListingVideo> {
       await controller.initialize();
       await controller.setLooping(true);
       await controller.play();
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'listing_video_stub:50');
       if (mounted) setState(() => _failed = true);
     }
     if (mounted) setState(() {});

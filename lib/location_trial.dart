@@ -29,7 +29,7 @@ LatLng? stageListingPin(Map row) {
       : LatLng((pin['lat'] as num).toDouble(), (pin['lng'] as num).toDouble());
 }
 
-Future<void> _saveStagePlace(
+Future<void> saveStagePlace(
   BuildContext context,
   String id,
   LatLng point,
@@ -45,7 +45,7 @@ Future<void> _saveStagePlace(
         'is_public': exact,
       },
     );
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'location_trial:48');
     // The listing and its images are already committed. Never delete those files on a sidecar failure.
     if (context.mounted) {
       notice(

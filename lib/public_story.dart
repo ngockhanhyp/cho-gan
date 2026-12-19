@@ -66,7 +66,7 @@ class _PublicStoryState extends State<_PublicStory> {
             ),
       );
       if (mounted) setState(() => view = controller);
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'public_story:69');
       if (mounted) setState(() => failed = true);
     }
   }

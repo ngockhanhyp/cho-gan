@@ -287,7 +287,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
                 final files = await ImagePicker().pickMultiImage(limit: 10,
                   maxWidth: kIsWeb ? null : passyPhotoEdge.toDouble(), imageQuality: kIsWeb ? null : 85);
                 if (context.mounted && files.isNotEmpty) redraw(() => localImages = files.take(10).toList());
-              } catch (_) {
+              } catch (failure, trace) { reportPassyError(failure, trace, 'owner_import:290');
                 if (context.mounted) notice(context, 'Không chọn được tệp ảnh.');
               } finally {
                 if (context.mounted) redraw(() => picking = false);
@@ -485,7 +485,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
       if (mounted) _loadSource(json);
     } on FormatException catch (error) {
       if (mounted) setState(() => readError = error.message);
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'owner_import:488');
       if (mounted) setState(() {
         readError = fromGoogle
           ? privateSheet
@@ -557,7 +557,7 @@ class _OwnerImportPageState extends State<OwnerImportPage> {
             await db.storage.from('listing-images').uploadBinary(path, photo.bytes,
               fileOptions: passyUploadOptions(photo.mime));
             row.paths.add(path);
-          } catch (_) {
+          } catch (failure, trace) { reportPassyError(failure, trace, 'owner_import:560');
             throw FormatException('Dòng ${row.line}, ảnh ${index + 1} · Passy không đọc được ảnh. Hãy mở quyền xem ảnh Drive hoặc chọn ảnh từ thiết bị trong bản xem trước.');
           }
         }

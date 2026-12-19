@@ -3,6 +3,7 @@ import 'dart:js_interop';
 
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
+import 'error_report.dart';
 
 const _googleMapsKey = String.fromEnvironment('PASSY_GOOGLE_MAPS_KEY');
 const _goongTilesKey = String.fromEnvironment('PASSY_GOONG_TILES_KEY');
@@ -105,7 +106,7 @@ class _GooglePickerState extends State<InteractiveGooglePicker> {
       update = handler;
       if (widget.hasPoint)
         update?.callAsFunction(null, widget.lat.toJS, widget.lng.toJS);
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'google_map_web:108');
       if (mounted) setState(() => failed = true);
     }
   }
@@ -141,7 +142,7 @@ Future<String?> googleAreaComponents(double lat, double lng) async {
       lat.toJS,
       lng.toJS,
     ).toDart.timeout(const Duration(seconds: 6))).toDart;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'google_map_web:144');
     return null;
   }
 }
@@ -253,7 +254,7 @@ class _GoogleGroups extends State<GoogleListingsMap> {
       } else {
         result.callAsFunction(null);
       }
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'google_map_web:256');
       if (mounted) setState(() => failed = true);
     }
   }

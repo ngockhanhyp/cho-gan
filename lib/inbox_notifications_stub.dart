@@ -10,6 +10,7 @@ import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'error_report.dart';
 
 const _apiKey = String.fromEnvironment('PASSY_FIREBASE_API_KEY');
 const _appId = String.fromEnvironment('PASSY_FIREBASE_APP_ID');
@@ -43,7 +44,7 @@ Future<FirebaseMessaging?> _messaging() => _ready ??= () async {
     _remember(first);
     FirebaseMessaging.onMessageOpenedApp.listen(_remember);
     return messaging;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_stub:46');
     return null;
   }
 }();
@@ -65,7 +66,7 @@ Future<String> requestInboxNotifications() async {
   try {
     final settings = await messaging.requestPermission();
     return _permission = _status(settings.authorizationStatus);
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_notifications_stub:68');
     return 'error';
   }
 }

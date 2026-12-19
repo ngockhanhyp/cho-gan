@@ -402,7 +402,7 @@ Future<bool> _registerInboxPush() async {
       'sub_auth': keys['auth'],
     });
     return true;
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_updates:405');
     // Push is optional: the table or function may not be released yet.
     return false;
   }
@@ -628,7 +628,7 @@ extension FirstVisitLocation on _Home {
       if (mounted && version == nearbyPreviewVersion) {
         setState(() => nearbyPreviewRows = rows);
       }
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'inbox_updates:631');
       if (mounted && version == nearbyPreviewVersion) setState(() => nearbyPreviewRows = null);
     }
   }

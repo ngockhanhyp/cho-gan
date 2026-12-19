@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'error_report.dart';
 
 const _key = String.fromEnvironment('PASSY_PLACES_KEY');
 const _goongKey = String.fromEnvironment('PASSY_GOONG_PLACES_KEY');
@@ -97,7 +98,7 @@ class _PlaceSearchBoxState extends State<PlaceSearchBox> {
       try {
         final values = await findPlaceSuggestions(text, token: token);
         if (mounted && version == revision) setState(() => matches = values);
-      } catch (_) {
+      } catch (failure, trace) { reportPassyError(failure, trace, 'place_search:100');
         if (mounted && version == revision) {
           setState(() => error = 'Chưa tải được gợi ý. Bạn có thể chọn trên bản đồ.');
         }
@@ -117,7 +118,7 @@ class _PlaceSearchBoxState extends State<PlaceSearchBox> {
         matches = [];
         token = newPlaceSearchToken();
       });
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'place_search:120');
       if (mounted && version == revision) setState(() => error = 'Chưa lấy được tọa độ địa điểm.');
     }
   }

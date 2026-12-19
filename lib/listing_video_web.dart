@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
+import 'error_report.dart';
 
 @JS('passyVideoPoster')
 external JSPromise<JSString> _poster(JSUint8Array bytes, JSString mime);
@@ -11,7 +12,7 @@ external JSPromise<JSString> _poster(JSUint8Array bytes, JSString mime);
 Future<Uint8List?> listingVideoPoster(Uint8List bytes, String mime) async {
   try {
     return base64Decode((await _poster(bytes.toJS, mime.toJS).toDart).toDart);
-  } catch (_) {
+  } catch (failure, trace) { reportPassyError(failure, trace, 'listing_video_web:14');
     return null;
   }
 }

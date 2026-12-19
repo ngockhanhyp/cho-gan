@@ -380,7 +380,7 @@ class _Compose extends State<Compose> {
       uploaded.clear();
       videoPath = null;
       if (saveLocation && mounted) {
-        await _saveStagePlace(context, id, pickupPoint!, exactPlace);
+        await saveStagePlace(context, id, pickupPoint!, exactPlace);
       }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {

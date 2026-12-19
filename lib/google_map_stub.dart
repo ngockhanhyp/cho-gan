@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'market_map_viewport.dart';
+import 'error_report.dart';
 
 const _googleMapsKey = String.fromEnvironment('PASSY_GOOGLE_MAPS_KEY');
 const _goongTilesKey = String.fromEnvironment('PASSY_GOONG_TILES_KEY');
@@ -169,7 +170,7 @@ function start(){
 requestAnimationFrame(start);
 })();
 ''');
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'google_map_stub:172');
       fail();
     }
   }

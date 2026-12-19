@@ -242,7 +242,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
       if (rpcStarted && db.auth.currentUser?.id == uid) {
         try {
           if (await exists()) return batch;
-        } catch (_) {
+        } catch (failure, trace) { reportPassyError(failure, trace, 'consignment_intake:245');
           disposable = false;
         }
       }

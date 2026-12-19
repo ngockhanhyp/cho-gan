@@ -49,7 +49,7 @@ class _AccountPrivacyPageState extends State<AccountPrivacyPage> {
     try {
       final value = await widget.load!();
       if (mounted) setState(() => exact = value);
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'account_privacy:52');
       if (mounted) setState(() => failed = true);
     }
   }
@@ -60,7 +60,7 @@ class _AccountPrivacyPageState extends State<AccountPrivacyPage> {
     try {
       await action();
       if (mounted) notice(context, message);
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'account_privacy:63');
       if (mounted) notice(context, 'Chưa cập nhật được. Vui lòng thử lại.');
     } finally {
       if (mounted) setState(() => busy = false);

@@ -463,7 +463,7 @@ extension MarketHome on _Home {
                   final point = LatLng(fix.latitude, fix.longitude);
                   final matched = await suggestedMarketArea(point.latitude, point.longitude);
                   if (sheet.mounted) Navigator.pop(sheet, (area: matched, point: point));
-                } catch (_) {
+                } catch (failure, trace) { reportPassyError(failure, trace, 'market_home:466');
                   if (sheet.mounted) {
                     update(() => locating = false);
                     notice(sheet, 'Chưa lấy được vị trí. Bạn có thể tìm khu vực theo tên.');
@@ -656,7 +656,7 @@ class _MarketMapExplorerState extends State<_MarketMapExplorer> {
       );
       if (!mounted) return;
       moveTo(LatLng(fix.latitude, fix.longitude), 'Vị trí hiện tại');
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'market_home:659');
       if (mounted) notice(context, 'Chưa lấy được vị trí hiện tại.');
     } finally {
       if (mounted) setState(() => locating = false);

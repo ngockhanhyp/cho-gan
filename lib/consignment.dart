@@ -56,7 +56,7 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       if (mounted && e.code != 'PGRST205' && e.code != '42P01') {
         setState(() => warehouseError = true);
       }
-    } catch (_) {
+    } catch (failure, trace) { reportPassyError(failure, trace, 'consignment:59');
       if (mounted) setState(() => warehouseError = true);
     } finally {
       if (mounted) setState(() => warehouseLoading = false);

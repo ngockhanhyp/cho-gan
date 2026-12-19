@@ -43,7 +43,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
         final found = await db.from('listings').select('id,image_path')
             .inFilter('id', [for (final x in list) x['row_id']]);
         thumbs = {for (final x in found) '${x['id']}': '${x['image_path'] ?? ''}'};
-      } catch (_) {
+      } catch (failure, trace) { reportPassyError(failure, trace, 'owner_console:46');
         thumbs = {};
       }
     }
@@ -51,7 +51,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
       try {
         people = Map<String, dynamic>.from(await db.rpc('staff_member_avatars',
             params: {'ids': [for (final x in list) x['row_id']]}) as Map);
-      } catch (_) {
+      } catch (failure, trace) { reportPassyError(failure, trace, 'owner_console:54');
         people = {};
       }
     }
@@ -59,7 +59,7 @@ class _OwnerConsoleState extends State<OwnerConsole> {
       try {
         convs = Map<String, dynamic>.from(await db.rpc('staff_conversation_overview',
             params: {'ids': [for (final x in list) x['row_id']]}) as Map);
-      } catch (_) {
+      } catch (failure, trace) { reportPassyError(failure, trace, 'owner_console:62');
         convs = {};
       }
     }
