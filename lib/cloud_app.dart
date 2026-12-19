@@ -36,6 +36,7 @@ import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.d
 
 import 'place_search.dart';
 import 'error_report.dart';
+import 'passy_text.dart';
 import 'consignment_frame_stub.dart' if (dart.library.js_interop) 'consignment_frame_web.dart';
 
 part 'neighborhood.dart';
@@ -593,6 +594,7 @@ class _Home extends State<Home> {
   void initState() {
     super.initState();
     if (_usesStaticFeedThumbnails) unawaited(_feedThumbnailIndex);
+    feedScroll.addListener(_onFeedScroll);
     unawaited(restoreMarketView());
     refresh();
     inboxUpdates.start();
@@ -639,35 +641,120 @@ class _Home extends State<Home> {
     staffLive.dispose();
     inboxUpdates.dispose();
     inboxRevision.dispose();
+    _feedKeyTimer?.cancel();
     feedScroll.dispose();
     marketSearchController.dispose();
     super.dispose();
   }
 
+  // Market feed state. Pages come from the market_feed database function, which
+  // filters by area, category, gift/sale and an accent-insensitive search.
+  static const feedPageSize = 60;
+  List<Map<String, dynamic>> _feedRows = [], _nationwideRows = [], _ownRows = [];
+  bool _feedHasMore = false, _feedLoadingMore = false;
+  String? _feedKey;
+  Timer? _feedKeyTimer;
+
+  /// Area labels the server should match, or null for the whole country.
+  List<String>? _feedAreas() {
+    final currentArea = area;
+    final local = isListingMarketArea(currentArea) || currentArea == hanoiMarket;
+    if (!local) return null;
+    final province = marketProvince(currentArea);
+    return wholeProvince || currentArea == hanoiMarket
+        ? {...?marketAreasByProvince[province], currentArea,
+            if (province == hanoiProvince) ...passyAreas}.toList()
+        : [currentArea];
+  }
+
+  /// Everything that changes which rows the server returns.
+  String get marketFeedKey => jsonEncode([area, wholeProvince, category, transactionFilter, search.trim()]);
+
+  /// Called while building the feed: a changed search or filter loads a new
+  /// first page (search after a short pause while typing).
+  void _watchFeedKey() {
+    final key = marketFeedKey;
+    if (_feedKey == null || key == _feedKey) return;
+    _feedKey = key;
+    _feedKeyTimer?.cancel();
+    _feedKeyTimer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) unawaited(refresh());
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> _marketPage({
+    List<String>? areas,
+    Map<String, dynamic>? after,
+    int size = feedPageSize,
+  }) async {
+    final result = await db.rpc('market_feed', params: {
+      'areas': areas,
+      'term': search.trim(),
+      'kind': category == 'Tất cả' ? '' : category,
+      'sale_mode': switch (transactionFilter) {
+        'Cho tặng' => 'gift',
+        'Tất cả' => '',
+        _ => 'sale',
+      },
+      'before_at': after?['created_at'],
+      'before_id': after?['id'],
+      'page_size': size,
+    }) as List;
+    return [for (final row in result) Map<String, dynamic>.from(row as Map)];
+  }
+
+  void _showListings() {
+    final merged = {for (final row in [..._feedRows, ..._nationwideRows, ..._ownRows]) row['id']: row};
+    final ordered = merged.values.toList()
+      ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
+    setState(() {
+      listings = ordered;
+      loading = false;
+      error = null;
+    });
+    // A short first page may not fill the screen, so scrolling cannot ask for more.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _feedHasMore && feedScroll.hasClients &&
+          feedScroll.position.maxScrollExtent < 600) {
+        unawaited(loadMoreListings());
+      }
+    });
+  }
+
+  void _onFeedScroll() {
+    if (!_feedHasMore || _feedLoadingMore || !feedScroll.hasClients) return;
+    if (feedScroll.position.extentAfter < 900) unawaited(loadMoreListings());
+  }
+
+  /// Appends the next page of the current feed.
+  Future<void> loadMoreListings() async {
+    if (_feedLoadingMore || !_feedHasMore || _feedRows.isEmpty) return;
+    final version = refreshVersion;
+    _feedLoadingMore = true;
+    try {
+      final next = await _marketPage(areas: _feedAreas(), after: _feedRows.last);
+      if (!mounted || version != refreshVersion) return;
+      _feedRows = [..._feedRows, ...next];
+      _feedHasMore = next.length == feedPageSize;
+      _showListings();
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'feed:more');
+    } finally {
+      _feedLoadingMore = false;
+    }
+  }
+
   Future<void> refresh() async {
     final version = ++refreshVersion;
-    final currentArea = area;
-    final expanded = wholeProvince;
     final uid = db.auth.currentUser?.id;
+    _feedKey = marketFeedKey;
+    _feedKeyTimer?.cancel();
     bool current() => mounted && version == refreshVersion && db.auth.currentUser?.id == uid;
-
-    var publicRows = <Map<String, dynamic>>[];
-    var ownRows = <Map<String, dynamic>>[];
-    void showListings() {
-      if (!current()) return;
-      final merged = {for (final row in [...publicRows, ...ownRows]) row['id']: row};
-      final ordered = merged.values.toList()
-        ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
-      setState(() {
-        listings = ordered;
-        loading = false;
-        error = null;
-      });
-    }
 
     Future<void> loadAccount() async {
       if (!current()) return;
       if (uid == null) {
+        _ownRows = [];
         if (favorites.isNotEmpty) setState(() => favorites = {});
         unawaited(inboxUpdates.load());
         return;
@@ -676,12 +763,14 @@ class _Home extends State<Home> {
         inboxUpdates.load(),
         () async {
           try {
-            ownRows = await db.from('listings').select('*,profiles!owner_id(name)')
+            final rows = await db.from('listings').select('*,profiles!owner_id(name)')
                 .eq('owner_id', uid).order('created_at', ascending: false);
-            await _loadStagePins(ownRows);
-            if (publicRows.isNotEmpty || (current() && !loading)) showListings();
+            await _loadStagePins(rows);
+            if (!current()) return;
+            _ownRows = rows;
+            if (!loading) _showListings();
           } catch (error, stack) {
-            reportPassyError(error, stack, 'cloud_app:670');
+            reportPassyError(error, stack, 'feed:own');
             // Account data can be retried independently of the public feed.
           }
         }(),
@@ -690,7 +779,7 @@ class _Home extends State<Home> {
             final rows = await db.from('favorites').select('listing_id').eq('user_id', uid);
             if (current()) setState(() => favorites = rows.map((row) => row['listing_id'] as String).toSet());
           } catch (error, stack) {
-            reportPassyError(error, stack, 'cloud_app:678');
+            reportPassyError(error, stack, 'feed:favorites');
             // Keep the current favorite state across a network interruption.
           }
         }(),
@@ -698,45 +787,33 @@ class _Home extends State<Home> {
     }
 
     try {
-      final local = isListingMarketArea(currentArea) || currentArea == hanoiMarket;
-      final firstBatch = !local && listings.isEmpty;
-      const feedFields = 'id,owner_id,title,price,category,area,image_path,status,created_at,pickup_lat,pickup_lng,handled_by_passy';
-      final latest = db.from('listings').select(feedFields)
-          .order('created_at', ascending: false).order('id', ascending: false);
-      if (local) {
-        final province = marketProvince(currentArea);
-        final labels = expanded || currentArea == hanoiMarket
-            ? {...?marketAreasByProvince[province], currentArea,
-                if (province == hanoiProvince) ...passyAreas}.toList()
-            : [currentArea];
-        final batches = await Future.wait([
-          latest.limit(200),
-          for (var start = 0; start < labels.length; start += 40)
-            db.from('listings').select(feedFields)
-                .inFilter('area', labels.skip(start).take(40).toList())
-                .order('created_at', ascending: false).limit(200),
-        ]);
-        publicRows = batches.expand((batch) => batch).toList();
-      } else if (firstBatch) {
-        publicRows = await latest.limit(24);
-      } else {
-        publicRows = await latest.limit(200);
-      }
-      await _loadStagePins(publicRows);
+      final areas = _feedAreas();
+      // The first visit shows a small page quickly, then the rest of the page.
+      final quick = areas == null && listings.isEmpty;
+      final pages = await Future.wait([
+        _marketPage(areas: areas, size: quick ? 24 : feedPageSize),
+        // A local market also keeps the newest listings nationwide, for the map
+        // and for browsing around a point outside the chosen area.
+        if (areas != null) _marketPage(),
+      ]);
       if (!current()) return;
-      showListings();
+      _feedRows = pages.first;
+      _nationwideRows = areas == null ? [] : pages.last;
+      _feedHasMore = _feedRows.length == (quick ? 24 : feedPageSize);
+      _showListings();
       unawaited(refreshNearbyPreview());
       await Future.wait([
         loadAccount(),
-        if (firstBatch && publicRows.length == 24)
+        if (quick && _feedHasMore)
           () async {
             try {
-              final remaining = await latest.range(24, 199);
-              await _loadStagePins(remaining);
-              publicRows = [...publicRows, ...remaining];
-              showListings();
+              final rest = await _marketPage(after: _feedRows.last, size: feedPageSize - 24);
+              if (!current()) return;
+              _feedRows = [..._feedRows, ...rest];
+              _feedHasMore = rest.length == feedPageSize - 24;
+              _showListings();
             } catch (error, stack) {
-              reportPassyError(error, stack, 'cloud_app:723');
+              reportPassyError(error, stack, 'feed:rest');
               // Keep the first page available if the rest fails to load.
             }
           }(),
@@ -1028,13 +1105,12 @@ class _Home extends State<Home> {
                   (transactionFilter == 'Cho tặng'
                       ? listingIsGift(x)
                       : !listingIsGift(x))) &&
-              x['title'].toString().toLowerCase().contains(
-                search.toLowerCase(),
-              ) &&
+              passyMatches(x['title'].toString(), search) &&
               x['status'] != 'hidden',
         )
         .toList());
   Widget feed(bool wide) {
+    _watchFeedKey();
     final shown = visibleMarketRows();
     final pad = wide ? 24.0 : 16.0;
     final width = MediaQuery.sizeOf(context).width;
