@@ -83,8 +83,7 @@ class _Chat extends State<Chat> {
     final id = counterpartId;
     if (id == null || counterpartName != null) return;
     try {
-      final profile = await db.from('profiles').select('name').eq('id', id).maybeSingle();
-      final name = (profile?['name'] as String?)?.trim();
+      final name = await chatRepository.profileName(id);
       if (mounted && counterpartId == id && name != null && name.isNotEmpty) {
         setState(() => counterpartName = name);
       }
@@ -181,7 +180,7 @@ class _Chat extends State<Chat> {
     setState(() => reopenBusy = true);
     try {
       if (!widget.preview) {
-        await db.rpc('request_chat_reopen', params: {'target': threadId, 'explanation': result});
+        await chatRepository.requestReopen(threadId, result);
       }
       if (mounted) setState(() => reopenState = 'Đang chờ Passy duyệt');
     } catch (error) {
@@ -213,10 +212,7 @@ class _Chat extends State<Chat> {
           'status': 'proposed', 'proposer_id': actor,
         }, ...appointments]);
       } else {
-        await db.rpc('propose_meeting', params: {
-          'thread': threadId, 'location': choice.place,
-          'meeting_time': choice.time.toUtc().toIso8601String(),
-        });
+        await chatRepository.proposeMeeting(threadId, choice.place, choice.time);
         await refreshAppointments();
       }
     } catch (error) {
@@ -229,16 +225,11 @@ class _Chat extends State<Chat> {
   Future<void> refreshAppointments() async {
     final uid = actor;
     if (widget.preview || uid == null) return;
-    final rows = await db.from('appointments').select()
-        .eq('conversation_id', threadId).order('created_at', ascending: false);
-    final eligible = rows.any((row) {
-      final ended = DateTime.tryParse(row['completed_at'] as String? ?? '');
-      return ended != null && !ended.add(const Duration(hours: 24)).isAfter(DateTime.now());
-    });
-    final locked = eligible &&
-        await db.rpc('conversation_chat_locked', params: {'target': threadId}) == true;
-    final request = locked ? await db.from('chat_reopen_requests')
-        .select('approved,decided_at').eq('conversation_id', threadId).maybeSingle() : null;
+    final rows = await chatRepository.appointments(threadId);
+    final now = DateTime.now();
+    final eligible = rows.any((row) => Appointment(row).endedBefore(now));
+    final locked = eligible && await chatRepository.chatLocked(threadId);
+    final request = locked ? await chatRepository.reopenRequest(threadId) : null;
     if (!mounted || uid != actor) return;
     setState(() {
       appointments = rows;
@@ -282,7 +273,7 @@ class _Chat extends State<Chat> {
           }
         });
       } else {
-        await db.rpc('respond_meeting', params: {'meeting': meeting['id'], 'action': action});
+        await chatRepository.respondMeeting(meeting['id'] as String, action);
         await refreshAppointments();
       }
     } catch (error) {
@@ -372,11 +363,7 @@ class _Chat extends State<Chat> {
           .toSet();
       final earlier = missing.isEmpty
           ? <Map<String, dynamic>>[]
-          : await db
-                .from('messages')
-                .select('id,sender_id,body,image_path')
-                .eq('conversation_id', threadId)
-                .inFilter('id', missing.toList());
+          : await chatRepository.quotedMessages(threadId, missing.toList());
       if (!mounted || version != revision || account != actor) return;
       setState(() {
         messages = rows;
@@ -405,17 +392,7 @@ class _Chat extends State<Chat> {
   Future<List<Map<String, dynamic>>> _loadRows() async {
     final extras = enhanced != false;
     try {
-      final rows = await db
-          .from('messages')
-          .select(
-            extras
-                ? 'id,sender_id,body,created_at,reply_to_id,image_path,message_reactions(emoji,user_id)'
-                : 'id,sender_id,body,created_at',
-          )
-          .eq('conversation_id', threadId)
-          .order('created_at', ascending: false)
-          .order('id', ascending: false)
-          .limit(100);
+      final rows = await chatRepository.messages(threadId, full: extras);
       enhanced = extras;
       return rows;
     } on PostgrestException catch (e) {
@@ -475,37 +452,26 @@ class _Chat extends State<Chat> {
         return;
       }
       if (path != null) {
-        await db.storage
-            .from('chat-attachments')
-            .uploadBinary(
-              path,
-              media!.bytes,
-              fileOptions: passyUploadOptions(media.mime),
-            );
+        await chatRepository.uploadAttachment(path, media!.bytes, passyUploadOptions(media.mime));
         uploaded = true;
       }
       if (actor != account)
         throw const AuthException('Tài khoản đăng nhập đã thay đổi.');
-      final saved = await db.from('messages').insert(row).select().single();
+      final saved = await chatRepository.insertMessage(row);
       if (mounted && actor == account) _finishSend(saved, raw, reply, media);
     } catch (e) {
       if (!widget.preview && actor == account) {
         // A response can fail after a successful insert. Read by ID before
         // treating the upload as an unused draft.
         try {
-          final saved = await db
-              .from('messages')
-              .select()
-              .eq('conversation_id', threadId)
-              .eq('id', id)
-              .maybeSingle();
+          final saved = await chatRepository.messageById(threadId, id);
           if (saved != null) {
             if (mounted && actor == account)
               _finishSend(saved, raw, reply, media);
             return;
           }
           if (uploaded && path != null && e is PostgrestException) {
-            await db.storage.from('chat-attachments').remove([path]);
+            await chatRepository.removeAttachment(path);
           }
         } catch (error, stack) {
           reportPassyError(error, stack, 'chat:495');
@@ -581,16 +547,7 @@ class _Chat extends State<Chat> {
         .any((row) => row['user_id'] == account && row['emoji'] == emoji);
     try {
       if (!widget.preview) {
-        final table = db.from('message_reactions');
-        if (remove) {
-          await table.delete().eq('message_id', id).eq('user_id', account);
-        } else {
-          await table.upsert({
-            'message_id': id,
-            'user_id': account,
-            'emoji': emoji,
-          }, onConflict: 'message_id,user_id');
-        }
+        await chatRepository.setReaction(id, account, remove ? null : emoji);
       }
       if (!mounted || actor != account) return;
       revision++;
@@ -712,12 +669,12 @@ class _Chat extends State<Chat> {
     if (!mounted || actor != account || reason == null) return;
     try {
       if (!widget.preview) {
-        await db.from('reports').insert({
-          'reporter_id': account,
-          'listing_id': widget.thread['listing_id'],
-          'message_id': message['id'],
-          'reason': reason,
-        });
+        await chatRepository.reportMessage(
+          reporter: account,
+          listing: widget.thread['listing_id'],
+          message: message['id'] as String,
+          reason: reason,
+        );
       }
       if (mounted)
         notice(
@@ -756,7 +713,7 @@ class _Chat extends State<Chat> {
     path,
     () => widget.preview
         ? Future.value(previewImages[path]!)
-        : db.storage.from('chat-attachments').download(path),
+        : chatRepository.downloadAttachment(path),
   );
 
   Widget _attachment(String path, bool mine) => FutureBuilder<Uint8List>(

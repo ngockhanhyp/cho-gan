@@ -37,6 +37,8 @@ import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.d
 import 'place_search.dart';
 import 'error_report.dart';
 import 'passy_text.dart';
+import 'data/chat_repository.dart';
+import 'data/listing_repository.dart';
 import 'consignment_frame_stub.dart' if (dart.library.js_interop) 'consignment_frame_web.dart';
 
 part 'neighborhood.dart';
@@ -72,6 +74,8 @@ part 'donation.dart';
 
 const brand = Color(0xFFFF6F32);
 final db = Supabase.instance.client;
+final chatRepository = ChatRepository(db);
+final listingRepository = ListingRepository(db);
 
 /// Address that relative site links resolve against. On the web it is the page
 /// itself; in the Android app there is no page, so links go to passy.id.vn.
@@ -686,22 +690,20 @@ class _Home extends State<Home> {
     List<String>? areas,
     Map<String, dynamic>? after,
     int size = feedPageSize,
-  }) async {
-    final result = await db.rpc('market_feed', params: {
-      'areas': areas,
-      'term': search.trim(),
-      'kind': category == 'Tất cả' ? '' : category,
-      'sale_mode': switch (transactionFilter) {
+  }) => listingRepository.marketPage(
+    MarketQuery(
+      areas: areas,
+      term: search,
+      kind: category == 'Tất cả' ? '' : category,
+      saleMode: switch (transactionFilter) {
         'Cho tặng' => 'gift',
         'Tất cả' => '',
         _ => 'sale',
       },
-      'before_at': after?['created_at'],
-      'before_id': after?['id'],
-      'page_size': size,
-    }) as List;
-    return [for (final row in result) Map<String, dynamic>.from(row as Map)];
-  }
+    ),
+    after: after,
+    size: size,
+  );
 
   void _showListings() {
     final merged = {for (final row in [..._feedRows, ..._nationwideRows, ..._ownRows]) row['id']: row};
@@ -763,8 +765,7 @@ class _Home extends State<Home> {
         inboxUpdates.load(),
         () async {
           try {
-            final rows = await db.from('listings').select('*,profiles!owner_id(name)')
-                .eq('owner_id', uid).order('created_at', ascending: false);
+            final rows = await listingRepository.ownListings(uid);
             await _loadStagePins(rows);
             if (!current()) return;
             _ownRows = rows;
@@ -776,8 +777,8 @@ class _Home extends State<Home> {
         }(),
         () async {
           try {
-            final rows = await db.from('favorites').select('listing_id').eq('user_id', uid);
-            if (current()) setState(() => favorites = rows.map((row) => row['listing_id'] as String).toSet());
+            final ids = await listingRepository.favoriteIds(uid);
+            if (current()) setState(() => favorites = ids);
           } catch (error, stack) {
             reportPassyError(error, stack, 'feed:favorites');
             // Keep the current favorite state across a network interruption.
@@ -2909,15 +2910,7 @@ String? _suggestedPickup(String description) {
 }
 
 Future<void> _setFavorite(String listingId, bool saved) async {
-  final uid = db.auth.currentUser!.id;
-  if (saved) {
-    await db.from('favorites').upsert(
-      {'user_id': uid, 'listing_id': listingId},
-      ignoreDuplicates: true,
-    );
-  } else {
-    await db.from('favorites').delete().eq('user_id', uid).eq('listing_id', listingId);
-  }
+  await listingRepository.setFavorite(db.auth.currentUser!.id, listingId, saved);
 }
 
 class Detail extends StatefulWidget {
@@ -3009,13 +3002,9 @@ class _Detail extends State<Detail> {
     final uid = db.auth.currentUser?.id;
     if (uid == null || uid == widget.item['owner_id']) return;
     try {
-      final row = await db.from('favorites')
-          .select('listing_id')
-          .eq('user_id', uid)
-          .eq('listing_id', widget.item['id'])
-          .maybeSingle();
+      final isSaved = await listingRepository.isFavorite(uid, widget.item['id'] as String);
       if (mounted && db.auth.currentUser?.id == uid) {
-        setState(() => saved = row != null);
+        setState(() => saved = isSaved);
       }
     } catch (e) {
       if (mounted) notice(context, friendly(e));

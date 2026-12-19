@@ -623,10 +623,7 @@ extension FirstVisitLocation on _Home {
       return;
     }
     try {
-      final result = await db.rpc('nearby_market_listings', params: {
-        'lat': point.latitude, 'lng': point.longitude, 'km': 10,
-      });
-      final rows = List<Map<String, dynamic>>.from(result as List);
+      final rows = await listingRepository.nearby(point.latitude, point.longitude);
       await _loadStagePins(rows);
       if (mounted && version == nearbyPreviewVersion) {
         setState(() => nearbyPreviewRows = rows);

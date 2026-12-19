@@ -71,10 +71,13 @@ void main() {
           ];
         }
         if (remainingListings case final pending?) {
-          if (request.url.path.endsWith('/listings')) {
-            if (request.url.queryParameters['limit'] == '24') {
+          // The feed asks the market_feed function for pages: a quick first
+          // page of 24, then the rest of the page after the last row.
+          if (request.url.path.endsWith('/rpc/market_feed')) {
+            final params = jsonDecode(request.body) as Map<String, dynamic>;
+            if (params['before_at'] == null && params['page_size'] == 24) {
               rows = List.generate(24, listing);
-            } else if (request.url.queryParameters['offset'] == '24') {
+            } else if (params['before_at'] != null) {
               await pending.future;
               rows = [listing(24)];
             }
