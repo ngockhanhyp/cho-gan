@@ -44,7 +44,8 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
             if (results.isNotEmpty) return {
               'matches': [for (final place in results) {'id': place.id, 'label': place.label}],
             };
-          } catch (_) {
+          } catch (error, stack) {
+            reportPassyError(error, stack, 'consignment_intake:47');
             // Saved places and manual entry remain available if the provider fails.
           }
           return {'matches': [
@@ -246,7 +247,8 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
         }
       }
       if (disposable && uploaded.isNotEmpty && db.auth.currentUser?.id == uid) {
-        try { await store.remove(uploaded); } catch (_) {}
+        try { await store.remove(uploaded); } catch (error, stack) {
+          reportPassyError(error, stack, 'consignment_intake:249');}
       }
       rethrow;
     }

@@ -130,7 +130,8 @@ class _CommunitiesPage extends State<CommunitiesPage> {
           recentOwner = uid;
         });
       }
-    } catch (_) {
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'community:133');
       // The group directory is still available when the recent feed is offline.
     }
   }

@@ -16,7 +16,8 @@ Future<void> _loadStagePins(List<Map<String, dynamic>> rows) async {
       final pin = byId[row['id']];
       if (pin != null) row['_stagePin'] = pin;
     }
-  } catch (_) {
+  } catch (error, stack) {
+    reportPassyError(error, stack, 'location_trial:19');
     // A temporary outage leaves the existing public grid usable.
   }
 }

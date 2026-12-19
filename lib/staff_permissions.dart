@@ -33,7 +33,8 @@ class StaffSummary {
   static Future<StaffSummary> load() async {
     final result = await db.rpc('passy_staff_summary') as Map;
     String? title;
-    try { title = await db.rpc('my_staff_title') as String?; } catch (_) {}
+    try { title = await db.rpc('my_staff_title') as String?; } catch (error, stack) {
+      reportPassyError(error, stack, 'staff_permissions:36');}
     return StaffSummary(
       title: title,
       owner: result['owner'] == true,

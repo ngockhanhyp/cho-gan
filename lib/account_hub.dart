@@ -433,7 +433,8 @@ extension _AccountHub on _Home {
           await db.storage.from(bucket).remove(paths);
           if (files.length < 100) break;
         }
-      } catch (_) {}
+      } catch (error, stack) {
+        reportPassyError(error, stack, 'account_hub:436');}
     }
   }
 

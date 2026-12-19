@@ -94,7 +94,8 @@ class _Compose extends State<Compose> {
             (point['lng'] as num).toDouble(),
           );
         }
-      } catch (_) {
+      } catch (error, stack) {
+        reportPassyError(error, stack, 'listing_form:97');
         // A legacy listing can still be assigned a new location manually.
       }
       if (!mounted) return;
@@ -121,7 +122,8 @@ class _Compose extends State<Compose> {
           .select('additional_image_paths,accepts_offers')
           .limit(0);
       if (mounted) setState(() => enhancedListings = true);
-    } catch (_) {
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'listing_form:124');
       // Deploying the web app before the listing migration still allows single-photo posts.
     }
   }
@@ -130,7 +132,8 @@ class _Compose extends State<Compose> {
     try {
       await db.from('listings').select('video_path').limit(0);
       if (mounted) setState(() => videoEnabled = true);
-    } catch (_) {}
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'listing_form:133');}
   }
 
   @override
@@ -280,7 +283,8 @@ class _Compose extends State<Compose> {
             );
             uploaded.add(thumbnailPath);
             path = markedPath;
-          } catch (_) {
+          } catch (error, stack) {
+            reportPassyError(error, stack, 'listing_form:283');
             // A thumbnail upload failure can still use the full-size cover.
           }
         }
@@ -383,12 +387,14 @@ class _Compose extends State<Compose> {
       if (videoPath != null) {
         try {
           await db.storage.from('listing-videos').remove([videoPath]);
-        } catch (_) {}
+        } catch (error, stack) {
+          reportPassyError(error, stack, 'listing_form:386');}
       }
       if (uploaded.isNotEmpty) {
         try {
           await db.storage.from('listing-images').remove(uploaded);
-        } catch (_) {}
+        } catch (error, stack) {
+          reportPassyError(error, stack, 'listing_form:391');}
       }
       if (mounted) notice(context, friendly(e));
     } finally {

@@ -121,7 +121,8 @@ jobs:
 
   guest-check:
     needs: android
-    if: github.ref == 'refs/heads/staging' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[qa-light]')))
+    # Staging pushes, and any branch when the workflow is started by hand.
+    if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/staging' && github.event_name == 'push' && !contains(github.event.head_commit.message, '[qa-light]'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

@@ -206,7 +206,8 @@ class _StaffListingEditor extends State<StaffListingEditor> {
                 fileOptions: passyUploadOptions(thumbnail.mime));
               uploaded.add('$markedPath.feed.jpg');
               path = markedPath;
-            } catch (_) {}
+            } catch (error, stack) {
+              reportPassyError(error, stack, 'listing_edit:209');}
           }
         }
         await bucket.uploadBinary(path, bytes, fileOptions: passyUploadOptions(mime));
@@ -235,7 +236,8 @@ class _StaffListingEditor extends State<StaffListingEditor> {
       if (mounted) Navigator.pop(context, values);
     } catch (e) {
       if (uploaded.isNotEmpty) {
-        try { await db.storage.from('listing-images').remove(uploaded); } catch (_) {}
+        try { await db.storage.from('listing-images').remove(uploaded); } catch (error, stack) {
+          reportPassyError(error, stack, 'listing_edit:238');}
       }
       if (mounted) notice(context, friendly(e));
     } finally {

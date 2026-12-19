@@ -73,7 +73,8 @@ extension MarketHome on _Home {
           prefs.getBool(_Home.marketViewPreference) == true) {
         setState(() => marketListView = true);
       }
-    } catch (_) {}
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'market_home:76');}
   }
 
   Future<void> setMarketView(bool list) async {
@@ -83,7 +84,8 @@ extension MarketHome on _Home {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_Home.marketViewPreference, marketListView);
-    } catch (_) {}
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'market_home:86');}
   }
 
   Widget marketToolbar() {

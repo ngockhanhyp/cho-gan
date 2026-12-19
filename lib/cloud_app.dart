@@ -35,9 +35,11 @@ import 'social_auth.dart';
 import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.dart';
 
 import 'place_search.dart';
+import 'error_report.dart';
 import 'consignment_frame_stub.dart' if (dart.library.js_interop) 'consignment_frame_web.dart';
 
 part 'neighborhood.dart';
+part 'live_updates.dart';
 part 'location_trial.dart';
 part 'account_privacy.dart';
 part 'trust.dart';
@@ -521,7 +523,18 @@ class _Home extends State<Home> {
   bool loading = true;
   String? error;
   StreamSubscription<AuthState>? auth;
-  Timer? staffTimer;
+  /// Staff counts follow new reports and consignment requests through Realtime;
+  /// role changes are picked up on return to Passy and every two minutes.
+  late final staffLive = LiveRefresh(
+    name: 'staff',
+    refresh: () => refreshStaff(announce: true),
+    tables: const [
+      LiveTable('reports', event: PostgresChangeEvent.insert),
+      LiveTable('consignment_requests'),
+    ],
+    fallback: const Duration(minutes: 2),
+    offline: const Duration(minutes: 1),
+  );
   String? staffAccount;
   StaffSummary staff = const StaffSummary();
   bool staffLoaded = false;
@@ -564,7 +577,8 @@ class _Home extends State<Home> {
         await showInboxNotification(message, title: 'Quản trị Passy', thread: 'admin:$section');
       }
       staffAnnounced = true;
-    } catch (_) {
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'cloud_app:567');
       // Retain the latest counts through a temporary connection failure.
     }
   }
@@ -582,8 +596,7 @@ class _Home extends State<Home> {
     unawaited(restoreMarketView());
     refresh();
     inboxUpdates.start();
-    unawaited(refreshStaff());
-    staffTimer = Timer.periodic(const Duration(seconds: 8), (_) => refreshStaff(announce: true));
+    staffLive.start();
     if (kIsWeb) WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && isWide(context)) unawaited(requestFirstVisitLocation());
     });
@@ -623,7 +636,7 @@ class _Home extends State<Home> {
   @override
   void dispose() {
     auth?.cancel();
-    staffTimer?.cancel();
+    staffLive.dispose();
     inboxUpdates.dispose();
     inboxRevision.dispose();
     feedScroll.dispose();
@@ -667,7 +680,8 @@ class _Home extends State<Home> {
                 .eq('owner_id', uid).order('created_at', ascending: false);
             await _loadStagePins(ownRows);
             if (publicRows.isNotEmpty || (current() && !loading)) showListings();
-          } catch (_) {
+          } catch (error, stack) {
+            reportPassyError(error, stack, 'cloud_app:670');
             // Account data can be retried independently of the public feed.
           }
         }(),
@@ -675,7 +689,8 @@ class _Home extends State<Home> {
           try {
             final rows = await db.from('favorites').select('listing_id').eq('user_id', uid);
             if (current()) setState(() => favorites = rows.map((row) => row['listing_id'] as String).toSet());
-          } catch (_) {
+          } catch (error, stack) {
+            reportPassyError(error, stack, 'cloud_app:678');
             // Keep the current favorite state across a network interruption.
           }
         }(),
@@ -720,7 +735,8 @@ class _Home extends State<Home> {
               await _loadStagePins(remaining);
               publicRows = [...publicRows, ...remaining];
               showListings();
-            } catch (_) {
+            } catch (error, stack) {
+              reportPassyError(error, stack, 'cloud_app:723');
               // Keep the first page available if the rest fails to load.
             }
           }(),
@@ -2193,12 +2209,14 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
       await db.auth.updateUser(UserAttributes(data: {'passy_avatar_path': path}));
       uploaded = null;
       if (previous != null) {
-        try { await bucket.remove([previous]); } catch (_) {}
+        try { await bucket.remove([previous]); } catch (error, stack) {
+          reportPassyError(error, stack, 'cloud_app:2196');}
       }
       if (mounted) notice(context, 'Đã đổi ảnh đại diện.');
     } catch (e) {
       if (uploaded != null) {
-        try { await db.storage.from('listing-images').remove([uploaded]); } catch (_) {}
+        try { await db.storage.from('listing-images').remove([uploaded]); } catch (error, stack) {
+          reportPassyError(error, stack, 'cloud_app:2201');}
       }
       if (mounted) notice(context, friendly(e));
     } finally {
@@ -2860,7 +2878,8 @@ class _Detail extends State<Detail> {
           verifiedRemover = roles[3] == true ? uid : null;
         });
       }
-    } catch (_) {
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'cloud_app:2863');
       // The regular listing view remains available when the role check fails.
     }
   }

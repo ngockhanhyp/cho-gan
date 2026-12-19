@@ -55,6 +55,13 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # A failing check stops the deploy, so the live site keeps the last good build.
+      - name: Analyze (errors stop the deploy)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib test
+
+      - name: Run tests (failures stop the deploy)
+        run: flutter test
+
       - name: Build web app
         env:
           PASSY_PLACES_KEY: ${{ vars.PASSY_PLACES_KEY }}
@@ -95,6 +102,8 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/passy-test" FETCH_HEAD
           cd "$RUNNER_TEMP/passy-test"
           flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings lib test
+          flutter test
           flutter build web --release --base-href /test/ \
             --dart-define "PASSY_GOOGLE_MAPS_KEY=$PASSY_GOOGLE_MAPS_KEY" \
             --dart-define "PASSY_PLACES_KEY=$PASSY_PLACES_KEY" \

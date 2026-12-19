@@ -63,7 +63,7 @@ class _Chat extends State<Chat> {
   Map<String, Map<String, dynamic>> quoted = {};
   Map<String, dynamic>? replyingTo;
   PassyMediaFile? pendingImage;
-  Timer? timer;
+  LiveRefresh? live;
   bool sending = false;
   bool fetching = false;
   bool picking = false;
@@ -88,7 +88,8 @@ class _Chat extends State<Chat> {
       if (mounted && counterpartId == id && name != null && name.isNotEmpty) {
         setState(() => counterpartName = name);
       }
-    } catch (_) {
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'chat:91');
       // The conversation remains accessible using the default display name.
     }
   }
@@ -127,14 +128,27 @@ class _Chat extends State<Chat> {
       return;
     }
     unawaited(load());
-    timer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (ModalRoute.of(context)?.isCurrent ?? false) unawaited(load());
-    });
+    // New messages, reactions and appointment changes arrive through Realtime.
+    // Without a Realtime connection the chat still refreshes every 6 seconds.
+    live = LiveRefresh(
+      name: 'chat',
+      refresh: () async {
+        if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) await load();
+      },
+      tables: [
+        LiveTable('messages', event: PostgresChangeEvent.insert,
+            column: 'conversation_id', value: threadId),
+        LiveTable('appointments', column: 'conversation_id', value: threadId),
+        const LiveTable('message_reactions'),
+      ],
+      fallback: const Duration(seconds: 30),
+      offline: const Duration(seconds: 6),
+    )..start();
   }
 
   @override
   void dispose() {
-    timer?.cancel();
+    live?.dispose();
     focus.dispose();
     input.dispose();
     super.dispose();
@@ -346,7 +360,8 @@ class _Chat extends State<Chat> {
       final rows = await _loadRows();
       try {
         await refreshAppointments();
-      } catch (_) {
+      } catch (error, stack) {
+        reportPassyError(error, stack, 'chat:349');
         // An appointment fetch failure should not block chat messages.
       }
       final ids = rows.map((row) => row['id']).toSet();
@@ -492,7 +507,8 @@ class _Chat extends State<Chat> {
           if (uploaded && path != null && e is PostgrestException) {
             await db.storage.from('chat-attachments').remove([path]);
           }
-        } catch (_) {
+        } catch (error, stack) {
+          reportPassyError(error, stack, 'chat:495');
           // Keep the photo if the status of the message is uncertain.
         }
       }

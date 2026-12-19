@@ -44,7 +44,8 @@ Future<({String place, DateTime time})?> pickMeeting(
       try {
         final place = await db.rpc('stage_my_place', params: {'target': thread['listing_id']}).maybeSingle();
         if (place != null) listingPoint = LatLng((place['lat'] as num).toDouble(), (place['lng'] as num).toDouble());
-      } catch (_) {
+      } catch (error, stack) {
+        reportPassyError(error, stack, 'trust:47');
         // Manual meeting selection is still available.
       }
       if (!context.mounted) { location.dispose(); return null; }
@@ -141,7 +142,7 @@ class _MeetingPage extends State<MeetingPage> {
   Set<String> reviewed = {};
   bool loading = true, busy = false;
   String? error;
-  Timer? refreshTimer;
+  LiveRefresh? live;
   int loadVersion = 0;
   @override
   void initState() {
@@ -157,12 +158,18 @@ class _MeetingPage extends State<MeetingPage> {
       });
     }
     if (widget.preview) return;
-    refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) { if (!busy) load(); });
+    live = LiveRefresh(
+      name: 'meetings',
+      refresh: () async { if (!busy) await load(); },
+      tables: [LiveTable('appointments', column: 'conversation_id', value: widget.thread['id'])],
+      fallback: const Duration(seconds: 30),
+      offline: const Duration(seconds: 6),
+    )..start();
   }
 
   @override
   void dispose() {
-    refreshTimer?.cancel();
+    live?.dispose();
     super.dispose();
   }
 
@@ -637,7 +644,8 @@ class _ModerationPage extends State<ModerationPage> {
       try {
         await db.from('chat_reopen_requests').select('conversation_id').limit(0);
         if (mounted) setState(() => reopenQueueAvailable = true);
-      } catch (_) {
+      } catch (error, stack) {
+        reportPassyError(error, stack, 'trust:640');
         // The shared backend may be on the previous schema during staging.
       }
       final r = await db

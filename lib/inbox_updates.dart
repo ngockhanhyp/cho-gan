@@ -3,7 +3,6 @@ part of 'cloud_app.dart';
 class InboxUpdates {
   InboxUpdates(this.home);
   final _Home home;
-  Timer? timer;
   String? account;
   bool loading = false;
   bool checkingConsignments = false;
@@ -38,16 +37,32 @@ class InboxUpdates {
   bool pushing = false;
   bool get pushConfigured => inboxNotificationsAvailable && vapidPublicKey.isNotEmpty;
 
+  /// Conversations, appointments and consignment changes arrive through
+  /// Supabase Realtime; a slow poll covers missed events, and nothing runs
+  /// while Passy is in the background.
+  late final live = LiveRefresh(
+    name: 'inbox',
+    refresh: () async {
+      await load();
+      await loadConsignmentUpdates();
+      await loadDonationUpdates();
+      openPendingThread();
+    },
+    tables: const [
+      LiveTable('messages', event: PostgresChangeEvent.insert),
+      LiveTable('conversations', event: PostgresChangeEvent.insert),
+      LiveTable('appointments'),
+      LiveTable('consignment_requests'),
+    ],
+  );
+
   void start() {
-    load();
-    loadConsignmentUpdates();
-    loadDonationUpdates();
-    timer = Timer.periodic(const Duration(seconds: 6), (_) {
-      load();
-      loadConsignmentUpdates();
-      loadDonationUpdates();
+    live.start();
+    // Local check only (no network): a tapped notification hands over its
+    // conversation asynchronously.
+    pendingTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (passyVisible) openPendingThread();
     });
-    pendingTimer = Timer.periodic(const Duration(seconds: 1), (_) => openPendingThread());
     openPendingThread();
   }
 
@@ -118,7 +133,7 @@ class InboxUpdates {
   }
 
   void dispose() {
-    timer?.cancel();
+    live.dispose();
     pendingTimer?.cancel();
   }
 
@@ -151,7 +166,8 @@ class InboxUpdates {
         );
       }
       await showInboxNotification(message);
-    } catch (_) {
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'inbox_updates:154');
       // Keep the previous snapshot if connectivity is interrupted.
     } finally {
       checkingConsignments = false;
@@ -196,7 +212,8 @@ class InboxUpdates {
         );
       }
       await showInboxNotification(message);
-    } catch (_) {
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'inbox_updates:199');
       // Keep the previous event during schema rollout or connection loss.
     } finally {
       checkingDonations = false;
@@ -350,7 +367,8 @@ class InboxUpdates {
         }
         await showInboxNotification(message, title: title, thread: thread);
       }
-    } catch (_) {
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'inbox_updates:353');
       // Keep the last known inbox during a network interruption.
     } finally {
       loading = false;
@@ -397,7 +415,8 @@ Future<void> unregisterInboxPush() async {
     if (endpoint != null) {
       await db.rpc('unregister_push_subscription', params: {'sub_endpoint': endpoint});
     }
-  } catch (_) {
+  } catch (error, stack) {
+    reportPassyError(error, stack, 'inbox_updates:400');
     // Signing out must never be blocked by push cleanup.
   }
 }
@@ -424,8 +443,9 @@ class _InboxNotificationButton extends State<InboxNotificationButton> with Widge
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    timer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (mounted) setState(() {});
+    // Notice permission changes made outside Passy (local check, no network).
+    timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (mounted && passyVisible) setState(() {});
     });
     unawaited(loadFlag());
   }
@@ -589,7 +609,8 @@ extension FirstVisitLocation on _Home {
       unawaited(refreshNearbyPreview());
       final label = await suggestedMarketArea(fix.latitude, fix.longitude);
       if (mounted && label != null) setState(() => firstVisitArea = label);
-    } catch (_) {
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'inbox_updates:592');
       // Visitors can continue nationwide and request location from the map later.
     }
   }

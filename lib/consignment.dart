@@ -67,7 +67,8 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
     try {
       await db.from('consignment_requests').select('media_paths').limit(0);
       if (mounted) setState(() => mediaEnabled = true);
-    } catch (_) {}
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'consignment:70');}
   }
 
   Future<void> _selectMedia({bool camera = false}) async {
@@ -240,7 +241,8 @@ class _ConsignmentPageState extends State<ConsignmentPage> {
       }
     } catch (e) {
       if (uploaded.isNotEmpty) {
-        try { await db.storage.from('consignment-media').remove(uploaded); } catch (_) {}
+        try { await db.storage.from('consignment-media').remove(uploaded); } catch (error, stack) {
+          reportPassyError(error, stack, 'consignment:243');}
       }
       if (mounted) notice(context, friendly(e));
     }
