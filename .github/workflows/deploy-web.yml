@@ -84,10 +84,27 @@ jobs:
               -e '/rel="canonical"/d' build/web/index.html > build/web/404.html
           touch build/web/.nojekyll
 
+      # Feed thumbnails are kept between deploys, so each deploy downloads
+      # only covers that are new since the last one from Supabase storage.
+      - name: Restore feed thumbnails from earlier deploys
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/feed-thumbs-prod
+            .cache/feed-thumbs-test
+          key: feed-thumbs-${{ github.run_id }}
+          restore-keys: feed-thumbs-
+
       - name: Build search-engine pages from public listings
+        env:
+          # A deploy started only because staging changed reuses the live
+          # site's thumbnails and downloads nothing from the production storage.
+          THUMB_MODE: ${{ github.event_name == 'repository_dispatch' && '--thumb-offline' || '' }}
         run: |
           if [ -f tool/seo/build-seo-pages.mjs ]; then
-            node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/               || echo "::warning::Search-engine pages were skipped; the app still deploys."
+            node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/ \
+              --thumb-cache "$GITHUB_WORKSPACE/.cache/feed-thumbs-prod" $THUMB_MODE \
+              || echo "::warning::Search-engine pages were skipped; the app still deploys."
           fi
 
       - name: Build staging frontend for /test/
@@ -118,9 +135,19 @@ jobs:
           sed -i "s/flutter_bootstrap\.js/flutter_bootstrap.js?v=$test_sha/" build/web/index.html
           grep -q "main.$test_sha.dart.js" build/web/flutter_bootstrap.js
           if [ -f tool/seo/build-seo-pages.mjs ]; then
-            node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/test/ --noindex               || echo "::warning::Staging search-engine pages were skipped."
+            node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/test/ --noindex \
+              --thumb-cache "$GITHUB_WORKSPACE/.cache/feed-thumbs-test" \
+              || echo "::warning::Staging search-engine pages were skipped."
           fi
           cp -R build/web "$GITHUB_WORKSPACE/build/web/test"
+
+      - name: Keep feed thumbnails for the next deploy
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .cache/feed-thumbs-prod
+            .cache/feed-thumbs-test
+          key: feed-thumbs-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5.0.0

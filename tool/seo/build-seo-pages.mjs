@@ -23,6 +23,10 @@ const OUT = arg('--out', 'build/web');
 const SITE = arg('--site', 'https://passy.id.vn/').replace(/\/?$/, '/');
 const NOINDEX = process.argv.includes('--noindex');
 const FIXTURE = arg('--fixture', null);
+// --thumb-cache DIR keeps feed thumbnails between deploys; --thumb-offline
+// uses only that cache and downloads nothing from Supabase storage.
+const THUMB_CACHE = arg('--thumb-cache', null);
+const THUMB_OFFLINE = process.argv.includes('--thumb-offline');
 
 // Public project configuration from lib/supabase_config.dart (not a server credential).
 const config = readFileSync(join(REPO, 'lib', 'supabase_config.dart'), 'utf8');
@@ -247,7 +251,8 @@ const publicItems = (await loadListings()).filter((l) =>
   ['available', 'reserved', 'sold'].includes(l.status)
 );
 if (!FIXTURE) {
-  await buildFeedThumbnails({ output: OUT, listings: publicItems, storageOrigin: SUPABASE_URL });
+  await buildFeedThumbnails({ output: OUT, listings: publicItems, storageOrigin: SUPABASE_URL,
+    cache: THUMB_CACHE, offline: THUMB_OFFLINE });
 }
 const isIndexable = (l) => l.status !== 'sold' && looksReal(l);
 const all = publicItems.filter(isIndexable);
