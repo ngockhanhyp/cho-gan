@@ -133,11 +133,20 @@ if __name__ == "__main__":
             capture("02-home", "Khám phá Passy")
             break
         except RuntimeError:
-            if "com.passy.app" in shell("dumpsys window | grep mCurrentFocus"):
+            focus = shell("dumpsys window | grep mCurrentFocus")
+            if "com.passy.app" in focus:
                 capture("startup-diagnostic", None)
             if attempt:
                 dump_logs()
                 raise
+            if "Application Not Responding" in focus:
+                # A slow emulator sometimes shows the launcher as not
+                # responding on top of Passy. Close it and start again.
+                print("::warning::Máy ảo báo launcher không phản hồi; đóng và mở lại Passy")
+                shell("input keyevent KEYCODE_ENTER")
+                shell("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
+                time.sleep(5)
+            launch()
             launch()
     failures = []
     for check in (intake, market):
