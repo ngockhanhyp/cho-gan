@@ -25,7 +25,6 @@ class DeviceLocationRequest {
 
   StreamSubscription<Position>? _subscription;
   Timer? _timer;
-  Completer<Position>? _result;
   bool _cancelled = false;
 
   bool get cancelled => _cancelled;
@@ -64,7 +63,7 @@ class DeviceLocationRequest {
       return last;
     }
     if (_cancelled) return Completer<Position>().future;
-    final result = _result = Completer<Position>();
+    final result = Completer<Position>();
     _timer = Timer(limit, () {
       unawaited(_subscription?.cancel());
       _subscription = null;
