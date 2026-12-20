@@ -78,8 +78,56 @@ Future<AccountPlace?> selectAccountPlace(
 
 typedef SavedPlace = ({String id, String label, AccountPlace location});
 
+/// Phone number and saved addresses of the signed-in person, kept in the
+/// database (my_contact) instead of the sign-in profile. Until it has loaded,
+/// or for accounts that saved nothing there yet, the old profile fields are read.
+typedef AccountContact = ({String userId, String phone, List places, String? defaultPlace});
+final accountContact = ValueNotifier<AccountContact?>(null);
+
+Future<void> loadAccountContact() async {
+  final uid = db.auth.currentUser?.id;
+  if (uid == null) {
+    accountContact.value = null;
+    return;
+  }
+  try {
+    final row = await db.rpc('my_contact');
+    if (db.auth.currentUser?.id != uid) return;
+    accountContact.value = row is Map
+        ? (
+            userId: uid,
+            phone: '${row['phone'] ?? ''}',
+            places: row['places'] is List ? row['places'] as List : const [],
+            defaultPlace: row['default_place'] as String?,
+          )
+        : null;
+  } catch (error, stack) {
+    reportPassyError(error, stack, 'account:contact');
+  }
+}
+
+Future<void> saveAccountContact(String phone, List<SavedPlace> places, String? defaultPlace) async {
+  final uid = db.auth.currentUser!.id;
+  final records = [
+    for (final address in places)
+      {'id': address.id, 'label': address.label, 'place': encodeAccountPlace(address.location)},
+  ];
+  await db.rpc('save_my_contact', params: {
+    'phone': phone, 'places': records, 'default_place': defaultPlace,
+  });
+  accountContact.value = (userId: uid, phone: phone, places: records, defaultPlace: defaultPlace);
+}
+
+AccountContact? _contactFor(User? user) {
+  final contact = accountContact.value;
+  return user != null && contact?.userId == user.id ? contact : null;
+}
+
+String accountContactPhone(User? user) =>
+    _contactFor(user)?.phone ?? '${user?.userMetadata?['passy_contact_phone'] ?? ''}';
+
 List<SavedPlace> savedAccountPlaces(User? user) {
-  final records = user?.userMetadata?['passy_places'];
+  final records = _contactFor(user)?.places ?? user?.userMetadata?['passy_places'];
   if (records is List) {
     return [
       for (final row in records)
@@ -97,8 +145,11 @@ List<SavedPlace> savedAccountPlaces(User? user) {
 
 SavedPlace? defaultAccountPlace(User? user) {
   final places = savedAccountPlaces(user);
-  final id = user?.userMetadata?['passy_default_place'] ??
-      (user?.userMetadata?['passy_places'] is List ? null : 'home');
+  final contact = _contactFor(user);
+  final id = contact != null
+      ? contact.defaultPlace
+      : user?.userMetadata?['passy_default_place'] ??
+          (user?.userMetadata?['passy_places'] is List ? null : 'home');
   return places.where((place) => place.id == id).firstOrNull;
 }
 

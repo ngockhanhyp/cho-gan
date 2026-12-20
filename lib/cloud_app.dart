@@ -615,6 +615,7 @@ class _Home extends State<Home> {
       }
       refresh();
       unawaited(refreshStaff());
+      unawaited(loadAccountContact());
       if (state.event == AuthChangeEvent.signedIn) {
         WidgetsBinding.instance.addPostFrameCallback((_) => maybeIntroducePassy());
       }
@@ -664,7 +665,7 @@ class _Home extends State<Home> {
   }
 
   /// Everything that changes which rows the server returns.
-  String get marketFeedKey => jsonEncode([area, wholeProvince, category, transactionFilter, search.trim()]);
+  String get marketFeedKey => jsonEncode([area, wholeProvince, category, transactionFilter, search.trim(), marketSort]);
 
   /// Called while building the feed: a changed search or filter loads a new
   /// first page (search after a short pause while typing).
@@ -692,6 +693,7 @@ class _Home extends State<Home> {
         'Tất cả' => '',
         _ => 'sale',
       },
+      sort: marketSort == 'low' || marketSort == 'high' ? marketSort : '',
     ),
     after: after,
     size: size,
@@ -2192,6 +2194,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
 
   Future<void> load() async {
     try {
+      await loadAccountContact();
       final profile = await db
           .from('profiles')
           .select('name,area')
@@ -2204,7 +2207,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
           ? proposed : '${profile?['area'] ?? ''}';
       addresses = savedAccountPlaces(user);
       defaultAddress = defaultAccountPlace(user)?.id;
-      contactPhone.text = '${user.userMetadata?['passy_contact_phone'] ?? ''}';
+      contactPhone.text = accountContactPhone(user);
       area = defaultAccountPlace(user)?.location.area ?? (isListingMarketArea(savedArea) ? savedArea : '');
       setState(() => loading = false);
     } catch (e) {
@@ -2222,12 +2225,17 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
     try {
       final displayName = name.text.trim();
       await db.from('profiles').update({'name': displayName, 'area': area}).eq('id', user.id);
+      // Phone and addresses are stored privately; the sign-in profile keeps only
+      // the name and the onboarding flag, and its old copies are cleared.
+      await saveAccountContact(
+        contactPhone.text.replaceAll(RegExp(r'[ .()-]'), ''), addresses, defaultAddress);
       await db.auth.updateUser(UserAttributes(data: {
         'name': displayName,
-        'passy_contact_phone': contactPhone.text.replaceAll(RegExp(r'[ .()-]'), ''),
-        'passy_places': [for (final address in addresses)
-          {'id': address.id, 'label': address.label, 'place': encodeAccountPlace(address.location)}],
-        'passy_default_place': defaultAddress,
+        'passy_contact_phone': null,
+        'passy_places': null,
+        'passy_default_place': null,
+        'passy_place_home': null,
+        'passy_place_work': null,
         if (defaultAddress != null && contactPhone.text.trim().isNotEmpty) 'passy_profile_v2_ready': true,
       }));
       if (!mounted) return;

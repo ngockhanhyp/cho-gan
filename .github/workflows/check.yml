@@ -48,3 +48,14 @@ jobs:
 
       - name: Build web app (not deployed)
         run: flutter build web --release
+
+      - name: Report web bundle size
+        run: |
+          {
+            echo "### Web JavaScript size"
+            echo '| File | KB | KB gzip |'
+            echo '|---|---:|---:|'
+            for f in build/web/*.js; do
+              echo "| $(basename "$f") | $(( $(stat -c%s "$f") / 1024 )) | $(( $(gzip -c "$f" | wc -c) / 1024 )) |"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"

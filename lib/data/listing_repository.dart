@@ -20,7 +20,7 @@ class Listing {
 
 /// One page request for the market feed.
 class MarketQuery {
-  const MarketQuery({this.areas, this.term = '', this.kind = '', this.saleMode = ''});
+  const MarketQuery({this.areas, this.term = '', this.kind = '', this.saleMode = '', this.sort = ''});
 
   /// Area labels to match, or null for the whole country.
   final List<String>? areas;
@@ -31,6 +31,9 @@ class MarketQuery {
 
   /// 'gift', 'sale' or empty for both.
   final String saleMode;
+
+  /// 'low' (cheapest first), 'high' (most expensive first) or empty (newest).
+  final String sort;
 }
 
 /// Every listing and favorite query the marketplace screens make.
@@ -50,6 +53,8 @@ class ListingRepository {
       'before_at': after?['created_at'],
       'before_id': after?['id'],
       'page_size': size,
+      'sort': query.sort,
+      'before_price': after?['price'],
     }) as List;
     return [for (final row in result) Map<String, dynamic>.from(row as Map)];
   }

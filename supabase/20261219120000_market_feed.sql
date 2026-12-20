@@ -24,6 +24,12 @@ create index if not exists listings_title_fold
 create index if not exists listings_feed_keyset
   on public.listings (created_at desc, id desc);
 
+create index if not exists listings_price_keyset
+  on public.listings (price, id);
+
+drop function if exists public.market_feed(text[], text, text, text, timestamptz, uuid, integer);
+-- sort: '' or 'newest' (newest first), 'low' (cheapest first), 'high' (most
+-- expensive first). Pass the last row's created_at, price and id to continue.
 create or replace function public.market_feed(
   areas text[] default null,
   term text default '',
@@ -31,7 +37,9 @@ create or replace function public.market_feed(
   sale_mode text default '',
   before_at timestamptz default null,
   before_id uuid default null,
-  page_size integer default 60
+  page_size integer default 60,
+  sort text default '',
+  before_price bigint default null
 )
 returns setof jsonb
 language sql
@@ -50,19 +58,32 @@ as $$
       and (coalesce(sale_mode, '') = ''
            or ((l.price = 0 or l.category = 'Cho tặng') = (sale_mode = 'gift')))
       and (n.value = '' or public.passy_fold(l.title) like '%' || n.value || '%')
-      and (before_at is null
-           or (l.created_at, l.id) < (before_at, coalesce(before_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
-    order by l.created_at desc, l.id desc
+      and (before_id is null or case coalesce(sort, '')
+        when 'low' then (l.price, l.id) > (coalesce(before_price, 0), before_id)
+        when 'high' then (l.price, l.id) < (coalesce(before_price, 0), before_id)
+        else (l.created_at, l.id) < (before_at, before_id)
+      end)
+    order by
+      case when sort = 'low' then l.price end asc,
+      case when sort = 'low' then l.id end asc,
+      case when sort = 'high' then l.price end desc,
+      case when sort = 'high' then l.id end desc,
+      l.created_at desc, l.id desc
     limit least(greatest(coalesce(page_size, 60), 1), 100)
   )
   select to_jsonb(p) || jsonb_build_object('_stagePin', to_jsonb(pin))
   from page p
   left join public.stage_map_pins(array(select id from page)) pin on pin.id = p.id
-  order by p.created_at desc, p.id desc
+  order by
+    case when sort = 'low' then p.price end asc,
+    case when sort = 'low' then p.id end asc,
+    case when sort = 'high' then p.price end desc,
+    case when sort = 'high' then p.id end desc,
+    p.created_at desc, p.id desc
 $$;
 
 grant execute on function public.passy_fold(text) to anon, authenticated;
-grant execute on function public.market_feed(text[], text, text, text, timestamptz, uuid, integer)
+grant execute on function public.market_feed(text[], text, text, text, timestamptz, uuid, integer, text, bigint)
   to anon, authenticated;
 
 -- Nearby search: also bound longitude before the distance math, and match the

@@ -123,6 +123,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
     final profile = await db.from('profiles').select('name').eq('id', user.id).maybeSingle();
     final points = await db.from('consignment_warehouses')
         .select('id,name,address').eq('active', true).order('name');
+    await loadAccountContact();
     final places = savedAccountPlaces(user);
     final defaultId = defaultAccountPlace(user)?.id;
     final details = user.userMetadata ?? {};
@@ -130,7 +131,7 @@ class _ConsignmentLandingPageState extends State<ConsignmentLandingPage> {
     return {
       'signedIn': true,
       'name': profile?['name'] ?? details['name'] ?? details['full_name'] ?? '',
-      'phone': details['passy_contact_phone'] ?? user.phone ?? '',
+      'phone': accountContactPhone(user).isNotEmpty ? accountContactPhone(user) : (user.phone ?? ''),
       'email': user.email ?? '',
       'warehouses': points,
       'savedPlaces': [
