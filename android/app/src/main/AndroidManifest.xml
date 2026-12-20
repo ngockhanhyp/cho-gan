@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Asked together, so Android 12+ lets the person choose precise or
+         approximate, as Chrome does on the web. See docs/android-location-permission.md. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Android 13+: asked when the user turns on message notifications. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application

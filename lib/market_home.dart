@@ -644,7 +644,7 @@ class _MarketMapExplorerState extends State<_MarketMapExplorer> {
     if (locating || searching) return;
     setState(() => locating = true);
     try {
-      final fix = await currentDevicePosition();
+      final fix = await currentDevicePosition(precise: true);
       if (!mounted) return;
       moveTo(LatLng(fix.latitude, fix.longitude), 'Vị trí hiện tại');
     } catch (failure, trace) { reportPassyError(failure, trace, 'market_home:659');

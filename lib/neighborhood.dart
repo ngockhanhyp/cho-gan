@@ -105,7 +105,7 @@ class _PointPickerState extends State<_PointPicker> {
 
   Future<void> gps() async {
     lookup?.cancel();
-    final request = lookup = DeviceLocationRequest();
+    final request = lookup = DeviceLocationRequest(precise: true);
     setState(() => locating = true);
     try {
       final fix = await request.locate();

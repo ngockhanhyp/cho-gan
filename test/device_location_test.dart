@@ -13,6 +13,8 @@ class _FakeLocation extends GeolocatorPlatform with MockPlatformInterfaceMixin {
   bool serviceOn = true;
   LocationPermission permission = LocationPermission.whileInUse;
   Position? last;
+  LocationAccuracyStatus accuracyStatus = LocationAccuracyStatus.reduced;
+  LocationAccuracy? askedAccuracy;
   final stream = StreamController<Position>.broadcast();
   int listeners = 0, cancels = 0;
 
@@ -30,7 +32,12 @@ class _FakeLocation extends GeolocatorPlatform with MockPlatformInterfaceMixin {
   @override
   Future<Position?> getLastKnownPosition({bool forceLocationManager = false}) async => last;
   @override
-  Stream<Position> getPositionStream({LocationSettings? locationSettings}) => stream.stream;
+  Future<LocationAccuracyStatus> getLocationAccuracy() async => accuracyStatus;
+  @override
+  Stream<Position> getPositionStream({LocationSettings? locationSettings}) {
+    askedAccuracy = locationSettings?.accuracy;
+    return stream.stream;
+  }
 }
 
 void main() {
@@ -84,5 +91,31 @@ void main() {
     fake.permission = LocationPermission.denied;
     await expectLater(DeviceLocationRequest().locate(),
         throwsA(isA<DeviceLocationUnavailable>().having((e) => e.settings, 'settings', false)));
+  });
+
+  test('A map pin asks for high accuracy only when precise location is allowed', () async {
+    final approximate = DeviceLocationRequest(precise: true);
+    unawaited(approximate.locate());
+    await Future<void>.delayed(Duration.zero);
+    expect(fake.askedAccuracy, LocationAccuracy.medium);
+    approximate.cancel();
+
+    fake.accuracyStatus = LocationAccuracyStatus.precise;
+    final exact = DeviceLocationRequest(precise: true);
+    unawaited(exact.locate());
+    await Future<void>.delayed(Duration.zero);
+    expect(fake.askedAccuracy, LocationAccuracy.high);
+    exact.cancel();
+  });
+
+  test('With precise location, a rough last-known position is not reused', () async {
+    fake.accuracyStatus = LocationAccuracyStatus.precise;
+    fake.last = _at(DateTime.now().subtract(const Duration(minutes: 1))); // 900 m
+    final pending = DeviceLocationRequest(precise: true).locate();
+    await Future<void>.delayed(Duration.zero);
+    expect(fake.listeners, 1);
+    final fresh = _at(DateTime.now());
+    fake.stream.add(fresh);
+    expect(await pending, same(fresh));
   });
 }

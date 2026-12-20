@@ -16,12 +16,17 @@ class DeviceLocationUnavailable implements Exception {
 /// One request for the device's position that the screen asking for it can
 /// cancel, so leaving the screen also stops the location request.
 ///
-/// Passy's Android app only asks for approximate location, so it requests
-/// balanced accuracy (network and Wi-Fi) instead of waiting for GPS, answers
-/// at once with a recent last-known position, and gives up after [limit].
+/// By default it asks for balanced accuracy (network and Wi-Fi), answers at
+/// once with a recent last-known position, and gives up after [limit].
+///
+/// With [precise] (placing a pin on a map), it asks for high accuracy when
+/// the person allowed precise location, and only reuses a last-known
+/// position that is already precise. Someone who allowed only approximate
+/// location gets the balanced request, as before.
 class DeviceLocationRequest {
-  DeviceLocationRequest({this.limit = const Duration(seconds: 12)});
+  DeviceLocationRequest({this.limit = const Duration(seconds: 12), this.precise = false});
   final Duration limit;
+  final bool precise;
 
   StreamSubscription<Position>? _subscription;
   Timer? _timer;
@@ -42,7 +47,8 @@ class DeviceLocationRequest {
     if (kIsWeb) {
       // The browser asks for permission itself and has its own timeout.
       return Geolocator.getCurrentPosition(
-        locationSettings: LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: limit),
+        locationSettings: LocationSettings(
+            accuracy: precise ? LocationAccuracy.high : LocationAccuracy.medium, timeLimit: limit),
       );
     }
     if (!await Geolocator.isLocationServiceEnabled()) {
@@ -58,8 +64,11 @@ class DeviceLocationRequest {
     if (permission == LocationPermission.denied) {
       throw const DeviceLocationUnavailable('denied');
     }
+    final highAccuracy = precise && await _preciseAllowed();
     final last = await _lastKnown();
-    if (last != null && DateTime.now().difference(last.timestamp) < const Duration(minutes: 5)) {
+    if (last != null &&
+        DateTime.now().difference(last.timestamp) < const Duration(minutes: 5) &&
+        (!highAccuracy || last.accuracy <= 50)) {
       return last;
     }
     if (_cancelled) return Completer<Position>().future;
@@ -76,7 +85,8 @@ class DeviceLocationRequest {
       }
     });
     _subscription = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium),
+      locationSettings: LocationSettings(
+          accuracy: highAccuracy ? LocationAccuracy.high : LocationAccuracy.medium),
     ).listen((position) {
       _timer?.cancel();
       unawaited(_subscription?.cancel());
@@ -96,6 +106,14 @@ class DeviceLocationRequest {
     return result.future;
   }
 
+  Future<bool> _preciseAllowed() async {
+    try {
+      return await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.precise;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<Position?> _lastKnown() async {
     try {
       return await Geolocator.getLastKnownPosition();
@@ -106,5 +124,8 @@ class DeviceLocationRequest {
 }
 
 /// The device's position, for callers that cannot cancel the request.
-Future<Position> currentDevicePosition({Duration limit = const Duration(seconds: 12)}) =>
-    DeviceLocationRequest(limit: limit).locate();
+Future<Position> currentDevicePosition({
+  Duration limit = const Duration(seconds: 12),
+  bool precise = false,
+}) =>
+    DeviceLocationRequest(limit: limit, precise: precise).locate();
