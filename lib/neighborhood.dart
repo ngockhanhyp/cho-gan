@@ -101,36 +101,41 @@ class _PointPickerState extends State<_PointPicker> {
   bool locating = false;
   bool fallbackReady = false;
 
+  DeviceLocationRequest? lookup;
+
   Future<void> gps() async {
+    lookup?.cancel();
+    final request = lookup = DeviceLocationRequest();
     setState(() => locating = true);
     try {
-      if (!kIsWeb &&
-          await Geolocator.checkPermission() == LocationPermission.denied) {
-        await Geolocator.requestPermission();
-      }
-      final fix = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 20),
-        ),
-      );
-      if (!mounted) return;
+      final fix = await request.locate();
+      if (!mounted || request.cancelled) return;
       final selected = LatLng(fix.latitude, fix.longitude);
       if (fallbackReady) controller.move(selected, 16);
       setState(() => point = selected);
-    } catch (failure, trace) { reportPassyError(failure, trace, 'neighborhood:121');
-      if (mounted)
+    } on DeviceLocationUnavailable catch (failure) {
+      if (mounted) {
+        notice(context, failure.settings
+            ? 'Vị trí trên máy đang tắt hoặc bị chặn. Bật trong Cài đặt, hoặc tìm địa điểm và đặt ghim trên bản đồ.'
+            : 'Bạn chưa cho phép Passy dùng vị trí. Bạn có thể tìm địa điểm hoặc đặt ghim trên bản đồ.');
+      }
+    } catch (failure, trace) {
+      if (failure is! TimeoutException) reportPassyError(failure, trace, 'neighborhood:gps');
+      if (mounted) {
         notice(
           context,
           'Chưa lấy được vị trí. Bạn có thể tìm địa điểm hoặc đặt ghim trên bản đồ.',
         );
+      }
     } finally {
-      if (mounted) setState(() => locating = false);
+      if (mounted && lookup == request) setState(() => locating = false);
     }
   }
 
   @override
   void dispose() {
+    // Leaving the page stops the location request too.
+    lookup?.cancel();
     controller.dispose();
     super.dispose();
   }

@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'error_report.dart';
+import 'device_location.dart';
 
 /// Current Hanoi units (2025 administrative arrangement): 51 wards and 75 communes.
 /// Kept as plain labels so existing listing.area text remains searchable.
@@ -305,6 +306,14 @@ class _LocationPickerState extends State<_LocationPicker> {
   List<NearbyAreaSuggestion> suggestions = [];
   String query = '';
   String get defaultProvince => marketProvince(widget.currentArea) ?? hanoiProvince;
+  DeviceLocationRequest? lookup;
+
+  @override
+  void dispose() {
+    // Closing the sheet stops the location request too.
+    lookup?.cancel();
+    super.dispose();
+  }
 
   Future<void> locate() async {
     setState(() {
@@ -338,12 +347,10 @@ class _LocationPickerState extends State<_LocationPicker> {
           );
         }
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.low,
-          timeLimit: Duration(seconds: 20),
-        ),
-      );
+      lookup?.cancel();
+      final request = lookup = DeviceLocationRequest();
+      final position = await request.locate();
+      if (!mounted || request.cancelled) return;
       final match = position.accuracy <= 1000 ? await suggestedMarketArea(position.latitude, position.longitude) : null;
       final nearby = match != null ? [NearbyAreaSuggestion(match,0)] : nearbyPassyAreas(
         position.latitude,
@@ -362,7 +369,7 @@ class _LocationPickerState extends State<_LocationPicker> {
     } on TimeoutException {
       if (mounted) {
         setState(
-          () => message = 'Chưa lấy được vị trí sau 20 giây. Bạn có thể thử lại hoặc chọn khu vực bằng tay.',
+          () => message = 'Chưa lấy được vị trí sau 12 giây. Bạn có thể thử lại hoặc chọn khu vực bằng tay.',
         );
       }
     } on _LocationFailure catch (e) {

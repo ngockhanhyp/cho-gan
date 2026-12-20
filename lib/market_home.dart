@@ -455,11 +455,7 @@ extension MarketHome on _Home {
               onTap: locating ? null : () async {
                 update(() => locating = true);
                 try {
-                  if (!kIsWeb && await Geolocator.checkPermission() == LocationPermission.denied) {
-                    await Geolocator.requestPermission();
-                  }
-                  final fix = await Geolocator.getCurrentPosition(
-                    locationSettings: const LocationSettings(timeLimit: Duration(seconds: 18)));
+                  final fix = await currentDevicePosition();
                   final point = LatLng(fix.latitude, fix.longitude);
                   final matched = await suggestedMarketArea(point.latitude, point.longitude);
                   if (sheet.mounted) Navigator.pop(sheet, (area: matched, point: point));
@@ -648,12 +644,7 @@ class _MarketMapExplorerState extends State<_MarketMapExplorer> {
     if (locating || searching) return;
     setState(() => locating = true);
     try {
-      if (!kIsWeb && await Geolocator.checkPermission() == LocationPermission.denied) {
-        await Geolocator.requestPermission();
-      }
-      final fix = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(timeLimit: Duration(seconds: 18)),
-      );
+      final fix = await currentDevicePosition();
       if (!mounted) return;
       moveTo(LatLng(fix.latitude, fix.longitude), 'Vị trí hiện tại');
     } catch (failure, trace) { reportPassyError(failure, trace, 'market_home:659');

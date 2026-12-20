@@ -598,9 +598,7 @@ extension FirstVisitLocation on _Home {
   Future<void> requestFirstVisitLocation() async {
     try {
       if (!mounted) return;
-      final fix = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(timeLimit: Duration(seconds: 18)),
-      );
+      final fix = await currentDevicePosition();
       if (!mounted) return;
       setState(() {
         firstVisitPosition = LatLng(fix.latitude, fix.longitude);

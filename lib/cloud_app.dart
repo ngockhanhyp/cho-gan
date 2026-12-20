@@ -36,6 +36,7 @@ import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.d
 
 import 'place_search.dart';
 import 'error_report.dart';
+import 'device_location.dart';
 import 'package:sentry_flutter/sentry_flutter.dart' show Sentry, SentryNavigatorObserver;
 import 'passy_text.dart';
 import 'data/chat_repository.dart';
