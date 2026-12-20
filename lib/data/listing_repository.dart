@@ -32,7 +32,8 @@ class MarketQuery {
   /// 'gift', 'sale' or empty for both.
   final String saleMode;
 
-  /// 'low' (cheapest first), 'high' (most expensive first) or empty (newest).
+  /// 'low' (cheapest first), 'high' (most expensive first), 'newest', or
+  /// empty: best match first when there is a search term, otherwise newest.
   final String sort;
 }
 
@@ -41,8 +42,9 @@ class ListingRepository {
   ListingRepository(this._client);
   final SupabaseClient _client;
 
-  /// One page of the feed, newest first, with map pins attached. Pass the last
-  /// row of the previous page as [after] to continue.
+  /// One page of the feed with map pins attached. With a search term rows
+  /// carry `_score` (higher is a closer match; near matches with a typo are
+  /// included). Pass the last row of the previous page as [after] to continue.
   Future<List<Map<String, dynamic>>> marketPage(MarketQuery query,
       {Map<String, dynamic>? after, int size = 60}) async {
     final result = await _client.rpc('market_feed', params: {
@@ -55,6 +57,7 @@ class ListingRepository {
       'page_size': size,
       'sort': query.sort,
       'before_price': after?['price'],
+      'before_score': after?['_score'],
     }) as List;
     return [for (final row in result) Map<String, dynamic>.from(row as Map)];
   }

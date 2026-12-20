@@ -36,6 +36,7 @@ import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.d
 
 import 'place_search.dart';
 import 'error_report.dart';
+import 'package:sentry_flutter/sentry_flutter.dart' show Sentry, SentryNavigatorObserver;
 import 'passy_text.dart';
 import 'data/chat_repository.dart';
 import 'data/listing_repository.dart';
@@ -453,6 +454,7 @@ class ChoGan extends StatelessWidget {
       GlobalCupertinoLocalizations.delegate,
     ],
     debugShowCheckedModeBanner: false,
+    navigatorObservers: [if (Sentry.isEnabled) SentryNavigatorObserver()],
     theme: appTheme(),
     builder: (context, child) => ColoredBox(color: Colors.white, child: child!),
     onGenerateInitialRoutes: kIsWeb && isListingAddress(browserListingRoute(Uri.base))
@@ -693,7 +695,7 @@ class _Home extends State<Home> {
         'Tất cả' => '',
         _ => 'sale',
       },
-      sort: marketSort == 'low' || marketSort == 'high' ? marketSort : '',
+      sort: marketSort == 'low' || marketSort == 'high' || marketSort == 'newest' ? marketSort : '',
     ),
     after: after,
     size: size,
@@ -701,8 +703,16 @@ class _Home extends State<Home> {
 
   void _showListings() {
     final merged = {for (final row in [..._feedRows, ..._nationwideRows, ..._ownRows]) row['id']: row};
+    // A search shows the closest matches first, as the server ranked them.
+    final ranked = search.trim().isNotEmpty && marketSort == 'default';
     final ordered = merged.values.toList()
-      ..sort((a, b) => ('${b['created_at']}').compareTo('${a['created_at']}'));
+      ..sort((a, b) {
+        if (ranked) {
+          final byScore = ((b['_score'] as num?) ?? 0).compareTo((a['_score'] as num?) ?? 0);
+          if (byScore != 0) return byScore;
+        }
+        return ('${b['created_at']}').compareTo('${a['created_at']}');
+      });
     setState(() {
       listings = ordered;
       loading = false;
@@ -1100,7 +1110,9 @@ class _Home extends State<Home> {
                   (transactionFilter == 'Cho tặng'
                       ? listingIsGift(x)
                       : !listingIsGift(x))) &&
-              passyMatches(x['title'].toString(), search) &&
+              // Rows the server matched for this search may differ by a typo.
+              (passyMatches(x['title'].toString(), search) ||
+                  (x['_score'] != null && search.trim().isNotEmpty)) &&
               x['status'] != 'hidden',
         )
         .toList());

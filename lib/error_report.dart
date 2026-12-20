@@ -5,17 +5,26 @@ import 'package:flutter/foundation.dart';
 /// One error Passy noticed. Messages are trimmed and stripped of email
 /// addresses and phone numbers before they are kept or handed to a sink.
 class PassyErrorRecord {
-  PassyErrorRecord(this.at, this.context, this.type, this.message, this.stack);
+  PassyErrorRecord(this.at, this.context, this.type, this.message, this.stack,
+      {this.error, this.stackTrace});
   final DateTime at;
   final String context, type, message;
   final String? stack;
+
+  /// The original error and stack, for an error-tracking sink. The tracker
+  /// scrubs the text again before anything leaves the device.
+  final Object? error;
+  final StackTrace? stackTrace;
+
+  /// Uncaught errors, which error trackers already capture on their own.
+  bool get uncaught => context == 'flutter' || context == 'uncaught';
 
   @override
   String toString() => 'PassyError[$context] $type: $message';
 }
 
-/// Receives each error, for example to forward it to an error-tracking
-/// service. Left empty until such a service is chosen.
+/// Receives each error and forwards it to the error-tracking service
+/// (Sentry, set up in passy_sentry.dart). Empty in tests and debug builds.
 void Function(PassyErrorRecord record)? passyErrorSink;
 
 /// The most recent errors, newest last, for diagnostics screens and tests.
@@ -43,7 +52,8 @@ void reportPassyError(Object error, [StackTrace? stack, String context = 'app'])
     if (_seen.length > 200) _seen.clear();
     _seen[key] = now;
     final record = PassyErrorRecord(now, context, type, message,
-        stack == null ? null : scrubPassyErrorText(stack.toString().split('\n').take(8).join('\n')));
+        stack == null ? null : scrubPassyErrorText(stack.toString().split('\n').take(8).join('\n')),
+        error: error, stackTrace: stack);
     passyRecentErrors.add(record);
     if (passyRecentErrors.length > 50) passyRecentErrors.removeAt(0);
     // Visible in the browser console and in Android logcat (tag flutter).
