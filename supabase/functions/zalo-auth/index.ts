@@ -68,14 +68,22 @@ async function exchangeCode(code: string, verifier: string): Promise<string> {
   return data.access_token;
 }
 
+// Graph API của Zalo đòi appsecret_proof = HMAC-SHA256(khóa bí mật, access_token), dạng hex.
+async function appSecretProof(accessToken: string) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(APP_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(accessToken));
+  return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function fetchProfile(accessToken: string): Promise<ZaloProfile> {
   const res = await fetch('https://graph.zalo.me/v2.0/me?fields=id,name,picture', {
-    headers: { 'access_token': accessToken },
+    headers: { 'access_token': accessToken, 'appsecret_proof': await appSecretProof(accessToken) },
   });
   const data = await res.json().catch(() => ({}));
   const id = data?.id == null ? '' : String(data.id);
   if (!res.ok || !/^[0-9]{1,32}$/.test(id) || (data.error && data.error !== 0)) {
-    console.error('zalo_profile_failed', res.status, data?.error ?? '');
+    console.error('zalo_profile_failed', res.status, data?.error ?? '', String(data?.message ?? '').slice(0, 120));
     throw new Error('zalo_profile_failed');
   }
   const name = typeof data.name === 'string' ? data.name.trim().slice(0, 80) : '';
