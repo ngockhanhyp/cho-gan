@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'error_report.dart';
+import 'passy_navigation_observer.dart';
 import 'supabase_config.dart';
 
 /// Sentry project bsh-hh/passy. A DSN only lets an app send events, so it is
@@ -49,6 +50,7 @@ Future<void> startPassySentry(Uri entry) async {
     reportPassyError(error, stack, 'sentry:init');
     return;
   }
+  PassyNavigatorObserver.delegate = SentryNavigatorObserver();
   // Errors Passy recovered from go to Sentry too; uncaught ones Sentry
   // captures itself from now on, so they are not sent twice.
   passyErrorSink = (record) {

@@ -7,7 +7,7 @@ import 'cloud_app.dart';
 import 'error_report.dart';
 import 'i18n.dart';
 import 'locale_url_stub.dart' if (dart.library.js_interop) 'locale_url_web.dart';
-import 'passy_sentry.dart';
+import 'passy_sentry.dart' deferred as tracking;
 import 'listing_url_strategy_stub.dart'
     if (dart.library.js_interop) 'listing_url_strategy_web.dart';
 import 'social_auth.dart';
@@ -33,6 +33,13 @@ Future<void> main() async {
   runApp(ChoGan(authMessage: callbackMessage));
   // Error tracking downloads its own script, so it starts once the first
   // screen is on show instead of holding the loading screen.
-  unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized
-      .then((_) => startPassySentry(entry)));
+  // Its code is a separate download, fetched only after that too.
+  unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) async {
+    try {
+      await tracking.loadLibrary();
+      await tracking.startPassySentry(entry);
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'sentry:load');
+    }
+  }));
 }
