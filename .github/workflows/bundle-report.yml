@@ -5,7 +5,7 @@ on:
     branches: ['claude/project-thread-dj9ptu']
     paths:
       - 'lib/**'
-      - 'tool/web-speed/bundle-report.mjs'
+      - 'tool/bundle-report.mjs'
       - '.github/workflows/bundle-report.yml'
 
 permissions:
@@ -30,4 +30,4 @@ jobs:
       - run: |
           for f in build/web/*.js; do echo "$(basename "$f") raw=$(stat -c%s "$f") gzip=$(gzip -c "$f" | wc -c)"; done | tee sizes.txt
           echo "::notice title=js sizes::$(grep main sizes.txt | sed ':a;N;$!ba;s/\n/%0A/g')"
-      - run: node tool/web-speed/bundle-report.mjs build/web/main.dart.js.info.json
+      - run: node tool/bundle-report.mjs build/web/main.dart.js.info.json
