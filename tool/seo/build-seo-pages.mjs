@@ -7,7 +7,7 @@
 //   --noindex  for the /test/ preview: every page gets noindex and no sitemap is written.
 //   --fixture <file.json>  use saved listings instead of calling Supabase (for offline checks).
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildFeedThumbnails } from './feed-thumbnails.mjs';
@@ -55,6 +55,39 @@ const appScripts = existsSync(indexFile)
       .filter((tag) => !tag.includes('story-entry.js')).join('\n  ')
   : '';
 const base = new URL(SITE).pathname;
+
+// First-load speed: the app's main script is requested together with the page
+// instead of only after flutter_bootstrap.js has run, and the connections the
+// app needs first (drawing engine, fonts, data) are opened early. This runs
+// before anything reads Supabase, so it applies even if the pages below fail.
+const mainScript = (() => {
+  try {
+    const files = readdirSync(OUT);
+    return files.find((f) => /^main\.[\w-]+\.dart\.js$/.test(f)) || (files.includes('main.dart.js') ? 'main.dart.js' : null);
+  } catch (_) { return null; }
+})();
+const speedHead = [
+  mainScript && `<link rel="preload" href="${mainScript}" as="script">`,
+  '<link rel="preconnect" href="https://www.gstatic.com" crossorigin>',
+  '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
+  `<link rel="preconnect" href="${new URL(SUPABASE_URL).origin}" crossorigin>`,
+].filter(Boolean).join('\n  ');
+function addSpeedHead(html) {
+  if (html.includes('data-passy-speed')) return html;
+  const story = html.match(/<script src="story-entry\.js[^"]*"><\/script>/);
+  if (story && mainScript) {
+    // The home page first sends new visitors to the introduction, so the
+    // main script is only requested once that check has let the visit through.
+    const preload = `<script data-passy-speed>(function(){var l=document.createElement('link');l.rel='preload';l.as='script';l.href=${JSON.stringify(mainScript)};document.head.appendChild(l);})();</script>`;
+    const connect = speedHead.split('\n  ').filter((tag) => !tag.includes('rel="preload"')).join('\n  ');
+    return html.replace(story[0], `${story[0]}\n  ${preload}\n  ${connect}`);
+  }
+  return html.replace(/<meta charset="UTF-8">/i, `<meta charset="UTF-8">\n  <meta name="passy-speed" content="1" data-passy-speed>\n  ${speedHead}`);
+}
+for (const name of ['index.html', '404.html']) {
+  const file = join(OUT, name);
+  if (existsSync(file)) writeFileSync(file, addSpeedHead(readFileSync(file, 'utf8')));
+}
 const write = (rel, html) => { const f = join(OUT, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, html); };
 
 // Ward name -> province, from lib/vietnam_areas.dart, for areas saved without a province ("Cầu Giấy").
@@ -110,7 +143,7 @@ function page({ path, title, description, image, body, jsonld = [], type = 'webs
 <html lang="vi"${type === 'product' ? ' data-passy-listing' : ''}>
 <head>
   <meta charset="UTF-8">
-  ${type === 'product' ? `<base href="${esc(base)}">` : ''}
+  ${type === 'product' ? `<base href="${esc(base)}">\n  ${speedHead}` : ''}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}">
