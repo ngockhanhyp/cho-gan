@@ -76,18 +76,27 @@ async function appSecretProof(accessToken: string) {
   return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function fetchProfile(accessToken: string): Promise<ZaloProfile> {
-  const res = await fetch('https://graph.zalo.me/v2.0/me?fields=id,name,picture', {
+async function graphMe(accessToken: string, fields: string) {
+  const res = await fetch(`https://graph.zalo.me/v2.0/me?fields=${fields}`, {
     headers: { 'access_token': accessToken, 'appsecret_proof': await appSecretProof(accessToken) },
   });
   const data = await res.json().catch(() => ({}));
-  const id = data?.id == null ? '' : String(data.id);
-  if (!res.ok || !/^[0-9]{1,32}$/.test(id) || (data.error && data.error !== 0)) {
-    console.error('zalo_profile_failed', res.status, data?.error ?? '', String(data?.message ?? '').slice(0, 120));
-    throw new Error('zalo_profile_failed');
+  if (!res.ok || (data.error && data.error !== 0)) {
+    console.error('zalo_graph_failed', fields, res.status, data?.error ?? '', String(data?.message ?? '').replace(/[0-9.]{7,}/g, '').slice(0, 120));
+    return null;
   }
-  const name = typeof data.name === 'string' ? data.name.trim().slice(0, 80) : '';
-  const picture = typeof data?.picture?.data?.url === 'string' ? data.picture.data.url : null;
+  return data;
+}
+
+// Zalo giới hạn tên và ảnh khi máy chủ gọi từ ngoài Việt Nam (máy chủ Supabase ở nước ngoài),
+// nên chỉ mã id là bắt buộc; tên và ảnh lấy được thì dùng, không thì để trống.
+async function fetchProfile(accessToken: string): Promise<ZaloProfile> {
+  const data = await graphMe(accessToken, 'id');
+  const id = data?.id == null ? '' : String(data.id);
+  if (!/^[0-9]{1,32}$/.test(id)) throw new Error('zalo_profile_failed');
+  const extra = await graphMe(accessToken, 'name,picture');
+  const name = typeof extra?.name === 'string' ? extra.name.trim().slice(0, 80) : '';
+  const picture = typeof extra?.picture?.data?.url === 'string' ? extra.picture.data.url : null;
   return { id, name, picture };
 }
 
