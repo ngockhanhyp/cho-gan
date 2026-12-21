@@ -73,3 +73,13 @@ jobs:
       - name: Live /test/ site, home
         continue-on-error: true
         run: node tool/web-speed/measure.mjs "live home" https://passy.id.vn/test/ 3
+
+      - name: What is inside main.dart.js
+        continue-on-error: true
+        run: |
+          ls -la "$RUNNER_TEMP/before"/*.js "$RUNNER_TEMP/after"/*.js | awk '{print $5, $9}' > "$RUNNER_TEMP/sizes.txt"
+          for d in before after; do for f in "$RUNNER_TEMP/$d"/*.js; do echo "$d $(basename "$f") raw=$(stat -c%s "$f") gzip=$(gzip -c "$f" | wc -c)"; done; done > "$RUNNER_TEMP/sizes.txt"
+          echo "::notice title=js sizes::$(sed ':a;N;$!ba;s/\n/%0A/g' "$RUNNER_TEMP/sizes.txt")"
+          echo "::notice title=bootstrap canvaskit::$(grep -o '.\{160\}chromium.\{220\}' "$RUNNER_TEMP/after/flutter_bootstrap.js" | head -3 | sed ':a;N;$!ba;s/\n/%0A/g' | sed 's/%/%25/g')"
+          flutter build web --release --base-href /test/ --dump-info
+          node tool/web-speed/bundle-report.mjs build/web/main.dart.js.info.json

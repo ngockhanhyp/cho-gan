@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -14,19 +16,23 @@ import 'supabase_config.dart';
 Future<void> main() async {
   configureListingUrlStrategy();
   WidgetsFlutterBinding.ensureInitialized();
-  await runPassyWithSentry(_start);
-}
-
-Future<void> _start() async {
   installPassyErrorHandlers();
-  await PassyLocale.initialize();
   final entry = Uri.base;
   final callbackMessage = socialCallbackMessage(entry);
-  await Supabase.initialize(
-    url: passySupabaseUrl,
-    publishableKey: passySupabasePublishableKey,
-  );
+  // The language and the saved sign-in are both read from this device, so
+  // they load side by side and the first screen already knows who is signed
+  // in (no guest screen flashes before an account appears).
+  await Future.wait([
+    PassyLocale.initialize(),
+    Supabase.initialize(
+      url: passySupabaseUrl,
+      publishableKey: passySupabasePublishableKey,
+    ),
+  ]);
   if (Supabase.instance.client.auth.currentSession != null) protectPassyOAuthBack(entry);
-  sendPassySentryTestError(entry);
   runApp(ChoGan(authMessage: callbackMessage));
+  // Error tracking downloads its own script, so it starts once the first
+  // screen is on show instead of holding the loading screen.
+  unawaited(WidgetsBinding.instance.waitUntilFirstFrameRasterized
+      .then((_) => startPassySentry(entry)));
 }
