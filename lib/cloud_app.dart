@@ -39,6 +39,7 @@ import 'error_report.dart';
 import 'device_location.dart';
 import 'passy_text.dart';
 import 'passy_navigation_observer.dart';
+import 'passy_localizations.dart';
 import 'admin_chat_model.dart';
 import 'data/chat_repository.dart';
 import 'data/listing_repository.dart';
@@ -450,11 +451,7 @@ class ChoGan extends StatelessWidget {
     title: 'Passy',
     locale: activeLocale,
     supportedLocales: const [Locale('vi'), Locale('en'), Locale('ko')],
-    localizationsDelegates: const [
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
+    localizationsDelegates: passyLocalizationsDelegates,
     debugShowCheckedModeBanner: false,
     navigatorObservers: [PassyNavigatorObserver()],
     theme: appTheme(),
