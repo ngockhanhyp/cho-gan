@@ -11,6 +11,7 @@ class OwnerConsole extends StatefulWidget {
 
 class _OwnerConsoleState extends State<OwnerConsole> {
   String section = 'Tin đăng', query = '', reason = '';
+  String memberSort = 'newest';
   String? thread;
   int page = 0;
   late Future<List<dynamic>> rows;
@@ -34,6 +35,17 @@ class _OwnerConsoleState extends State<OwnerConsole> {
 
   Future<List<dynamic>> fetch() async {
     if (uid == null || !(allowedSections.contains(section) || (section == 'Tin nhắn' && can('messages.read')))) return [];
+    if (section == 'Thành viên') {
+      try {
+        final members = [for (final x in await db.rpc('staff_member_list', params: {
+          'search_term': query, 'sort_key': memberSort, 'page_no': page}) as List) Map<String, dynamic>.from(x as Map)];
+        people = {for (final x in members) '${x['row_id']}': {'avatar': x['avatar'], 'suspended': x['suspended']}};
+        return members;
+      } catch (failure, trace) {
+        // Bản chưa có hàm mới: quay về danh sách cũ.
+        reportPassyError(failure, trace, 'owner_console:member_list');
+      }
+    }
     final list = List.from(await db.rpc('owner_console', params: {
       'section': section, 'page_no': page, 'target': thread,
       'reason': reason, 'search_term': query,
@@ -68,6 +80,32 @@ class _OwnerConsoleState extends State<OwnerConsole> {
 
   Map<String, String> thumbs = {};
   Map<String, dynamic> people = {}, convs = {};
+
+  static const memberSorts = {
+    'newest': 'Mới tham gia', 'oldest': 'Tham gia lâu nhất', 'name_asc': 'Tên A–Z', 'name_desc': 'Tên Z–A',
+    'email': 'Email A–Z', 'listings': 'Nhiều tin nhất', 'active': 'Hoạt động gần đây', 'signin': 'Đăng nhập gần đây',
+  };
+
+  static String memberDate(Object? iso) {
+    final d = DateTime.tryParse('${iso ?? ''}')?.toUtc().add(const Duration(hours: 7));
+    return d == null ? '' : '${d.day}/${d.month}/${d.year}';
+  }
+
+  Widget memberSubtitle(Map row) {
+    final facts = [
+      'Tham gia ${memberDate(row['created_at'])}',
+      '${row['listings'] ?? 0} tin',
+      if (row['last_active'] != null) 'Hoạt động ${memberDate(row['last_active'])}',
+      if (row['is_staff'] == true) 'Nhân sự',
+      if (row['suspended'] == true) 'Đang bị khóa',
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if ('${row['email'] ?? ''}'.isNotEmpty) SelectableText('${row['email']}',
+        style: const TextStyle(color: ink, fontWeight: FontWeight.w500)),
+      if ('${row['detail'] ?? ''}'.isNotEmpty) Text('${row['detail']}'),
+      Text(facts.join(' · '), style: const TextStyle(fontSize: 12, color: muted)),
+    ]);
+  }
 
   void refresh() => setState(() => rows = fetch());
   void select(String value) {
@@ -309,9 +347,20 @@ class _OwnerConsoleState extends State<OwnerConsole> {
             const SizedBox(height: 12),
             if (thread == null) TextFormField(
               key: ValueKey(section), initialValue: query,
-              decoration: const InputDecoration(labelText: 'Tìm kiếm', suffixIcon: Icon(Icons.search)),
+              decoration: InputDecoration(
+                labelText: section == 'Thành viên' ? 'Tìm theo tên, email hoặc khu vực' : 'Tìm kiếm',
+                suffixIcon: const Icon(Icons.search)),
               textInputAction: TextInputAction.search,
               onFieldSubmitted: (v) { query = v.trim(); page = 0; refresh(); },
+            ),
+            if (thread == null && section == 'Thành viên') Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                const Text('Sắp xếp:', style: TextStyle(color: muted)),
+                for (final s in memberSorts.entries) ChoiceChip(
+                  label: Text(s.value), selected: memberSort == s.key,
+                  onSelected: (_) { memberSort = s.key; page = 0; refresh(); }),
+              ]),
             ),
             if (thread != null) const ListTile(title: Text('Tin nhắn · mới nhất trước')),
             for (final row in entries) ListTile(
@@ -322,8 +371,10 @@ class _OwnerConsoleState extends State<OwnerConsole> {
                 : section == 'Hội thoại' && convs['${row['row_id']}'] != null ? ClipRRect(borderRadius: BorderRadius.circular(8),
                     child: ListingImage(path: '${((convs['${row['row_id']}'] as Map)['listing'] as Map)['image_path'] ?? ''}', size: 56))
                 : null,
-              title: Text(row['label']),
-              subtitle: section == 'Thành viên' && (people['${row['row_id']}'] as Map?)?['suspended'] == true
+              title: Text('${row['label'] ?? 'Chưa đặt tên'}'),
+              subtitle: section == 'Thành viên' && row.containsKey('email')
+                  ? memberSubtitle(row)
+                  : section == 'Thành viên' && (people['${row['row_id']}'] as Map?)?['suspended'] == true
                   ? Text('${row['detail'] ?? ''} · Đang bị khóa')
                   : section == 'Hội thoại' && convs['${row['row_id']}'] != null
                     ? Text('${row['detail'] ?? ''} · ${(convs['${row['row_id']}'] as Map)['message_count']} tin nhắn')
