@@ -11,6 +11,7 @@ import 'supabase_config.dart' show stagingBuild;
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'admin_report_model.dart';
 import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'package:http/http.dart' as http;

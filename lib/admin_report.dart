@@ -703,9 +703,9 @@ class _SparkPainter extends CustomPainter {
     final max = values.fold<num>(0, (a, b) => math.max(a, b)).toDouble();
     final dx = size.width / (values.length - 1);
     double y(num v) => size.height - (max == 0 ? 0 : v / max * (size.height - 2)) - 1;
-    final path = Path()..moveTo(0, y(values.first));
+    final path = ui.Path()..moveTo(0, y(values.first));
     for (var i = 1; i < values.length; i++) { path.lineTo(dx * i, y(values[i])); }
-    final fill = Path.from(path)..lineTo(size.width, size.height)..lineTo(0, size.height)..close();
+    final fill = ui.Path.from(path)..lineTo(size.width, size.height)..lineTo(0, size.height)..close();
     canvas.drawPath(fill, Paint()..color = color.withValues(alpha: .12));
     canvas.drawPath(path, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2..strokeJoin = StrokeJoin.round);
   }
@@ -788,7 +788,7 @@ class _LineChartPainter extends CustomPainter {
       if (v.isEmpty) continue;
       final dx = v.length == 1 ? 0.0 : plot.width / (v.length - 1);
       Offset p(int i) => Offset(plot.left + dx * i, plot.bottom - plot.height * v[i] / max);
-      final path = Path()..moveTo(p(0).dx, p(0).dy);
+      final path = ui.Path()..moveTo(p(0).dx, p(0).dy);
       for (var i = 1; i < v.length; i++) { path.lineTo(p(i).dx, p(i).dy); }
       canvas.drawPath(path, Paint()..color = s.$2..style = PaintingStyle.stroke..strokeWidth = 2.2..strokeJoin = StrokeJoin.round);
       if (v.length <= 16) {
