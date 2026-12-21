@@ -18,9 +18,10 @@ class _AdminGroup {
 const _adminGroups = [
   _AdminGroup('', [
     _AdminItem('overview', 'Tổng quan', Icons.space_dashboard_outlined, null),
+    _AdminItem('analytics', 'Báo cáo quản trị', Icons.insights_outlined, 'analytics.view', hint: 'Số liệu tăng trưởng để họp và ra quyết định'),
   ]),
   _AdminGroup('Vận hành', [
-    _AdminItem('reports', 'Báo cáo', Icons.flag_outlined, 'reports.handle', hint: 'Xử lý báo cáo vi phạm'),
+    _AdminItem('reports', 'Báo cáo vi phạm', Icons.flag_outlined, 'reports.handle', hint: 'Xử lý báo cáo vi phạm'),
     _AdminItem('consignments', 'Ký gửi', Icons.fact_check_outlined, 'consignments.handle', hint: 'Duyệt và theo dõi đơn ký gửi'),
     _AdminItem('donations', 'Quyên góp', Icons.volunteer_activism_outlined, 'donations.manage', hint: 'Điều phối đóng góp'),
     _AdminItem('warehouses', 'Điểm tiếp nhận', Icons.warehouse_outlined, 'consignments.warehouses', hint: 'Kho nhận đồ ký gửi'),
@@ -85,6 +86,7 @@ class _AdminShellState extends State<AdminShell> {
   Widget content() {
     final key = ValueKey(current);
     return switch (current) {
+      'analytics' => AdminReportPage(key: key),
       'reports' => ModerationPage(key: key, embedded: true),
       'consignments' => ConsignmentPage(key: key, staffQueue: true, adminPanel: true),
       'donations' => DonationPage(key: key, manage: true, embedded: true),
@@ -330,7 +332,8 @@ class _AdminOverviewState extends State<_AdminOverview> {
       if (s.can('consignments.handle')) stat('Đơn ký gửi chờ duyệt', '${s.pendingConsignments}', Icons.fact_check_outlined, to: 'consignments', alert: s.pendingConsignments > 0),
     ];
     final tools = <(String, String, IconData)>[
-      ('reports', 'Báo cáo', Icons.flag_outlined),
+      ('analytics', 'Báo cáo quản trị', Icons.insights_outlined),
+      ('reports', 'Báo cáo vi phạm', Icons.flag_outlined),
       ('consignments', 'Ký gửi', Icons.fact_check_outlined),
       ('donations', 'Quyên góp', Icons.volunteer_activism_outlined),
       ('listings', 'Tin đăng', Icons.inventory_2_outlined),
