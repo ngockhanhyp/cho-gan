@@ -1,0 +1,75 @@
+name: Measure web first load
+
+# Builds the web app as the /test/ deploy does, before and after a change, and
+# measures a cold first visit on a throttled phone profile. Results show as
+# notes on the run and in its summary.
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'web/index.html'
+      - 'web/flutter_bootstrap.js'
+      - 'tool/seo/**'
+      - 'tool/web-speed/**'
+      - '.github/workflows/web-speed.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-speed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install the measuring browser driver
+        run: |
+          mkdir -p "$RUNNER_TEMP/pptr"
+          npm install --prefix "$RUNNER_TEMP/pptr" --no-audit --no-fund puppeteer-core@24 >/dev/null
+          echo "PUPPETEER_DIR=$RUNNER_TEMP/pptr" >> "$GITHUB_ENV"
+          echo "CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+
+      - name: Build this commit
+        run: bash tool/web-speed/build-like-deploy.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/after" http://127.0.0.1:8082/test/ "$RUNNER_TEMP/thumbs"
+
+      - name: Build staging for comparison
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base-src" origin/staging
+          cp tool/web-speed/build-like-deploy.sh "$RUNNER_TEMP/build.sh"
+          bash "$RUNNER_TEMP/build.sh" "$RUNNER_TEMP/base-src" "$RUNNER_TEMP/before" http://127.0.0.1:8081/test/ "$RUNNER_TEMP/thumbs"
+
+      - name: Start local servers
+        run: |
+          nohup node tool/web-speed/serve.mjs "$RUNNER_TEMP/before" 8081 > "$RUNNER_TEMP/before.log" 2>&1 &
+          nohup node tool/web-speed/serve.mjs "$RUNNER_TEMP/after" 8082 > "$RUNNER_TEMP/after.log" 2>&1 &
+          sleep 2
+          item="$(ls "$RUNNER_TEMP/before/do" | grep -E '^[0-9a-f-]{36}$' | head -1)"
+          echo "ITEM=$item" >> "$GITHUB_ENV"
+          curl -sf -o /dev/null http://127.0.0.1:8081/test/ && curl -sf -o /dev/null http://127.0.0.1:8082/test/
+
+      - name: Staging today, home
+        run: node tool/web-speed/measure.mjs "before home" http://127.0.0.1:8081/test/ 3
+      - name: This commit, home
+        run: node tool/web-speed/measure.mjs "after home" http://127.0.0.1:8082/test/ 3
+      - name: Staging today, listing page
+        run: node tool/web-speed/measure.mjs "before listing" "http://127.0.0.1:8081/test/do/$ITEM/" 3
+      - name: This commit, listing page
+        run: node tool/web-speed/measure.mjs "after listing" "http://127.0.0.1:8082/test/do/$ITEM/" 3
+      - name: Live /test/ site, home
+        continue-on-error: true
+        run: node tool/web-speed/measure.mjs "live home" https://passy.id.vn/test/ 3
