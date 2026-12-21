@@ -38,8 +38,9 @@ import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.d
 import 'place_search.dart';
 import 'error_report.dart';
 import 'device_location.dart';
-import 'package:sentry_flutter/sentry_flutter.dart' show Sentry, SentryNavigatorObserver;
 import 'passy_text.dart';
+import 'passy_navigation_observer.dart';
+import 'passy_localizations.dart';
 import 'admin_chat_model.dart';
 import 'data/chat_repository.dart';
 import 'data/listing_repository.dart';
@@ -451,13 +452,9 @@ class ChoGan extends StatelessWidget {
     title: 'Passy',
     locale: activeLocale,
     supportedLocales: const [Locale('vi'), Locale('en'), Locale('ko')],
-    localizationsDelegates: const [
-      GlobalMaterialLocalizations.delegate,
-      GlobalWidgetsLocalizations.delegate,
-      GlobalCupertinoLocalizations.delegate,
-    ],
+    localizationsDelegates: passyLocalizationsDelegates,
     debugShowCheckedModeBanner: false,
-    navigatorObservers: [if (Sentry.isEnabled) SentryNavigatorObserver()],
+    navigatorObservers: [PassyNavigatorObserver()],
     theme: appTheme(),
     builder: (context, child) => ColoredBox(color: Colors.white, child: child!),
     onGenerateInitialRoutes: kIsWeb && isListingAddress(browserListingRoute(Uri.base))

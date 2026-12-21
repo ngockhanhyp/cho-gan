@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'error_report.dart';
+import 'passy_navigation_observer.dart';
 import 'supabase_config.dart';
 
 /// Sentry project bsh-hh/passy. A DSN only lets an app send events, so it is
@@ -23,36 +24,49 @@ const _release = String.fromEnvironment('PASSY_SENTRY_RELEASE');
 String get passySentryEnvironment =>
     passySupabaseUrl == stagingUrl ? 'staging' : 'production';
 
-/// Starts Sentry, then runs the app. Debug runs and builds with an empty DSN
-/// start the app without it.
-Future<void> runPassyWithSentry(FutureOr<void> Function() appRunner) async {
-  if (passySentryDsn.isEmpty || kDebugMode) {
-    await appRunner();
+/// Whether this build reports to Sentry (not in debug runs or with an empty DSN).
+bool get passySentryActive => passySentryDsn.isNotEmpty && !kDebugMode;
+
+/// Starts Sentry after the app is on screen. Errors Passy noticed before that
+/// are kept in [passyRecentErrors] and sent once Sentry is ready.
+Future<void> startPassySentry(Uri entry) async {
+  if (!passySentryActive) return;
+  final environment = passySentryEnvironment;
+  try {
+    await SentryFlutter.init((options) {
+      options.dsn = passySentryDsn;
+      options.environment = environment;
+      if (_release.isNotEmpty) options.release = _release;
+      // No IP address, user or request data; Passy adds none of its own either.
+      options.sendDefaultPii = false;
+      options.attachScreenshot = false;
+      options.attachViewHierarchy = false;
+      // A small share of page loads and navigations, to stay in the free quota.
+      options.tracesSampleRate = environment == 'production' ? 0.05 : 0.2;
+      options.beforeSend = (event, hint) => scrubPassySentryEvent(event);
+      options.beforeBreadcrumb = (crumb, hint) => scrubPassyBreadcrumb(crumb);
+    });
+  } catch (error, stack) {
+    reportPassyError(error, stack, 'sentry:init');
     return;
   }
-  final environment = passySentryEnvironment;
-  await SentryFlutter.init((options) {
-    options.dsn = passySentryDsn;
-    options.environment = environment;
-    if (_release.isNotEmpty) options.release = _release;
-    // No IP address, user or request data; Passy adds none of its own either.
-    options.sendDefaultPii = false;
-    options.attachScreenshot = false;
-    options.attachViewHierarchy = false;
-    // A small share of page loads and navigations, to stay in the free quota.
-    options.tracesSampleRate = environment == 'production' ? 0.05 : 0.2;
-    options.beforeSend = (event, hint) => scrubPassySentryEvent(event);
-    options.beforeBreadcrumb = (crumb, hint) => scrubPassyBreadcrumb(crumb);
-  }, appRunner: () async {
-    // Errors Passy recovered from go to Sentry too; uncaught ones Sentry
-    // already captures itself, so they are not sent twice.
-    passyErrorSink = (record) {
-      if (record.uncaught || record.error == null) return;
-      unawaited(Sentry.captureException(record.error, stackTrace: record.stackTrace,
-          withScope: (scope) => scope.setTag('passy.context', record.context)));
-    };
-    await appRunner();
-  });
+  PassyNavigatorObserver.delegate = SentryNavigatorObserver();
+  // Errors Passy recovered from go to Sentry too; uncaught ones Sentry
+  // captures itself from now on, so they are not sent twice.
+  passyErrorSink = (record) {
+    if (record.uncaught || record.error == null) return;
+    _sendToSentry(record);
+  };
+  // What happened while the first screen loaded, before Sentry was running.
+  for (final record in List.of(passyRecentErrors)) {
+    if (record.error != null) _sendToSentry(record);
+  }
+  sendPassySentryTestError(entry);
+}
+
+void _sendToSentry(PassyErrorRecord record) {
+  unawaited(Sentry.captureException(record.error, stackTrace: record.stackTrace,
+      withScope: (scope) => scope.setTag('passy.context', record.context)));
 }
 
 /// Sends one test error from a staging page opened with ?sentry_test=1, so a
