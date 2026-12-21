@@ -5,9 +5,10 @@
 import { readFileSync, appendFileSync } from 'node:fs';
 
 const info = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-const units = new Map((info.outputUnits || []).map((u) => [u.id, u]));
+const units = new Map();
+for (const u of info.outputUnits || []) { units.set(String(u.id), u); units.set(String(u.id).split('/').pop(), u); }
 const libs = Object.values(info.elements?.library || {});
-const main = [...units.values()].find((u) => u.name === 'main' || !u.imports?.length) || {};
+const main = [...units.values()].find((u) => u.name === 'main') || { name: 'main' };
 const group = (uri) => {
   if (!uri) return '?';
   if (uri.startsWith('package:')) return uri.split('/')[0];
@@ -29,14 +30,16 @@ for (const kind of kinds) {
       p = info.elements[k]?.[id]?.parent;
     }
     if (!lib) continue;
-    const unit = e.outputUnit ? units.get(e.outputUnit.split('/').pop())?.name ?? e.outputUnit : 'main';
+    const unitObj = e.outputUnit ? (units.get(String(e.outputUnit)) || units.get(String(e.outputUnit).split('/').pop())) : null;
+    const unit = unitObj ? unitObj.name : 'main';
     const key = `${unit === main.name ? 'main' : unit}|${group(lib.canonicalUri)}`;
     if (kind === 'function' || kind === 'field' || kind === 'constant') byGroup.set(key, (byGroup.get(key) || 0) + (e.size || 0));
   }
 }
+console.log('sample', JSON.stringify(Object.values(info.elements.function||{})[0]).slice(0,300), JSON.stringify((info.outputUnits||[])[0]).slice(0,200));
 const rows = [...byGroup].sort((a, b) => b[1] - a[1]);
 const kb = (b) => Math.round(b / 1024) + ' KB';
-const unitLines = [...units.values()].map((u) => `${u.name} ${u.filename || ''} ${kb(u.size || 0)}`).join('\n');
+const unitLines = [...new Set(units.values())].map((u) => `${u.name} ${u.filename || ''} ${kb(u.size || 0)}`).join('\n');
 const mainLines = rows.filter(([k]) => k.startsWith('main|')).slice(0, 40).map(([k, v]) => `${kb(v)} ${k.slice(5)}`).join('\n');
 const text = `Output units:\n${unitLines}\n\nLargest in main.dart.js:\n${mainLines}`;
 console.log(text);

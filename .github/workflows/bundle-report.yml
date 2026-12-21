@@ -1,0 +1,33 @@
+name: Web bundle report
+
+on:
+  push:
+    branches: ['claude/project-thread-dj9ptu']
+    paths:
+      - 'lib/**'
+      - 'tool/web-speed/bundle-report.mjs'
+      - '.github/workflows/bundle-report.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bundle-report-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: subosito/flutter-action@v2.23.0
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release --base-href /test/ --dump-info
+      - run: |
+          for f in build/web/*.js; do echo "$(basename "$f") raw=$(stat -c%s "$f") gzip=$(gzip -c "$f" | wc -c)"; done | tee sizes.txt
+          echo "::notice title=js sizes::$(grep main sizes.txt | sed ':a;N;$!ba;s/\n/%0A/g')"
+      - run: node tool/web-speed/bundle-report.mjs build/web/main.dart.js.info.json
