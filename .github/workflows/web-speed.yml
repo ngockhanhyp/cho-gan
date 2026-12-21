@@ -1,4 +1,5 @@
 name: Measure web first load
+# (re-run marker: l10n + sentry split)
 
 # Builds the web app as the /test/ deploy does, before and after a change, and
 # measures a cold first visit on a throttled phone profile. Results show as
