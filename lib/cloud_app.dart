@@ -32,6 +32,7 @@ import 'locale_url_stub.dart' if (dart.library.js_interop) 'locale_url_web.dart'
 import 'inbox_notifications_stub.dart' if (dart.library.js_interop) 'inbox_notifications_web.dart';
 import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
 import 'social_auth.dart';
+import 'zalo_auth.dart';
 import 'owner_export_stub.dart' if (dart.library.js_interop) 'owner_export_web.dart';
 
 import 'place_search.dart';
@@ -524,6 +525,7 @@ class _Home extends State<Home> {
   bool loading = true;
   String? error;
   StreamSubscription<AuthState>? auth;
+  StreamSubscription<String?>? zaloResults;
   /// Staff counts follow new reports and consignment requests through Realtime;
   /// role changes are picked up on return to Passy and every two minutes.
   late final staffLive = LiveRefresh(
@@ -610,6 +612,9 @@ class _Home extends State<Home> {
         if (mounted) notice(context, widget.authMessage!);
       });
     }
+    zaloResults = zaloSignInResults.stream.listen((error) {
+      if (mounted) notice(context, error ?? 'Đã đăng nhập bằng Zalo.');
+    });
     var centerAccount = db.auth.currentUser?.id;
     auth = db.auth.onAuthStateChange.listen((state) {
       if (mounted && centerAccount != db.auth.currentUser?.id) {
@@ -641,6 +646,7 @@ class _Home extends State<Home> {
   @override
   void dispose() {
     auth?.cancel();
+    zaloResults?.cancel();
     staffLive.dispose();
     inboxUpdates.dispose();
     inboxRevision.dispose();
@@ -2495,7 +2501,10 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
 class Login extends StatefulWidget {
   final Future<bool> Function(OAuthProvider provider)? socialSignIn;
   final bool showFacebook;
-  const Login({super.key, this.socialSignIn, this.showFacebook = false});
+  /// Mã ứng dụng Zalo nếu đăng nhập Zalo đã bật (mặc định hỏi hàm zalo-auth).
+  final Future<String?> Function()? zaloAppId;
+  final Future<bool> Function()? zaloSignIn;
+  const Login({super.key, this.socialSignIn, this.showFacebook = false, this.zaloAppId, this.zaloSignIn});
   @override
   State<Login> createState() => _Login();
 }
@@ -2508,6 +2517,8 @@ class _Login extends State<Login> {
   bool signup = false, busy = false;
   bool oauthPending = false;
   StreamSubscription<AuthState>? socialAuthSubscription;
+  StreamSubscription<String?>? zaloResultSubscription;
+  bool showZalo = false;
   String? message;
   String? signupArea;
   @override
@@ -2525,7 +2536,41 @@ class _Login extends State<Login> {
         setState(() { oauthPending = false; busy = false; message = socialAuthErrorMessage(error); });
       }
     });
+    zaloResultSubscription = zaloSignInResults.stream.listen((error) {
+      if (mounted && error != null) setState(() { oauthPending = false; busy = false; message = error; });
+    });
+    unawaited((widget.zaloAppId ?? fetchZaloAppId)().then((id) {
+      if (mounted && id != null) setState(() => showZalo = true);
+    }, onError: (Object _) {}));
   }
+
+  Future<void> zaloSignIn() async {
+    if (busy || oauthPending) return;
+    setState(() { busy = true; oauthPending = true; message = null; });
+    try {
+      final launched = await (widget.zaloSignIn ?? startPassyZaloSignIn)();
+      if (!mounted) return;
+      if (!launched) {
+        setState(() { oauthPending = false; message = 'Không mở được trang đăng nhập Zalo. Vui lòng thử lại.'; });
+      }
+    } catch (error) {
+      if (mounted) setState(() { oauthPending = false; message = zaloAuthErrorMessage(error); });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget zaloButton() => OutlinedButton.icon(
+    key: const ValueKey('sign-in-zalo'),
+    onPressed: busy || oauthPending ? null : zaloSignIn,
+    icon: Container(
+      width: 22, height: 22,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: const Color(0xFF0068FF), borderRadius: BorderRadius.circular(6)),
+      child: const Text('Z', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14, height: 1)),
+    ),
+    label: const PassyText('Tiếp tục với Zalo'),
+  );
 
   Future<void> socialSignIn(OAuthProvider provider) async {
     if (busy || oauthPending) return;
@@ -2555,6 +2600,7 @@ class _Login extends State<Login> {
   @override
   void dispose() {
     socialAuthSubscription?.cancel();
+    zaloResultSubscription?.cancel();
     email.dispose();
     password.dispose();
     name.dispose();
@@ -2692,6 +2738,10 @@ class _Login extends State<Login> {
               ),
               const SizedBox(height: 24),
               socialButton(OAuthProvider.google),
+              if (showZalo) ...[
+                const SizedBox(height: 12),
+                zaloButton(),
+              ],
               if (widget.showFacebook) ...[
                 const SizedBox(height: 12),
                 socialButton(OAuthProvider.facebook),

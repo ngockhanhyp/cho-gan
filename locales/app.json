@@ -1790,5 +1790,37 @@
   "Xem những dữ liệu sẽ bị xóa trước khi xác nhận.": [
     "Review what will be deleted before confirming.",
     "확인 전에 삭제할 데이터를 검토하세요."
+  ],
+  "Đã đăng nhập bằng Zalo.": [
+    "Signed in with Zalo.",
+    "Zalo로 로그인했어요."
+  ],
+  "Không mở được trang đăng nhập Zalo. Vui lòng thử lại.": [
+    "Couldn't open the Zalo sign-in page. Please try again.",
+    "Zalo 로그인 페이지를 열지 못했어요. 다시 시도해 주세요."
+  ],
+  "Bạn đã hủy đăng nhập Zalo. Có thể thử lại hoặc dùng cách khác.": [
+    "You cancelled Zalo sign-in. You can try again or use another option.",
+    "Zalo 로그인을 취소했어요. 다시 시도하거나 다른 방법을 이용해 주세요."
+  ],
+  "Đăng nhập Zalo chưa được bật. Bạn vẫn có thể dùng Google hoặc email.": [
+    "Zalo sign-in isn't turned on yet. You can still use Google or email.",
+    "Zalo 로그인이 아직 켜져 있지 않아요. Google 또는 이메일을 이용해 주세요."
+  ],
+  "Bạn đã thử quá nhiều lần. Vui lòng đợi khoảng 10 phút rồi thử lại.": [
+    "Too many attempts. Please wait about 10 minutes and try again.",
+    "시도 횟수가 너무 많아요. 10분쯤 뒤에 다시 시도해 주세요."
+  ],
+  "Tài khoản này đang bị khóa. Vui lòng liên hệ Passy để được hỗ trợ.": [
+    "This account is locked. Please contact Passy for help.",
+    "이 계정은 잠겨 있어요. Passy에 문의해 주세요."
+  ],
+  "Phiên đăng nhập Zalo đã hết hạn. Vui lòng bấm đăng nhập Zalo lại.": [
+    "The Zalo sign-in session expired. Please tap Zalo sign-in again.",
+    "Zalo 로그인 세션이 만료됐어요. Zalo 로그인을 다시 눌러 주세요."
+  ],
+  "Chưa đăng nhập được bằng Zalo. Vui lòng thử lại hoặc dùng cách khác.": [
+    "Couldn't sign in with Zalo. Please try again or use another option.",
+    "Zalo로 로그인하지 못했어요. 다시 시도하거나 다른 방법을 이용해 주세요."
   ]
 }

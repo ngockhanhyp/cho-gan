@@ -10,6 +10,8 @@ import 'listing_url_strategy_stub.dart'
     if (dart.library.js_interop) 'listing_url_strategy_web.dart';
 import 'social_auth.dart';
 import 'supabase_config.dart';
+import 'zalo_auth.dart';
+import 'zalo_return_stub.dart' if (dart.library.js_interop) 'zalo_return_web.dart';
 
 Future<void> main() async {
   configureListingUrlStrategy();
@@ -26,7 +28,22 @@ Future<void> _start() async {
     url: passySupabaseUrl,
     publishableKey: passySupabasePublishableKey,
   );
+  final zaloMessage = await _finishZaloWebReturn();
   if (Supabase.instance.client.auth.currentSession != null) protectPassyOAuthBack(entry);
   sendPassySentryTestError(entry);
-  runApp(ChoGan(authMessage: callbackMessage));
+  listenForZaloAppLinks();
+  runApp(ChoGan(authMessage: callbackMessage ?? zaloMessage));
+}
+
+/// Web: trang zalo-callback.html vừa mở lại app với kết quả Zalo.
+Future<String?> _finishZaloWebReturn() async {
+  final parameters = takeZaloWebReturn();
+  final result = parameters == null ? null : ZaloReturn.fromParameters(parameters);
+  if (result == null) return null;
+  try {
+    await completePassyZaloSignIn(result).timeout(const Duration(seconds: 25));
+    return 'Đã đăng nhập bằng Zalo.';
+  } catch (error) {
+    return zaloAuthErrorMessage(error);
+  }
 }
