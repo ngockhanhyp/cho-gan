@@ -2,10 +2,11 @@ part of 'cloud_app.dart';
 
 const _exactKey = 'passy_stage_exact_pickup';
 
-/// Exact pickup points are shown only after the seller turns them on. Until
-/// then the map shows an approximate point 150 to 250 m away.
+/// During the trial every listing keeps one fixed, exact pickup point, as the
+/// owner asked. Only a seller who turns exact points off gets an approximate
+/// point 150 to 250 m away.
 bool exactPickupPreference(Map<String, dynamic>? metadata) =>
-    metadata?[_exactKey] == true;
+    metadata?[_exactKey] != false;
 
 // Re-read before publication so an opt-out on another device is respected.
 Future<bool> readExactPickup(String uid) async {

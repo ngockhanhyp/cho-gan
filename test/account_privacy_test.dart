@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('New account defaults to approximate and only an opt-in is exact', () {
-    expect(exactPickupPreference(null), isFalse);
-    expect(exactPickupPreference({'passy_places': []}), isFalse);
+  test('New account defaults to exact and only an opt-out is approximate', () {
+    expect(exactPickupPreference(null), isTrue);
+    expect(exactPickupPreference({'passy_places': []}), isTrue);
     expect(exactPickupPreference({'passy_stage_exact_pickup': false}), isFalse);
     expect(exactPickupPreference({'passy_stage_exact_pickup': true}), isTrue);
   });
