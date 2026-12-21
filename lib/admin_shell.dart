@@ -29,7 +29,7 @@ const _adminGroups = [
   _AdminGroup('Nội dung và cộng đồng', [
     _AdminItem('listings', 'Tin đăng', Icons.inventory_2_outlined, 'listings.moderate', hint: 'Ẩn, sửa, xóa tin'),
     _AdminItem('members', 'Thành viên', Icons.people_outline, 'members.view', hint: 'Tra cứu, khóa tài khoản'),
-    _AdminItem('threads', 'Hội thoại', Icons.forum_outlined, 'messages.read', hint: 'Đọc khi có khiếu nại'),
+    _AdminItem('threads', 'Hội thoại', Icons.forum_outlined, 'messages.read', hint: 'Xem và hỗ trợ các cuộc trò chuyện'),
   ]),
   _AdminGroup('Dữ liệu', [
     _AdminItem('data', 'Dữ liệu', Icons.storage_outlined, 'data.export', hint: 'Xuất và chỉnh sửa dữ liệu'),
@@ -52,7 +52,9 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   StaffSummary? staff;
   String? error;
-  late String current = widget.initial ?? 'overview';
+  late final route = adminRoute(widget.initial);
+  late String current = route.section;
+  late String? openThread = route.thread;
 
   @override
   void initState() { super.initState(); reload(); }
@@ -74,12 +76,13 @@ class _AdminShellState extends State<AdminShell> {
   int badge(String id) => switch (id) {
     'reports' => staff?.pendingReports ?? 0,
     'consignments' => staff?.pendingConsignments ?? 0,
+    'threads' => staff?.pendingChats ?? 0,
     _ => 0,
   };
 
   void open(String id, {bool closeDrawer = false}) {
     if (closeDrawer) Navigator.of(context).pop();
-    setState(() => current = id);
+    setState(() { current = id; openThread = null; });
     reload();
   }
 
@@ -93,7 +96,7 @@ class _AdminShellState extends State<AdminShell> {
       'warehouses' => ConsignmentWarehousesPage(key: key, embedded: true),
       'listings' => OwnerConsole(key: key, embedded: true, initialSection: 'Tin đăng'),
       'members' => OwnerConsole(key: key, embedded: true, initialSection: 'Thành viên'),
-      'threads' => OwnerConsole(key: key, embedded: true, initialSection: 'Hội thoại'),
+      'threads' => AdminChatMonitor(key: key, initialThread: openThread, onUnreadChanged: reload),
       'audit' => OwnerConsole(key: key, embedded: true, initialSection: 'Nhật ký'),
       'data' => OwnerDataPage(key: key, embedded: true),
       'import' => OwnerImportPage(key: key, embedded: true),
@@ -198,6 +201,12 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
+  Widget chatBell() => IconButton(
+    tooltip: (staff?.pendingChats ?? 0) > 0 ? '${staff!.pendingChats} cuộc trò chuyện có tin mới' : 'Tin nhắn mới',
+    onPressed: () => open('threads'),
+    icon: staffCountBadge(staff?.pendingChats ?? 0, const Icon(Icons.notifications_outlined)),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (db.auth.currentUser == null) {
@@ -224,6 +233,7 @@ class _AdminShellState extends State<AdminShell> {
           Text(item.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ink)),
           if (item.hint.isNotEmpty) Text(item.hint, style: const TextStyle(fontSize: 12, color: muted)),
         ])),
+        if (staff?.can('messages.read') ?? false) chatBell(),
         IconButton(tooltip: 'Tải lại số liệu', onPressed: reload, icon: const Icon(Icons.refresh)),
       ]),
     );
@@ -239,7 +249,10 @@ class _AdminShellState extends State<AdminShell> {
       backgroundColor: soft,
       appBar: AppBar(
         title: Text(item.label),
-        actions: [IconButton(tooltip: 'Tải lại', onPressed: reload, icon: const Icon(Icons.refresh))],
+        actions: [
+          if (staff?.can('messages.read') ?? false) chatBell(),
+          IconButton(tooltip: 'Tải lại', onPressed: reload, icon: const Icon(Icons.refresh)),
+        ],
       ),
       drawer: Drawer(child: nav(drawer: true)),
       body: content(),
@@ -328,6 +341,7 @@ class _AdminOverviewState extends State<_AdminOverview> {
   Widget build(BuildContext context) {
     final s = widget.staff;
     final attention = <Widget>[
+      if (s.can('messages.read')) stat('Hội thoại có tin mới', '${s.pendingChats}', Icons.forum_outlined, to: 'threads', alert: s.pendingChats > 0),
       if (s.can('reports.handle')) stat('Báo cáo chờ xử lý', '${s.pendingReports}', Icons.flag_outlined, to: 'reports', alert: s.pendingReports > 0),
       if (s.can('consignments.handle')) stat('Đơn ký gửi chờ duyệt', '${s.pendingConsignments}', Icons.fact_check_outlined, to: 'consignments', alert: s.pendingConsignments > 0),
     ];

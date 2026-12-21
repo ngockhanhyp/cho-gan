@@ -772,6 +772,8 @@ class _Chat extends State<Chat> {
 
   Widget _messageTile(Map<String, dynamic> message, double maxWidth) {
     final mine = message['sender_id'] == actor;
+    // Tin của đội Passy: người gửi không phải người mua cũng không phải người bán.
+    final support = !widget.preview && !mine && isSupportMessage(message, widget.thread);
     final body = capitalizeOpening(message['body'] as String? ?? '');
     final meetingHint = widget.preview || actor == widget.thread['seller_id']
         ? meetingTimeFromMessage(body, DateTime.now()) : null;
@@ -814,7 +816,7 @@ class _Chat extends State<Chat> {
                     child: Text('Bày tỏ cảm xúc'),
                   ),
                 const PopupMenuItem(value: 'copy', child: Text('Sao chép')),
-                if (hasExtras && !mine)
+                if (hasExtras && !mine && !support)
                   const PopupMenuItem(
                     value: 'report',
                     child: Text('Báo cáo tin nhắn'),
@@ -833,7 +835,7 @@ class _Chat extends State<Chat> {
           Padding(
             padding: EdgeInsets.only(bottom: hasExtras ? 11 : 0),
             child: Material(
-              color: mine ? brandSoft : soft,
+              color: mine ? brandSoft : support ? const Color(0xFFE8F1FD) : soft,
               borderRadius: radius,
               child: InkWell(
                 borderRadius: radius,
@@ -845,6 +847,15 @@ class _Chat extends State<Chat> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      if (support)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 3),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.verified, size: 14, color: Color(0xFF1E6FD9)),
+                            SizedBox(width: 4),
+                            Text(supportName, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1E6FD9))),
+                          ]),
+                        ),
                       if (reply != null)
                         Container(
                           margin: const EdgeInsets.only(bottom: 5),
@@ -1198,7 +1209,7 @@ class _Chat extends State<Chat> {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
               child: PassyText(
-                widget.preview ? 'Dữ liệu mẫu chỉ lưu trong màn thử này.' : 'Passy có thể xem tin nhắn để hỗ trợ giao dịch và xử lý báo cáo.',
+                widget.preview ? 'Dữ liệu mẫu chỉ lưu trong màn thử này.' : 'Đội ngũ Passy có thể đọc hội thoại và nhắn vào đây dưới tên Passy hỗ trợ để hỗ trợ giao dịch và xử lý vi phạm.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 11, color: muted),
               ),

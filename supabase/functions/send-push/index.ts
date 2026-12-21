@@ -1,4 +1,4 @@
-// Gửi Web Push cho người nhận tin nhắn / lịch hẹn và nhân viên quản trị (báo cáo, ký gửi mới). Được gọi bởi trigger private.notify_push.
+// Gửi Web Push cho người nhận tin nhắn / lịch hẹn và nhân viên quản trị (báo cáo, ký gửi mới, tin nhắn cần giám sát). Được gọi bởi trigger private.notify_push.
 // Khóa nằm trong Vault (push_webhook_secret, vapid_private_key) và đọc qua public.push_config(); khóa công khai: VAPID_PUBLIC_KEY.
 // Triển khai với verify_jwt = false (xác thực bằng header x-push-secret).
 // App Android đăng ký với endpoint "fcm:<token>" và được gửi qua Firebase Cloud Messaging (HTTP v1).
@@ -97,14 +97,33 @@ async function targets(kind: string, id: string) {
       .eq('id', m.conversation_id).maybeSingle();
     if (e2) errors.push(`conversation:${e2.message}`);
     if (!c) return [];
+    const item = (c.listings as { title?: string } | null)?.title ?? 'Passy';
+    // Tin của đội Passy (người gửi không phải người mua hay người bán): báo cho cả hai bên.
+    if (m.sender_id !== c.buyer_id && m.sender_id !== c.seller_id) {
+      return [c.buyer_id, c.seller_id].map((user) => ({
+        user, thread: c.id, title: `Passy hỗ trợ · ${item}`, body: clip(m.body),
+      }));
+    }
     const fromBuyer = m.sender_id === c.buyer_id;
     const to = fromBuyer ? c.seller_id : c.buyer_id;
     const sender = fromBuyer ? c.buyer : c.seller;
-    return [{
+    const list = [{
       user: to, thread: c.id,
-      title: `${name(sender as never)} · ${(c.listings as { title?: string } | null)?.title ?? 'Passy'}`,
+      title: `${name(sender as never)} · ${item}`,
       body: clip(m.body),
     }];
+    // Quản trị viên giám sát hội thoại (quyền messages.read): theo chế độ thông báo của từng người,
+    // gom tối đa 1 thông báo mỗi 10 phút cho mỗi cuộc chat. Bấm vào mở đúng cuộc chat trong khu quản trị.
+    const { data: monitors, error: e6 } = await db.rpc('push_chat_monitor_targets', { msg: id });
+    if (e6) errors.push(`monitors:${e6.message}`);
+    for (const row of (monitors ?? []) as { user_id: string }[]) {
+      list.push({
+        user: row.user_id, thread: `admin:threads:${c.id}`,
+        title: `Tin nhắn mới · ${item}`,
+        body: clip(`${name(sender as never)}: ${m.body}`),
+      });
+    }
+    return list;
   }
   if (kind === 'report' || kind === 'consignment') {
     const isReport = kind === 'report';

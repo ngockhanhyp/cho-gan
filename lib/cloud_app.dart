@@ -39,6 +39,7 @@ import 'error_report.dart';
 import 'device_location.dart';
 import 'package:sentry_flutter/sentry_flutter.dart' show Sentry, SentryNavigatorObserver;
 import 'passy_text.dart';
+import 'admin_chat_model.dart';
 import 'data/chat_repository.dart';
 import 'data/listing_repository.dart';
 import 'passy_admin.dart' deferred as admin;
@@ -531,6 +532,7 @@ class _Home extends State<Home> {
     tables: const [
       LiveTable('reports', event: PostgresChangeEvent.insert),
       LiveTable('consignment_requests'),
+      LiveTable('staff_chat_activity'),
     ],
     fallback: const Duration(minutes: 2),
     offline: const Duration(minutes: 1),
@@ -558,7 +560,8 @@ class _Home extends State<Home> {
       if (!mounted || version != staffRequest || db.auth.currentUser?.id != uid) return;
       final newReports = current.reports && current.pendingReports > staff.pendingReports;
       final newConsignments = current.consignments && current.pendingConsignments > staff.pendingConsignments;
-      final updates = [if (newReports) 'báo cáo', if (newConsignments) 'yêu cầu ký gửi'];
+      final newChats = current.pendingChats > staff.pendingChats;
+      final updates = [if (newReports) 'báo cáo', if (newConsignments) 'yêu cầu ký gửi', if (newChats) 'tin nhắn'];
       setState(() {
         staff = current;
         staffLoaded = true;
@@ -566,7 +569,7 @@ class _Home extends State<Home> {
       setInboxBadge(inboxUpdates.unreadCount + current.total);
       if (announce && updates.isNotEmpty && staffAnnounced) {
         final message = 'Có ${updates.join(' và ')} mới cần xử lý.';
-        final section = newReports && !newConsignments ? 'reports' : newConsignments && !newReports ? 'consignments' : 'overview';
+        final section = updates.length > 1 ? 'overview' : newReports ? 'reports' : newConsignments ? 'consignments' : 'threads';
         playInboxSound();
         if (ModalRoute.of(context)?.isCurrent ?? false) {
           notice(context, 'Quản trị: $message', action: SnackBarAction(

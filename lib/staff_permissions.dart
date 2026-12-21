@@ -10,15 +10,18 @@ class StaffSummary {
     this.title,
     this.pendingReports = 0,
     this.pendingConsignments = 0,
+    this.pendingChats = 0,
   });
 
   final bool owner, reports, consignments, passyBadge;
   final Set<String> permissions;
   final String? title;
   final int pendingReports, pendingConsignments;
+  /// Cuộc trò chuyện có tin mới mà nhân sự này chưa xem (cần quyền messages.read).
+  final int pendingChats;
 
   static const adminPermissions = {
-    'listings.moderate', 'members.view', 'messages.read', 'audit.view',
+    'listings.moderate', 'members.view', 'messages.read', 'messages.reply', 'audit.view',
     'data.export', 'data.edit', 'data.import', 'staff.manage', 'members.suspend',
     'listings.delete', 'messages.delete', 'data.delete', 'members.delete',
     'analytics.view',
@@ -27,7 +30,7 @@ class StaffSummary {
   bool can(String permission) => owner || permissions.contains(permission);
   bool get canAdmin => owner || permissions.any(adminPermissions.contains);
   bool get isStaff => owner || reports || consignments || passyBadge || permissions.isNotEmpty;
-  int get total => pendingReports + pendingConsignments;
+  int get total => pendingReports + pendingConsignments + pendingChats;
   bool get hasConsole => owner || canAdmin || reports || consignments ||
       permissions.any((p) => p != 'listings.passy_badge');
 
@@ -36,15 +39,25 @@ class StaffSummary {
     String? title;
     try { title = await db.rpc('my_staff_title') as String?; } catch (error, stack) {
       reportPassyError(error, stack, 'staff_permissions:36');}
+    var chats = 0;
+    final permissions = {for (final p in (result['permissions'] as List? ?? const [])) '$p'};
+    if (result['owner'] == true || permissions.contains('messages.read')) {
+      try {
+        chats = ((await db.rpc('staff_chat_alerts') as Map)['unread'] as num?)?.toInt() ?? 0;
+      } catch (error, stack) {
+        reportPassyError(error, stack, 'staff_permissions:chats');
+      }
+    }
     return StaffSummary(
       title: title,
       owner: result['owner'] == true,
       reports: result['reports'] == true,
       consignments: result['consignments'] == true,
       passyBadge: result['passy_badge'] == true,
-      permissions: {for (final p in (result['permissions'] as List? ?? const [])) '$p'},
+      permissions: permissions,
       pendingReports: (result['pending_reports'] as num?)?.toInt() ?? 0,
       pendingConsignments: (result['pending_consignments'] as num?)?.toInt() ?? 0,
+      pendingChats: chats,
     );
   }
 }
@@ -56,6 +69,7 @@ const permissionLabels = {
   'listings.moderate': 'Ẩn và sửa tin đăng',
   'listings.delete': 'Xóa tin đăng',
   'messages.delete': 'Xóa tin nhắn',
+  'messages.reply': 'Trả lời hội thoại dưới tên Passy hỗ trợ',
   'data.delete': 'Xóa dữ liệu',
   'members.delete': 'Xóa tài khoản người dùng',
   'reports.handle': 'Xử lý báo cáo',
