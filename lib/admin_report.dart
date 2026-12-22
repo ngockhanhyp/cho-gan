@@ -20,6 +20,17 @@ class _DailyMetric {
   final Color color;
 }
 
+/// Mỗi biểu đồ theo ngày mở danh sách chi tiết nào.
+const _drillOfDaily = {
+  'listings': 'new_listings', 'accounts': 'new_accounts', 'conversations': 'conversations',
+  'messages': 'messages', 'active_users': 'active_users', 'deals': 'deals',
+};
+
+/// Khoảng giá khớp với phân bố giá ở máy chủ (theo thứ tự cột).
+const _priceRanges = <int, (int?, int?)>{
+  1: (0, 0), 2: (1, 99999), 3: (100000, 299999), 4: (300000, 999999), 5: (1000000, 4999999), 6: (5000000, null),
+};
+
 const _dailyMetrics = [
   _DailyMetric('listings', 'Tin mới', brand),
   _DailyMetric('accounts', 'Tài khoản mới', _reportBlue),
@@ -105,13 +116,16 @@ class _AdminReportPageState extends State<AdminReportPage> {
     );
   }
 
-  Widget kpi(String label, String value, Object? cur, Object? prev, List<num> spark, Color color, {String? note}) => Container(
+  Widget kpi(String label, String value, Object? cur, Object? prev, List<num> spark, Color color, {String? note, VoidCallback? onTap}) => Material(
+    color: Colors.white, borderRadius: BorderRadius.circular(16),
+    child: InkWell(borderRadius: BorderRadius.circular(16), onTap: onTap, child: Container(
     padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: line)),
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: line)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text(label, style: const TextStyle(fontSize: 13, color: muted, fontWeight: FontWeight.w600))),
         deltaChip(cur, prev),
+        if (onTap != null) const Icon(Icons.chevron_right, size: 18, color: muted),
       ]),
       const SizedBox(height: 6),
       Text(value, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: ink)),
@@ -119,9 +133,12 @@ class _AdminReportPageState extends State<AdminReportPage> {
       const SizedBox(height: 10),
       SizedBox(height: 36, width: double.infinity, child: CustomPaint(painter: _SparkPainter(spark, color))),
     ]),
-  );
+  )));
 
-  Widget metric(String label, String value, {String? hint, Object? cur, Object? prev, bool lowerIsBetter = false}) => Padding(
+  Widget metric(String label, String value, {String? hint, Object? cur, Object? prev, bool lowerIsBetter = false, VoidCallback? onTap}) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(8),
+    child: Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -131,8 +148,9 @@ class _AdminReportPageState extends State<AdminReportPage> {
       const SizedBox(width: 8),
       Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: ink)),
       if (prev != null) ...[const SizedBox(width: 6), deltaChip(cur, prev, lowerIsBetter: lowerIsBetter)],
+      if (onTap != null) const Icon(Icons.chevron_right, size: 18, color: muted) else const SizedBox(width: 18),
     ]),
-  );
+  ));
 
   Widget group(String title, IconData icon, Color color, List<Widget> rows) => Container(
     padding: const EdgeInsets.all(16),
@@ -152,7 +170,10 @@ class _AdminReportPageState extends State<AdminReportPage> {
     ]),
   );
 
-  Widget barRow(String label, num value, num max, Color color, {String? trailing}) => Padding(
+  Widget barRow(String label, num value, num max, Color color, {String? trailing, VoidCallback? onTap}) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(6),
+    child: Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
     child: Row(children: [
       SizedBox(width: 120, child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: ink))),
@@ -163,8 +184,9 @@ class _AdminReportPageState extends State<AdminReportPage> {
       ]))),
       SizedBox(width: 92, child: Text(trailing ?? countText(value), textAlign: TextAlign.right,
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: ink))),
+      if (onTap != null) const Icon(Icons.chevron_right, size: 16, color: muted),
     ]),
-  );
+  ));
 
   Widget legend(List<(String, Color)> items) => Wrap(spacing: 14, runSpacing: 6, children: [
     for (final i in items) Row(mainAxisSize: MainAxisSize.min, children: [
@@ -173,6 +195,60 @@ class _AdminReportPageState extends State<AdminReportPage> {
       Text(i.$1, style: const TextStyle(fontSize: 12, color: muted)),
     ]),
   ]);
+
+  // ------------------------------------------------------------------ xem chi tiết
+  String get fromDay => '${data?['from'] ?? ''}';
+  String get toDay => '${data?['to'] ?? ''}';
+  static String shiftDay(String iso, int days) {
+    final d = DateTime.parse(iso);
+    return isoDay(DateTime(d.year, d.month, d.day + days));
+  }
+
+  void drill(String metric, String title, {String? from, String? to, String? category, String? province,
+      int? minPrice, int? maxPrice, String? subtitle}) {
+    if (data == null) return;
+    Navigator.push(context, MaterialPageRoute(builder: (_) => AdminReportDetailPage(drill: ReportDrill(
+      metric, title, from ?? fromDay, to ?? toDay, includeTeam: includeTeam, category: category, province: province,
+      minPrice: minPrice, maxPrice: maxPrice, subtitle: subtitle))));
+  }
+
+  /// Biểu đồ bấm được: chạm vào cột hoặc điểm để mở chi tiết của ngày/tuần đó.
+  Widget tapChart({required double height, required CustomPainter painter, required int count,
+      required bool bars, required void Function(int index) onTap}) => LayoutBuilder(builder: (context, c) {
+    const left = 36.0;
+    final plotWidth = c.maxWidth - left - 4;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (d) {
+          if (count == 0 || plotWidth <= 0) return;
+          final x = d.localPosition.dx - left;
+          final i = bars
+              ? (x / (plotWidth / count)).floor()
+              : (count == 1 ? 0 : (x / (plotWidth / (count - 1))).round());
+          if (i >= 0 && i < count) onTap(i);
+        },
+        child: SizedBox(height: height, width: double.infinity, child: CustomPaint(painter: painter)),
+      ),
+    );
+  });
+
+  void chooseMetric(String title, List<(String, String)> metrics, {required String from, required String to}) {
+    showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (sheet) => SafeArea(child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+        for (final m in metrics) ListTile(
+          title: Text(m.$2), trailing: const Icon(Icons.chevron_right),
+          onTap: () { Navigator.pop(sheet); drill(m.$1, '${m.$2} · $title', from: from, to: to); }),
+      ],
+    )));
+  }
+
+  static const _drillHint = Padding(padding: EdgeInsets.only(top: 6),
+    child: Text('Bấm vào cột hoặc điểm để xem chi tiết.', style: TextStyle(fontSize: 11, color: muted)));
 
   // ------------------------------------------------------------------ các khối
   Widget toolbar() => Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -247,12 +323,16 @@ class _AdminReportPageState extends State<AdminReportPage> {
     List<num> s(String k) => [for (final d in daily) reportNum(d[k])];
     return columns(min: 240, [
       kpi('Giao dịch hoàn tất', countText(cur['deals']), cur['deals'], prev['deals'], s('deals'), _reportRed,
-        note: 'Giá trị ${moneyShort(cur['gmv'])} · kỳ trước ${countText(prev['deals'])}'),
+        note: 'Giá trị ${moneyShort(cur['gmv'])} · kỳ trước ${countText(prev['deals'])}',
+        onTap: () => drill('deals', 'Giao dịch hoàn tất')),
       kpi('Tin đăng mới', countText(cur['new_listings']), cur['new_listings'], prev['new_listings'], s('listings'), brand,
-        note: '${countText(cur['new_sellers'])} người bán · kỳ trước ${countText(prev['new_listings'])}'),
-      kpi('Tài khoản mới', countText(cur['new_accounts']), cur['new_accounts'], prev['new_accounts'], s('accounts'), _reportBlue),
+        note: '${countText(cur['new_sellers'])} người bán · kỳ trước ${countText(prev['new_listings'])}',
+        onTap: () => drill('new_listings', 'Tin đăng mới')),
+      kpi('Tài khoản mới', countText(cur['new_accounts']), cur['new_accounts'], prev['new_accounts'], s('accounts'), _reportBlue,
+        onTap: () => drill('new_accounts', 'Tài khoản mới')),
       kpi('Người mua hỏi', countText(cur['buyers']), cur['buyers'], prev['buyers'], s('conversations'), _reportPurple,
-        note: '${countText(cur['conversations'])} cuộc chat · kỳ trước ${countText(prev['buyers'])} người'),
+        note: '${countText(cur['conversations'])} cuộc chat · kỳ trước ${countText(prev['buyers'])} người',
+        onTap: () => drill('buyers', 'Người mua hỏi')),
     ]);
   }
 
@@ -300,8 +380,13 @@ class _AdminReportPageState extends State<AdminReportPage> {
           ),
         ]),
         const SizedBox(height: 14),
-        SizedBox(height: 200, width: double.infinity, child: CustomPaint(
-          painter: _BarChartPainter(values, [for (final d in daily) shortDay(d['day'])], metricDef.color))),
+        tapChart(height: 200, count: daily.length, bars: true,
+          painter: _BarChartPainter(values, [for (final d in daily) shortDay(d['day'])], metricDef.color),
+          onTap: (i) {
+            final day = '${daily[i]['day']}';
+            drill(_drillOfDaily[dailyKey]!, '${metricDef.label} ngày ${shortDay(day)}', from: day, to: day);
+          }),
+        _drillHint,
       ]),
     );
   }
@@ -314,13 +399,20 @@ class _AdminReportPageState extends State<AdminReportPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         legend([('Tài khoản', _reportBlue), ('Tin đăng', brand)]),
         const SizedBox(height: 10),
-        SizedBox(height: 200, width: double.infinity, child: CustomPaint(painter: _LineChartPainter(
-          [
-            ([for (final d in daily) reportNum(d['accounts_total'])], _reportBlue),
-            ([for (final d in daily) reportNum(d['listings_total'])], brand),
-          ],
-          [for (final d in daily) shortDay(d['day'])],
-        ))),
+        tapChart(height: 200, count: daily.length, bars: false,
+          painter: _LineChartPainter(
+            [
+              ([for (final d in daily) reportNum(d['accounts_total'])], _reportBlue),
+              ([for (final d in daily) reportNum(d['listings_total'])], brand),
+            ],
+            [for (final d in daily) shortDay(d['day'])],
+          ),
+          onTap: (i) {
+            final day = '${daily[i]['day']}';
+            chooseMetric('Ngày ${shortDay(day)}', const [('new_accounts', 'Tài khoản mới'), ('new_listings', 'Tin đăng mới')],
+              from: day, to: day);
+          }),
+        _drillHint,
       ]),
     );
   }
@@ -333,16 +425,26 @@ class _AdminReportPageState extends State<AdminReportPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         legend([('Tin mới', brand), ('Cuộc chat', _reportPurple), ('Người hoạt động', _reportGreen), ('Tài khoản mới', _reportBlue), ('Giao dịch', _reportRed)]),
         const SizedBox(height: 10),
-        SizedBox(height: 220, width: double.infinity, child: CustomPaint(painter: _LineChartPainter(
-          [
-            ([for (final w in weeks) reportNum(w['listings'])], brand),
-            ([for (final w in weeks) reportNum(w['conversations'])], _reportPurple),
-            ([for (final w in weeks) reportNum(w['active_users'])], _reportGreen),
-            ([for (final w in weeks) reportNum(w['accounts'])], _reportBlue),
-            ([for (final w in weeks) reportNum(w['deals'])], _reportRed),
-          ],
-          [for (final w in weeks) shortDay(w['wk'])],
-        ))),
+        tapChart(height: 220, count: weeks.length, bars: false,
+          painter: _LineChartPainter(
+            [
+              ([for (final w in weeks) reportNum(w['listings'])], brand),
+              ([for (final w in weeks) reportNum(w['conversations'])], _reportPurple),
+              ([for (final w in weeks) reportNum(w['active_users'])], _reportGreen),
+              ([for (final w in weeks) reportNum(w['accounts'])], _reportBlue),
+              ([for (final w in weeks) reportNum(w['deals'])], _reportRed),
+            ],
+            [for (final w in weeks) shortDay(w['wk'])],
+          ),
+          onTap: (i) {
+            final from = '${weeks[i]['wk']}';
+            final to = shiftDay(from, 6);
+            chooseMetric('Tuần ${shortDay(from)} – ${shortDay(to)}', const [
+              ('new_listings', 'Tin mới'), ('conversations', 'Cuộc chat'), ('active_users', 'Người hoạt động'),
+              ('new_accounts', 'Tài khoản mới'), ('deals', 'Giao dịch'),
+            ], from: from, to: to);
+          }),
+        _drillHint,
       ]),
     );
   }
@@ -350,12 +452,12 @@ class _AdminReportPageState extends State<AdminReportPage> {
   Widget funnel() {
     final f = m('funnel');
     final steps = [
-      ('Tin đăng mới', f['listed']),
-      ('Có người hỏi', f['asked']),
-      ('Người mua nhắn tin', f['messaged']),
-      ('Có lịch hẹn', f['appointment']),
-      ('Bán được', f['sold']),
-      ('Có đánh giá', f['reviewed']),
+      ('Tin đăng mới', f['listed'], 'funnel_listed'),
+      ('Có người hỏi', f['asked'], 'funnel_asked'),
+      ('Người mua nhắn tin', f['messaged'], 'funnel_messaged'),
+      ('Có lịch hẹn', f['appointment'], 'funnel_appointment'),
+      ('Bán được', f['sold'], 'funnel_sold'),
+      ('Có đánh giá', f['reviewed'], 'funnel_reviewed'),
     ];
     final top = reportNum(f['listed']);
     const colors = [brand, Color(0xFFFF8A4C), _reportPurple, _reportBlue, _reportGreen, _reportAmber];
@@ -365,7 +467,8 @@ class _AdminReportPageState extends State<AdminReportPage> {
       child: Column(children: [
         for (var i = 0; i < steps.length; i++)
           barRow(steps[i].$1, reportNum(steps[i].$2), top, colors[i],
-            trailing: '${countText(steps[i].$2)} · ${ratioText(steps[i].$2, top)}'),
+            trailing: '${countText(steps[i].$2)} · ${ratioText(steps[i].$2, top)}',
+            onTap: () => drill(steps[i].$3, 'Phễu: ${steps[i].$1}', subtitle: 'tin đăng trong kỳ')),
       ]),
     );
   }
@@ -377,22 +480,31 @@ class _AdminReportPageState extends State<AdminReportPage> {
     return columns(min: 320, [
       group('Tăng trưởng người dùng', Icons.groups_outlined, _reportBlue, [
         metric('Tài khoản (lũy kế)', countText(t['accounts'])),
-        metric('Tài khoản mới', countText(cur['new_accounts']), cur: cur['new_accounts'], prev: prev['new_accounts']),
+        metric('Tài khoản mới', countText(cur['new_accounts']), cur: cur['new_accounts'], prev: prev['new_accounts'],
+          onTap: () => drill('new_accounts', 'Tài khoản mới')),
         metric('Người hoạt động trong kỳ', countText(cur['active_users']), hint: 'Có đăng tin, chat, hẹn, đánh giá hoặc viết bài',
-          cur: cur['active_users'], prev: prev['active_users']),
-        metric('Hoạt động 7 ngày (WAU)', countText(st['wau'])),
-        metric('Hoạt động 30 ngày (MAU)', countText(st['mau'])),
+          cur: cur['active_users'], prev: prev['active_users'], onTap: () => drill('active_users', 'Người hoạt động')),
+        metric('Hoạt động 7 ngày (WAU)', countText(st['wau']),
+          onTap: () => drill('active_users', 'Hoạt động 7 ngày', from: shiftDay(toDay, -6))),
+        metric('Hoạt động 30 ngày (MAU)', countText(st['mau']),
+          onTap: () => drill('active_users', 'Hoạt động 30 ngày', from: shiftDay(toDay, -29))),
         metric('Hoạt động mỗi ngày (DAU trung bình)', '${st['dau_avg'] ?? 0}'),
         metric('Độ gắn bó DAU/MAU', ratioText(st['dau_avg'], st['mau']), hint: 'Facebook dùng chỉ số này; trên 20% là tốt'),
         metric('Đăng nhập trong 7 ngày', countText(t['signed_in_7d']), hint: '${countText(t['signed_in_30d'])} người trong 30 ngày'),
       ]),
       group('Nguồn cung (người bán)', Icons.inventory_2_outlined, brand, [
-        metric('Tin đang bán', countText(t['active_listings']), hint: '${countText(t['reserved_listings'])} đang hẹn · ${countText(t['sold_listings'])} đã bán'),
-        metric('Tin mới trong kỳ', countText(cur['new_listings']), cur: cur['new_listings'], prev: prev['new_listings']),
-        metric('Người bán có tin mới', countText(cur['new_sellers']), cur: cur['new_sellers'], prev: prev['new_sellers']),
-        metric('Người bán lần đầu', countText(cur['first_time_sellers']), cur: cur['first_time_sellers'], prev: prev['first_time_sellers']),
-        metric('Người bán quay lại', ratioText(t['repeat_sellers'], t['sellers']), hint: '${countText(t['repeat_sellers'])}/${countText(t['sellers'])} người bán đã đăng từ 2 tin'),
-        metric('Giá trị tin mới', moneyShort(cur['new_listing_value']), cur: cur['new_listing_value'], prev: prev['new_listing_value']),
+        metric('Tin đang bán', countText(t['active_listings']), hint: '${countText(t['reserved_listings'])} đang hẹn · ${countText(t['sold_listings'])} đã bán',
+          onTap: () => drill('active_listings', 'Tin đang bán', subtitle: 'tất cả thời gian')),
+        metric('Tin mới trong kỳ', countText(cur['new_listings']), cur: cur['new_listings'], prev: prev['new_listings'],
+          onTap: () => drill('new_listings', 'Tin đăng mới')),
+        metric('Người bán có tin mới', countText(cur['new_sellers']), cur: cur['new_sellers'], prev: prev['new_sellers'],
+          onTap: () => drill('new_sellers', 'Người bán có tin mới')),
+        metric('Người bán lần đầu', countText(cur['first_time_sellers']), cur: cur['first_time_sellers'], prev: prev['first_time_sellers'],
+          onTap: () => drill('first_time_sellers', 'Người bán lần đầu')),
+        metric('Người bán quay lại', ratioText(t['repeat_sellers'], t['sellers']), hint: '${countText(t['repeat_sellers'])}/${countText(t['sellers'])} người bán đã đăng từ 2 tin',
+          onTap: () => drill('repeat_sellers', 'Người bán quay lại', subtitle: 'tất cả thời gian')),
+        metric('Giá trị tin mới', moneyShort(cur['new_listing_value']), cur: cur['new_listing_value'], prev: prev['new_listing_value'],
+          onTap: () => drill('new_listings', 'Tin đăng mới')),
         metric('Giá trung vị tin mới', moneyShort(q['price_median'])),
         metric('Ảnh trung bình mỗi tin', '${q['photos_avg'] ?? 0}', hint: '${ratioText(q['three_photos'], q['listings'])} tin có từ 3 ảnh'),
         metric('Tin có điểm hẹn trên bản đồ', ratioText(q['pickup_point'], q['listings'])),
@@ -400,27 +512,38 @@ class _AdminReportPageState extends State<AdminReportPage> {
         metric('Tin có video', ratioText(q['video'], q['listings'])),
       ]),
       group('Nhu cầu (người mua)', Icons.shopping_bag_outlined, _reportPurple, [
-        metric('Người mua hỏi', countText(cur['buyers']), cur: cur['buyers'], prev: prev['buyers']),
-        metric('Cuộc chat mới', countText(cur['conversations']), cur: cur['conversations'], prev: prev['conversations']),
-        metric('Tin nhắn', countText(cur['messages']), cur: cur['messages'], prev: prev['messages']),
-        metric('Tin được hỏi trong kỳ', countText(cur['listings_asked']), cur: cur['listings_asked'], prev: prev['listings_asked']),
+        metric('Người mua hỏi', countText(cur['buyers']), cur: cur['buyers'], prev: prev['buyers'],
+          onTap: () => drill('buyers', 'Người mua hỏi')),
+        metric('Cuộc chat mới', countText(cur['conversations']), cur: cur['conversations'], prev: prev['conversations'],
+          onTap: () => drill('conversations', 'Cuộc chat mới')),
+        metric('Tin nhắn', countText(cur['messages']), cur: cur['messages'], prev: prev['messages'],
+          onTap: () => drill('messages', 'Tin nhắn theo cuộc chat')),
+        metric('Tin được hỏi trong kỳ', countText(cur['listings_asked']), cur: cur['listings_asked'], prev: prev['listings_asked'],
+          onTap: () => drill('listings_asked', 'Tin được hỏi')),
         metric('Thời gian tới lượt hỏi đầu tiên', hoursText(cur['first_ask_hours_median']), hint: 'Trung vị, với tin đăng trong kỳ (Karrot theo dõi chỉ số này)',
           cur: cur['first_ask_hours_median'], prev: prev['first_ask_hours_median'], lowerIsBetter: true),
-        metric('Lượt lưu tin', countText(t['favorites']), hint: '${countText(t['listings_favorited'])} tin được lưu (chưa có ngày lưu)'),
-        metric('Tin quá 7 ngày chưa ai hỏi', countText(t['stale_listings']), hint: '${ratioText(t['stale_listings'], t['active_listings'])} tin đang bán'),
+        metric('Lượt lưu tin', countText(t['favorites']), hint: '${countText(t['listings_favorited'])} tin được lưu (chưa có ngày lưu)',
+          onTap: () => drill('listings_favorited', 'Tin được lưu', subtitle: 'tất cả thời gian')),
+        metric('Tin quá 7 ngày chưa ai hỏi', countText(t['stale_listings']), hint: '${ratioText(t['stale_listings'], t['active_listings'])} tin đang bán',
+          onTap: () => drill('stale', 'Tin quá 7 ngày chưa ai hỏi', subtitle: 'tính đến hôm nay')),
       ]),
       group('Kết nối và giao dịch', Icons.handshake_outlined, _reportGreen, [
-        metric('Lịch hẹn mới', countText(cur['appointments']), cur: cur['appointments'], prev: prev['appointments']),
-        metric('Giao dịch hoàn tất', countText(cur['deals']), hint: 'Cả hai bên xác nhận đã gặp', cur: cur['deals'], prev: prev['deals']),
-        metric('Giá trị giao dịch (GMV)', moneyShort(cur['gmv']), cur: cur['gmv'], prev: prev['gmv']),
-        metric('Tỷ lệ người bán trả lời', cur['reply_rate'] == null ? '—' : '${cur['reply_rate']}%', cur: cur['reply_rate'], prev: prev['reply_rate']),
+        metric('Lịch hẹn mới', countText(cur['appointments']), cur: cur['appointments'], prev: prev['appointments'],
+          onTap: () => drill('appointments', 'Lịch hẹn mới')),
+        metric('Giao dịch hoàn tất', countText(cur['deals']), hint: 'Cả hai bên xác nhận đã gặp', cur: cur['deals'], prev: prev['deals'],
+          onTap: () => drill('deals', 'Giao dịch hoàn tất')),
+        metric('Giá trị giao dịch (GMV)', moneyShort(cur['gmv']), cur: cur['gmv'], prev: prev['gmv'],
+          onTap: () => drill('deals', 'Giao dịch hoàn tất')),
+        metric('Tỷ lệ người bán trả lời', cur['reply_rate'] == null ? '—' : '${cur['reply_rate']}%', cur: cur['reply_rate'], prev: prev['reply_rate'],
+          onTap: () => drill('conversations', 'Cuộc chat mới')),
         metric('Thời gian trả lời', hoursText(cur['reply_hours_median']), hint: 'Trung vị từ tin nhắn đầu tới lúc người bán trả lời',
           cur: cur['reply_hours_median'], prev: prev['reply_hours_median'], lowerIsBetter: true),
         metric('Đánh giá mới', countText(cur['reviews']), hint: cur['rating'] == null ? null : 'Trung bình ${cur['rating']} sao',
-          cur: cur['reviews'], prev: prev['reviews']),
+          cur: cur['reviews'], prev: prev['reviews'], onTap: () => drill('reviews', 'Đánh giá mới')),
       ]),
       group('An toàn và tin cậy', Icons.shield_outlined, _reportRed, [
-        metric('Báo cáo vi phạm mới', countText(cur['reports']), cur: cur['reports'], prev: prev['reports'], lowerIsBetter: true),
+        metric('Báo cáo vi phạm mới', countText(cur['reports']), cur: cur['reports'], prev: prev['reports'], lowerIsBetter: true,
+          onTap: () => drill('reports', 'Báo cáo vi phạm')),
         metric('Báo cáo chưa xử lý', countText(t['reports_open'])),
         metric('Tin tự ẩn do bị báo cáo', countText(t['auto_hidden'])),
         metric('Tài khoản đang bị khóa', countText(t['suspended'])),
@@ -445,7 +568,8 @@ class _AdminReportPageState extends State<AdminReportPage> {
       subtitle: 'Tỉnh, thành có nhiều tin nhất · tỷ lệ tin được hỏi',
       child: rows.isEmpty ? const Text('Chưa có dữ liệu.', style: TextStyle(color: muted)) : Column(children: [
         for (final r in rows) barRow('${r['name']}', reportNum(r['listings']), max, _reportBlue,
-          trailing: '${countText(r['listings'])} · ${ratioText(r['asked'], r['listings'])}'),
+          trailing: '${countText(r['listings'])} · ${ratioText(r['asked'], r['listings'])}',
+          onTap: () => drill('catalog', 'Tin ở ${r['name']}', province: '${r['name']}', subtitle: 'tất cả tin đang tính')),
       ]),
     );
   }
@@ -458,6 +582,7 @@ class _AdminReportPageState extends State<AdminReportPage> {
       child: rows.isEmpty ? const Text('Chưa có dữ liệu.', style: TextStyle(color: muted)) : SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: DataTable(
+          showCheckboxColumn: false,
           headingRowHeight: 36, dataRowMinHeight: 34, dataRowMaxHeight: 40, columnSpacing: 22, horizontalMargin: 0,
           headingTextStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: muted),
           dataTextStyle: const TextStyle(fontSize: 13, color: ink),
@@ -466,7 +591,9 @@ class _AdminReportPageState extends State<AdminReportPage> {
             DataColumn(label: Text('Mới'), numeric: true), DataColumn(label: Text('Được hỏi'), numeric: true),
             DataColumn(label: Text('Đã bán'), numeric: true), DataColumn(label: Text('Giá trung vị'), numeric: true),
           ],
-          rows: [for (final c in rows) DataRow(cells: [
+          rows: [for (final c in rows) DataRow(
+            onSelectChanged: (_) => drill('catalog', 'Danh mục ${c['name']}', category: '${c['name']}', subtitle: 'tất cả tin đang tính'),
+            cells: [
             DataCell(Text('${c['name']}')), DataCell(Text(countText(c['listings']))), DataCell(Text(countText(c['new_listings']))),
             DataCell(Text(ratioText(c['asked'], c['listings']))), DataCell(Text(countText(c['sold']))),
             DataCell(Text(c['price_median'] == null ? '—' : moneyShort(c['price_median']))),
@@ -482,7 +609,11 @@ class _AdminReportPageState extends State<AdminReportPage> {
     return panel(
       title: 'Phân bố giá',
       subtitle: 'Số tin theo khoảng giá',
-      child: Column(children: [for (final r in rows) barRow('${r['label']}', reportNum(r['listings']), max, _reportAmber)]),
+      child: Column(children: [for (final r in rows) barRow('${r['label']}', reportNum(r['listings']), max, _reportAmber,
+        onTap: () {
+          final range = _priceRanges[reportNum(r['ord']).toInt()];
+          drill('catalog', 'Giá ${r['label']}', minPrice: range?.$1, maxPrice: range?.$2, subtitle: 'tất cả tin đang tính');
+        })]),
     );
   }
 
@@ -515,7 +646,10 @@ class _AdminReportPageState extends State<AdminReportPage> {
           for (final c in rows) Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: Row(children: [
-              SizedBox(width: 110, child: Text('${shortDay(c['week'])} · ${countText(c['size'])} người', style: const TextStyle(fontSize: 12, color: ink))),
+              InkWell(
+                onTap: () => drill('new_accounts', 'Đăng ký tuần ${shortDay(c['week'])}', from: '${c['week']}', to: shiftDay('${c['week']}', 6)),
+                child: SizedBox(width: 110, child: Text('${shortDay(c['week'])} · ${countText(c['size'])} người ›',
+                  style: const TextStyle(fontSize: 12, color: _reportBlue, fontWeight: FontWeight.w600)))),
               for (final v in (c['kept'] as List? ?? const [])) Container(
                 width: 44, height: 28, margin: const EdgeInsets.only(right: 2),
                 alignment: Alignment.center,
@@ -530,10 +664,12 @@ class _AdminReportPageState extends State<AdminReportPage> {
     );
   }
 
-  Widget listingList(String title, String subtitle, List<Map<String, dynamic>> rows, String Function(Map<String, dynamic>) right) => panel(
+  Widget listingList(String title, String subtitle, List<Map<String, dynamic>> rows, String Function(Map<String, dynamic>) right,
+      {required void Function(Map<String, dynamic> row) onRow, VoidCallback? onAll}) => panel(
     title: title, subtitle: subtitle,
+    trailing: onAll == null ? null : TextButton(onPressed: onAll, child: const Text('Xem tất cả')),
     child: rows.isEmpty ? const Text('Không có tin nào.', style: TextStyle(color: muted)) : Column(children: [
-      for (final r in rows) Padding(
+      for (final r in rows) InkWell(onTap: () => onRow(r), child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -545,8 +681,9 @@ class _AdminReportPageState extends State<AdminReportPage> {
           ])),
           const SizedBox(width: 10),
           Text(right(r), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: ink)),
+          const Icon(Icons.chevron_right, size: 16, color: muted),
         ]),
-      ),
+      )),
     ]),
   );
 
@@ -647,9 +784,15 @@ class _AdminReportPageState extends State<AdminReportPage> {
         cohorts(),
         const SizedBox(height: 12),
         columns(min: 320, [
-          listingList('Tin được hỏi nhiều', 'Trong kỳ', top, (r) => '${countText(r['asks'])} lượt hỏi'),
-          listingList('Quá 7 ngày chưa ai hỏi', 'Tin cũ nhất trước', stale, (r) => '${countText(r['age_days'])} ngày'),
-          listingList('Người bán tích cực', 'Nhiều tin mới nhất trong kỳ', sellers, (r) => '${countText(r['listings'])} tin · ${countText(r['sold'])} bán'),
+          listingList('Tin được hỏi nhiều', 'Trong kỳ', top, (r) => '${countText(r['asks'])} lượt hỏi',
+            onRow: (r) => openReportListing(context, '${r['id']}'),
+            onAll: () => drill('listings_asked', 'Tin được hỏi')),
+          listingList('Quá 7 ngày chưa ai hỏi', 'Tin cũ nhất trước', stale, (r) => '${countText(r['age_days'])} ngày',
+            onRow: (r) => openReportListing(context, '${r['id']}'),
+            onAll: () => drill('stale', 'Tin quá 7 ngày chưa ai hỏi', subtitle: 'tính đến hôm nay')),
+          listingList('Người bán tích cực', 'Nhiều tin mới nhất trong kỳ', sellers, (r) => '${countText(r['listings'])} tin · ${countText(r['sold'])} bán',
+            onRow: (r) => openReportMember(context, '${r['id']}', '${r['name'] ?? 'Thành viên'}'),
+            onAll: () => drill('new_sellers', 'Người bán có tin mới')),
         ]),
         const SizedBox(height: 12),
         notMeasured(),

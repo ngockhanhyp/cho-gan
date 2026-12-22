@@ -1,10 +1,14 @@
 part of 'passy_admin.dart';
 
 class OwnerConsole extends StatefulWidget {
-  const OwnerConsole({super.key, this.embedded = false, this.initialSection});
+  const OwnerConsole({super.key, this.embedded = false, this.initialSection, this.initialQuery, this.openMember});
   /// Hiển thị trong khung Quản trị: chỉ vẽ nội dung của một mục.
   final bool embedded;
   final String? initialSection;
+  /// Từ khóa tìm sẵn khi mở (ví dụ mã thành viên từ trang báo cáo).
+  final String? initialQuery;
+  /// Mở thẳng hồ sơ thành viên này khi trang vừa tải (dùng khi bấm từ trang báo cáo).
+  final ({String id, String name})? openMember;
   @override
   State<OwnerConsole> createState() => _OwnerConsoleState();
 }
@@ -120,8 +124,17 @@ class _OwnerConsoleState extends State<OwnerConsole> {
   void initState() {
     super.initState();
     section = widget.initialSection ?? section;
+    query = widget.initialQuery ?? query;
     rows = loadPermissions().then((_) {
       if (mounted) setState(() {});
+      final target = widget.openMember;
+      if (target != null && can('members.view')) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          Navigator.push(context, MaterialPageRoute(builder: (_) => _MemberDetailPage(
+            owner: this, memberId: target.id, name: target.name)));
+        });
+      }
       return fetch();
     });
     var previous = uid;

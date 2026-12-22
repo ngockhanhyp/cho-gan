@@ -51,6 +51,7 @@ import 'passy_consignment.dart';
 part 'admin_shell.dart';
 part 'admin_chat.dart';
 part 'admin_report.dart';
+part 'admin_report_detail.dart';
 part 'admin_people.dart';
 part 'owner_console.dart';
 part 'owner_data.dart';
