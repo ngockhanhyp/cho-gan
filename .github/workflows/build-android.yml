@@ -2,7 +2,7 @@ name: Build Passy Android
 
 on:
   push:
-    branches: [claude/android-play, staging]
+    branches: [main, claude/android-play, staging]
   pull_request:
     paths:
       - 'android/**'
@@ -22,6 +22,10 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
+    # The upload signing key lives in the android-release environment, which
+    # only main may use. Other branches build with the debug key, so a branch
+    # workflow cannot read the key.
+    environment: ${{ github.ref == 'refs/heads/main' && 'android-release' || '' }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7.0.1
