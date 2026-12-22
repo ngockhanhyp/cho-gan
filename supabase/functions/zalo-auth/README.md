@@ -45,3 +45,11 @@ Giới hạn: mỗi IP 20 lần thử trong 10 phút (`public.zalo_login_throttl
 - Bản thử: đã deploy lên `passy-staging` (efhxwiqbbmtctwjzunpw) ngày 21/12/2026.
 - Bản chính: cần chủ dự án đồng ý; chạy migration `20261221140000_zalo_login.sql`, deploy hàm, thêm hai secret
   trên project production, rồi gộp code vào `main`.
+
+## Zalo chặn máy chủ ngoài Việt Nam (22/12/2026)
+
+Thử thật trên bản thử: đổi mã lấy token chạy được, nhưng `graph.zalo.me/v2.0/me` trả lỗi -501
+"Personal information is limited due to IP address not inside Vietnam", kể cả khi chỉ xin `id`.
+Đã thử và đều bị chặn: Supabase Edge Function (Seoul), Cloudflare Worker (đi ra từ Hong Kong),
+Vercel Function (iad1, Mỹ). Muốn đăng nhập Zalo chạy được cần một máy chủ có IP Việt Nam
+chuyển tiếp cuộc gọi lấy hồ sơ (`graphMe`), hoặc dùng cách đăng nhập khác.
