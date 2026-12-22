@@ -61,8 +61,13 @@ Uri zaloPermissionUrl({
 
 Future<String?>? _appIdLookup;
 
+/// Đăng nhập Zalo đang tạm dừng: Zalo chặn gọi hồ sơ từ máy chủ ngoài Việt Nam.
+/// Bật lại bằng `--dart-define=PASSY_ZALO_LOGIN=true` khi có máy chủ ở Việt Nam.
+const bool zaloLoginEnabled = bool.fromEnvironment('PASSY_ZALO_LOGIN', defaultValue: false);
+
 /// Mã ứng dụng Zalo (công khai) nếu đăng nhập Zalo đã được bật, ngược lại null.
 Future<String?> fetchZaloAppId({http.Client? client}) {
+  if (client == null && !zaloLoginEnabled) return Future<String?>.value(null);
   if (client == null && _appIdLookup != null) return _appIdLookup!;
   Future<String?> lookup() async {
     final http.Client own = client ?? http.Client();
