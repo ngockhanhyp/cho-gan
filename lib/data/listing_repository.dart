@@ -20,7 +20,8 @@ class Listing {
 
 /// One page request for the market feed.
 class MarketQuery {
-  const MarketQuery({this.areas, this.term = '', this.kind = '', this.saleMode = '', this.sort = ''});
+  const MarketQuery({this.areas, this.term = '', this.kind = '', this.saleMode = '', this.sort = '',
+      this.nearLat, this.nearLng});
 
   /// Area labels to match, or null for the whole country.
   final List<String>? areas;
@@ -33,8 +34,12 @@ class MarketQuery {
   final String saleMode;
 
   /// 'low' (cheapest first), 'high' (most expensive first), 'newest', or
-  /// empty: best match first when there is a search term, otherwise newest.
+  /// empty: ranked by the server's score (fresh, good photos, sellers who
+  /// reply, close to [nearLat]/[nearLng]; with a term, best match first).
   final String sort;
+
+  /// Where the viewer is, rounded to about 1 km, so nearby listings rank higher.
+  final double? nearLat, nearLng;
 }
 
 /// Every listing and favorite query the marketplace screens make.
@@ -42,9 +47,10 @@ class ListingRepository {
   ListingRepository(this._client);
   final SupabaseClient _client;
 
-  /// One page of the feed with map pins attached. With a search term rows
-  /// carry `_score` (higher is a closer match; near matches with a typo are
-  /// included). Pass the last row of the previous page as [after] to continue.
+  /// One page of the feed with map pins attached. Rows carry `_score`: in the
+  /// default order, higher comes first (with a search term the closest matches
+  /// score highest; near matches with a typo are included). Pass the last row
+  /// of the previous page as [after] to continue.
   Future<List<Map<String, dynamic>>> marketPage(MarketQuery query,
       {Map<String, dynamic>? after, int size = 60}) async {
     final result = await _client.rpc('market_feed', params: {
@@ -58,6 +64,10 @@ class ListingRepository {
       'sort': query.sort,
       'before_price': after?['price'],
       'before_score': after?['_score'],
+      if (query.nearLat != null && query.nearLng != null) ...{
+        'near_lat': query.nearLat,
+        'near_lng': query.nearLng,
+      },
     }) as List;
     return [for (final row in result) Map<String, dynamic>.from(row as Map)];
   }

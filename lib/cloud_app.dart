@@ -675,8 +675,20 @@ class _Home extends State<Home> {
         : [currentArea];
   }
 
+  /// The filters and search the person chose (what analytics records).
+  String get _marketFilterKey => jsonEncode([area, wholeProvince, category, transactionFilter, search.trim(), marketSort]);
+
+  /// Where the viewer is, rounded to about 1 km: the first-visit location fix,
+  /// else the account's default place. Nearby listings rank higher.
+  List<double>? get _rankPoint {
+    final point = firstVisitPosition ?? defaultAccountPlace(db.auth.currentUser)?.location.point;
+    if (point == null) return null;
+    double round(double value) => (value * 100).roundToDouble() / 100;
+    return [round(point.latitude), round(point.longitude)];
+  }
+
   /// Everything that changes which rows the server returns.
-  String get marketFeedKey => jsonEncode([area, wholeProvince, category, transactionFilter, search.trim(), marketSort]);
+  String get marketFeedKey => jsonEncode([_marketFilterKey, _rankPoint]);
 
   /// Called while building the feed: a changed search or filter loads a new
   /// first page (search after a short pause while typing).
@@ -705,6 +717,8 @@ class _Home extends State<Home> {
         _ => 'sale',
       },
       sort: marketSort == 'low' || marketSort == 'high' || marketSort == 'newest' ? marketSort : '',
+      nearLat: _rankPoint?.first,
+      nearLng: _rankPoint?.last,
     ),
     after: after,
     size: size,
@@ -712,13 +726,15 @@ class _Home extends State<Home> {
 
   void _showListings() {
     final merged = {for (final row in [..._feedRows, ..._nationwideRows, ..._ownRows]) row['id']: row};
-    // A search shows the closest matches first, as the server ranked them.
-    final ranked = search.trim().isNotEmpty && marketSort == 'default';
+    // The default order is the server's ranking (_score; the seller's own rows,
+    // read straight from the table, carry rank_score without the distance bonus).
+    final ranked = marketSort == 'default';
+    num? score(Map<String, dynamic> row) => (row['_score'] ?? row['rank_score']) as num?;
     final ordered = merged.values.toList()
       ..sort((a, b) {
         if (ranked) {
-          final byScore = ((b['_score'] as num?) ?? 0).compareTo((a['_score'] as num?) ?? 0);
-          if (byScore != 0) return byScore;
+          final left = score(a), right = score(b);
+          if (left != null && right != null && left != right) return right.compareTo(left);
         }
         return ('${b['created_at']}').compareTo('${a['created_at']}');
       });
@@ -770,7 +786,7 @@ class _Home extends State<Home> {
   String? _trackedFeedKey;
 
   void _trackFeedQuery() {
-    final key = marketFeedKey;
+    final key = _marketFilterKey;
     final previous = _trackedFeedKey;
     _trackedFeedKey = key;
     if (previous == null || previous == key) return;

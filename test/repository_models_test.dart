@@ -1,6 +1,11 @@
+import 'dart:convert';
+
 import 'package:cho_gan/data/chat_repository.dart';
 import 'package:cho_gan/data/listing_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   test('Listing view reads typed fields from a row', () {
@@ -19,5 +24,24 @@ void main() {
     final message = ChatMessage({'id': 'm', 'sender_id': 's', 'message_reactions': [{'emoji': '👍', 'user_id': 'u'}]});
     expect(message.body, '');
     expect(message.reactions.single['emoji'], '👍');
+  });
+
+  test('Market feed sends the viewer location and continues from the last score', () async {
+    final sent = <Map<String, dynamic>>[];
+    final client = SupabaseClient('https://test.supabase.co', 'test-public-key',
+        httpClient: MockClient((request) async {
+          sent.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return http.Response('[]', 200, headers: {'content-type': 'application/json'});
+        }));
+    final repository = ListingRepository(client);
+    await repository.marketPage(const MarketQuery(nearLat: 21.03, nearLng: 105.85),
+        after: {'id': 'x', 'created_at': '2026-12-20T00:00:00Z', '_score': 499415.04});
+    await repository.marketPage(const MarketQuery(term: 'ban'));
+    expect(sent.first['near_lat'], 21.03);
+    expect(sent.first['near_lng'], 105.85);
+    expect(sent.first['before_score'], 499415.04);
+    expect(sent.first['before_id'], 'x');
+    expect(sent.last.containsKey('near_lat'), isFalse);
+    expect(sent.last['term'], 'ban');
   });
 }
