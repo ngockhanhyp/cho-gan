@@ -31,7 +31,7 @@ void main() {
     final client = SupabaseClient('https://test.supabase.co', 'test-public-key',
         httpClient: MockClient((request) async {
           sent.add(jsonDecode(request.body) as Map<String, dynamic>);
-          return http.Response('[]', 200, headers: {'content-type': 'application/json'});
+          return http.Response('[]', 200, headers: {'content-type': 'application/json'}, request: request);
         }));
     final repository = ListingRepository(client);
     await repository.marketPage(const MarketQuery(nearLat: 21.03, nearLng: 105.85),
