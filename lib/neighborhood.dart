@@ -323,7 +323,7 @@ class _NearbyResultsState extends State<_NearbyResults> {
                             Navigator.pop(sheet);
                             Navigator.push(
                               context,
-                              _listingDetailRoute(row),
+                              _listingDetailRoute(row, source: 'neighborhood'),
                             );
                           },
                         ),

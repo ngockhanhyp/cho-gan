@@ -497,12 +497,12 @@ class _ListingInquiries extends State<ListingInquiries> {
   );
 }
 
-MaterialPageRoute<void> _listingDetailRoute(Map<String, dynamic> item) =>
+MaterialPageRoute<void> _listingDetailRoute(Map<String, dynamic> item, {String source = 'other'}) =>
     MaterialPageRoute(
       settings: RouteSettings(name: listingRoute(item['id'] as String)),
       builder: (_) => item.containsKey('description')
-          ? Detail(item: item)
-          : ListingLink(id: item['id'] as String),
+          ? Detail(item: item, source: source)
+          : ListingLink(id: item['id'] as String, source: source),
     );
 
 MaterialPageRoute<void> _listingLinkRoute(RouteSettings settings) =>
@@ -513,7 +513,9 @@ MaterialPageRoute<void> _listingLinkRoute(RouteSettings settings) =>
 
 class ListingLink extends StatefulWidget {
   final String id;
-  const ListingLink({super.key, required this.id});
+  /// Mở từ liên kết (link) hay từ một màn hình trong app, để báo cáo.
+  final String source;
+  const ListingLink({super.key, required this.id, this.source = 'link'});
   @override
   State<ListingLink> createState() => _ListingLink();
 }
@@ -581,7 +583,7 @@ class _ListingLink extends State<ListingLink> {
           ),
         );
       }
-      return Detail(item: s.data!);
+      return Detail(item: s.data!, source: widget.source);
     },
   );
 }

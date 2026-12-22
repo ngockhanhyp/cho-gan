@@ -607,6 +607,8 @@ class _MarketMapExplorerState extends State<_MarketMapExplorer> {
         return point == null || point.latitude < bounds.south || point.latitude > bounds.north ||
           point.longitude < bounds.west || point.longitude > bounds.east;
       });
+      passyAnalytics.track(term.isEmpty ? 'filter' : 'search', query: term.isEmpty ? null : term,
+        count: data.length, props: {'map': true, if (pendingArea != null) 'area': pendingArea});
       if (!mounted) return;
       final selectedName = pendingArea;
       setState(() {

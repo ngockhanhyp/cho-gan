@@ -68,6 +68,7 @@ part 'inbox_updates.dart';
 part 'chat.dart';
 part 'passy_story.dart';
 part 'public_story.dart';
+part 'passy_analytics.dart';
 
 const brand = Color(0xFFFF6F32);
 final db = Supabase.instance.client;
@@ -596,6 +597,7 @@ class _Home extends State<Home> {
     super.initState();
     if (_usesStaticFeedThumbnails) unawaited(_feedThumbnailIndex);
     feedScroll.addListener(_onFeedScroll);
+    passyAnalytics.start();
     unawaited(restoreMarketView());
     refresh();
     inboxUpdates.start();
@@ -764,6 +766,28 @@ class _Home extends State<Home> {
     }
   }
 
+  /// Bộ lọc và từ khóa đã ghi lần cuối, để quay lại trang chủ không ghi lặp.
+  String? _trackedFeedKey;
+
+  void _trackFeedQuery() {
+    final key = marketFeedKey;
+    final previous = _trackedFeedKey;
+    _trackedFeedKey = key;
+    if (previous == null || previous == key) return;
+    final filters = <String, dynamic>{
+      'area': area, 'whole_province': wholeProvince, 'category': category,
+      'transaction': transactionFilter, 'sort': marketSort,
+      if (_feedHasMore) 'more_pages': true,
+    };
+    final term = search.trim();
+    final previousTerm = (jsonDecode(previous) as List)[4] as String;
+    if (term.isNotEmpty && term != previousTerm) {
+      passyAnalytics.track('search', query: term, count: _feedRows.length, props: filters);
+    } else {
+      passyAnalytics.track('filter', query: term.isEmpty ? null : term, count: _feedRows.length, props: filters);
+    }
+  }
+
   Future<void> refresh() async {
     final version = ++refreshVersion;
     final uid = db.auth.currentUser?.id;
@@ -821,6 +845,7 @@ class _Home extends State<Home> {
       _feedHasMore = _feedRows.length == (quick ? 24 : feedPageSize);
       _feedLoadedAt = DateTime.now();
       _showListings();
+      _trackFeedQuery();
       unawaited(refreshNearbyPreview());
       await Future.wait([
         loadAccount(),
@@ -1478,7 +1503,7 @@ class _Home extends State<Home> {
   Future<void> openListing(Map<String, dynamic> listing) async {
     await Navigator.push(
       context,
-      _listingDetailRoute(listing),
+      _listingDetailRoute(listing, source: 'feed'),
     );
     if (mounted) await refresh();
   }
@@ -3057,11 +3082,14 @@ String? _suggestedPickup(String description) {
 
 Future<void> _setFavorite(String listingId, bool saved) async {
   await listingRepository.setFavorite(db.auth.currentUser!.id, listingId, saved);
+  passyAnalytics.track(saved ? 'favorite_add' : 'favorite_remove', listingId: listingId);
 }
 
 class Detail extends StatefulWidget {
   final Map<String, dynamic> item;
-  const Detail({super.key, required this.item});
+  /// Người xem mở tin từ đâu (feed, account, profile, neighborhood, link…), để báo cáo.
+  final String source;
+  const Detail({super.key, required this.item, this.source = 'other'});
   @override
   State<Detail> createState() => _Detail();
 }
@@ -3122,6 +3150,10 @@ class _Detail extends State<Detail> {
     super.initState();
     _loadFavorite();
     _checkOwnerAccess();
+    if (db.auth.currentUser?.id != widget.item['owner_id']) {
+      passyAnalytics.track('listing_view', listingId: widget.item['id'] as String?,
+        props: {'source': widget.source, if (widget.item['status'] != null) 'status': widget.item['status']});
+    }
     var currentUser = db.auth.currentUser?.id;
     detailAuth = db.auth.onAuthStateChange.listen((_) {
       final nextUser = db.auth.currentUser?.id;
@@ -3226,6 +3258,8 @@ class _Detail extends State<Detail> {
   }
 
   Future<void> contact({String draft = ''}) async {
+    passyAnalytics.track('contact_click', listingId: widget.item['id'] as String?,
+      props: {'offer': draft.isNotEmpty, 'signed_in': db.auth.currentUser != null});
     if (db.auth.currentUser == null) {
       await Navigator.push(
         context,
@@ -3331,6 +3365,7 @@ class _Detail extends State<Detail> {
   Future<void> share() async {
     final url = publicListingUrl(passySiteBase, widget.item['id'] as String).toString();
     await Clipboard.setData(ClipboardData(text: url));
+    passyAnalytics.track('share', listingId: widget.item['id'] as String?, props: {'channel': 'copy_link'});
     if (mounted) notice(context, 'Đã sao chép liên kết tin đăng.');
   }
 

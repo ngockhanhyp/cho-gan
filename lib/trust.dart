@@ -600,7 +600,7 @@ class _MemberPage extends State<MemberPage> {
               title: MarketplaceListingTitle(item),
               subtitle: Text(money(item['price'])),
               trailing: StatusBadge(item['status'] as String?),
-              onTap: () => Navigator.push(c, _listingDetailRoute(item)),
+              onTap: () => Navigator.push(c, _listingDetailRoute(item, source: 'profile')),
             ),
           const SizedBox(height: 16),
           const SectionTitle('Đánh giá giao dịch'),

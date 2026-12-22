@@ -684,7 +684,7 @@ class _AccountListingsPageState extends State<_AccountListingsPage> {
       context,
       edit
           ? MaterialPageRoute(builder: (_) => SellerEditor(item: item))
-          : _listingDetailRoute(item),
+          : _listingDetailRoute(item, source: 'account'),
     );
     if (mounted) await reload();
   }
