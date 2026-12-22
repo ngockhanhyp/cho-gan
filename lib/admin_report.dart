@@ -31,6 +31,8 @@ const _dailyMetrics = [
 
 class _AdminReportPageState extends State<AdminReportPage> {
   int days = 30;
+  /// Khoảng ngày tự chọn (theo lịch Việt Nam); null là đang dùng kỳ 7/30/90 ngày.
+  DateTimeRange? range;
   bool includeTeam = false;
   String dailyKey = 'listings';
   Map<String, dynamic>? data;
@@ -43,7 +45,10 @@ class _AdminReportPageState extends State<AdminReportPage> {
   Future<void> load() async {
     setState(() { loading = true; error = null; });
     try {
-      final r = await db.rpc('admin_growth_report', params: {'p_days': days, 'p_include_team': includeTeam});
+      final r = await db.rpc('admin_growth_report', params: {
+        'p_days': days, 'p_include_team': includeTeam,
+        if (range != null) ...{'p_from': isoDay(range!.start), 'p_to': isoDay(range!.end)},
+      });
       if (mounted) setState(() { data = Map<String, dynamic>.from(r as Map); loading = false; });
     } catch (failure, trace) {
       reportPassyError(failure, trace, 'admin_report:load');
@@ -177,9 +182,33 @@ class _AdminReportPageState extends State<AdminReportPage> {
         ButtonSegment(value: 30, label: Text('30 ngày')),
         ButtonSegment(value: 90, label: Text('90 ngày')),
       ],
-      selected: {days},
+      selected: range == null ? {days} : <int>{},
+      emptySelectionAllowed: true,
       showSelectedIcon: false,
-      onSelectionChanged: (s) { days = s.first; load(); },
+      onSelectionChanged: (s) { if (s.isEmpty) return; days = s.first; range = null; load(); },
+    ),
+    OutlinedButton.icon(
+      onPressed: pickRange,
+      style: range == null ? null : OutlinedButton.styleFrom(backgroundColor: brandSoft, foregroundColor: brand,
+        side: const BorderSide(color: brand)),
+      icon: const Icon(Icons.date_range_outlined, size: 18),
+      label: Text(range == null ? 'Chọn ngày' : '${dayText(range!.start)} – ${dayText(range!.end)}'),
+    ),
+    PopupMenuButton<String>(
+      tooltip: 'Kỳ chọn nhanh',
+      onSelected: (key) {
+        final (start, end) = quickRange(key, vietnamToday());
+        range = DateTimeRange(start: start, end: end);
+        load();
+      },
+      itemBuilder: (_) => [for (final e in quickRanges.entries) PopupMenuItem(value: e.key, child: Text(e.value))],
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('Kỳ nhanh', style: TextStyle(color: brand, fontWeight: FontWeight.w600)),
+          Icon(Icons.arrow_drop_down, color: brand),
+        ]),
+      ),
     ),
     FilterChip(
       label: const Text('Gồm tin của đội'),
@@ -204,7 +233,7 @@ class _AdminReportPageState extends State<AdminReportPage> {
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Kỳ ${shortDay(r['from'])} – ${shortDay(r['to'])} · so với $days ngày trước đó',
+        Text('Kỳ ${shortDay(r['from'])} – ${shortDay(r['to'])} · so với ${countText(r['days'])} ngày liền trước',
           style: const TextStyle(color: Color(0xFFB9C3D8), fontSize: 12, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Text(reportHeadline(r), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700, height: 1.35)),
@@ -461,7 +490,7 @@ class _AdminReportPageState extends State<AdminReportPage> {
     final rows = l('hours');
     return panel(
       title: 'Giờ hoạt động',
-      subtitle: 'Số hành động theo giờ trong 30 ngày qua, giờ Việt Nam. Hợp để chọn giờ đăng bài, gửi thông báo',
+      subtitle: 'Số hành động theo giờ trong kỳ, giờ Việt Nam. Hợp để chọn giờ đăng bài, gửi thông báo',
       child: SizedBox(height: 160, width: double.infinity, child: CustomPaint(painter: _BarChartPainter(
         [for (final r in rows) reportNum(r['actions'])], [for (final r in rows) '${r['hour']}h'], _reportGreen))),
     );
@@ -551,6 +580,30 @@ class _AdminReportPageState extends State<AdminReportPage> {
     if (d == null) return '';
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(d.hour)}:${two(d.minute)} ${d.day}/${d.month}/${d.year}';
+  }
+
+  static String dayText(DateTime d) => '${d.day}/${d.month}/${d.year}';
+
+  Future<void> pickRange() async {
+    final today = vietnamToday();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2025, 1, 1),
+      lastDate: today,
+      currentDate: today,
+      initialDateRange: range ?? DateTimeRange(start: DateTime(today.year, today.month, today.day - days + 1), end: today),
+      helpText: 'Chọn khoảng ngày xem báo cáo',
+      saveText: 'Xem báo cáo',
+      fieldStartLabelText: 'Từ ngày',
+      fieldEndLabelText: 'Đến ngày',
+    );
+    if (picked == null || !mounted) return;
+    if (picked.end.difference(picked.start).inDays > 365) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Chọn tối đa 366 ngày mỗi lần.')));
+      return;
+    }
+    range = DateTimeRange(start: DateUtils.dateOnly(picked.start), end: DateUtils.dateOnly(picked.end));
+    load();
   }
 
   Future<void> manageExclusions() async {

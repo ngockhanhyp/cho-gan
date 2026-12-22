@@ -76,4 +76,26 @@ void main() {
     expect(reportInsights(<String, dynamic>{}), isEmpty);
     expect(reportHeadline(<String, dynamic>{}), contains('0 tin mới'));
   });
+
+  test('Custom date range reads as from–to', () {
+    final r = {...sample(), 'custom': true, 'from': '2026-12-01', 'to': '2026-12-15'};
+    expect(periodText(r), 'từ 1/12 đến 15/12');
+    expect(reportHeadline(r), startsWith('Từ 1/12 đến 15/12: 203 tin mới'));
+    expect(periodText(sample()), '30 ngày qua');
+  });
+
+  test('Quick ranges follow the Vietnamese calendar, weeks start on Monday', () {
+    final today = DateTime(2026, 12, 22); // thứ Ba
+    String r(String k) { final (a, b) = quickRange(k, today); return '${isoDay(a)}..${isoDay(b)}'; }
+    expect(r('today'), '2026-12-22..2026-12-22');
+    expect(r('yesterday'), '2026-12-21..2026-12-21');
+    expect(r('this_week'), '2026-12-21..2026-12-22');
+    expect(r('last_week'), '2026-12-14..2026-12-20');
+    expect(r('this_month'), '2026-12-01..2026-12-22');
+    expect(r('last_month'), '2026-11-01..2026-11-30');
+    expect(r('this_year'), '2026-01-01..2026-12-22');
+    final (a, b) = quickRange('last_month', DateTime(2027, 1, 5));
+    expect('${isoDay(a)}..${isoDay(b)}', '2026-12-01..2026-12-31');
+    expect(vietnamToday(DateTime.utc(2026, 12, 21, 18)), DateTime(2026, 12, 22));
+  });
 }

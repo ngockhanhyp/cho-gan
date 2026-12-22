@@ -86,8 +86,7 @@ List<ReportInsight> reportInsights(Map<String, dynamic> r, {int limit = 6}) {
   final cur = _map(r['current']), prev = _map(r['previous']), totals = _map(r['totals']);
   if (cur.isEmpty) return const [];
   final out = <ReportInsight>[];
-  final days = reportNum(r['days']).toInt();
-  final period = '$days ngày qua';
+  final period = periodText(r);
 
   void trend(String key, String name, {int weight = 5}) {
     final c = reportNum(cur[key]), p = reportNum(prev[key]);
@@ -188,14 +187,50 @@ List<ReportInsight> reportInsights(Map<String, dynamic> r, {int limit = 6}) {
   return out.take(limit).toList();
 }
 
+/// "30 ngày qua" cho kỳ có sẵn, "từ 1/12 đến 15/12" cho khoảng ngày tự chọn.
+String periodText(Map<String, dynamic> r) => r['custom'] == true
+    ? 'từ ${shortDay(r['from'])} đến ${shortDay(r['to'])}'
+    : '${reportNum(r['days']).toInt()} ngày qua';
+
+/// Ngày theo lịch Việt Nam (UTC+7), bỏ giờ.
+DateTime vietnamToday([DateTime? now]) {
+  final t = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 7));
+  return DateTime(t.year, t.month, t.day);
+}
+
+/// yyyy-mm-dd để gửi lên máy chủ.
+String isoDay(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// Các kỳ chọn nhanh, tính theo ngày hôm nay ở Việt Nam. Tuần bắt đầu từ thứ Hai.
+const quickRanges = {
+  'today': 'Hôm nay', 'yesterday': 'Hôm qua', 'this_week': 'Tuần này', 'last_week': 'Tuần trước',
+  'this_month': 'Tháng này', 'last_month': 'Tháng trước', 'this_year': 'Năm nay',
+};
+
+(DateTime, DateTime) quickRange(String key, DateTime today) {
+  DateTime day(int offset) => DateTime(today.year, today.month, today.day + offset);
+  final toMonday = -(today.weekday - 1);
+  return switch (key) {
+    'today' => (today, today),
+    'yesterday' => (day(-1), day(-1)),
+    'this_week' => (day(toMonday), today),
+    'last_week' => (day(toMonday - 7), day(toMonday - 1)),
+    'this_month' => (DateTime(today.year, today.month, 1), today),
+    'last_month' => (DateTime(today.year, today.month - 1, 1), DateTime(today.year, today.month, 0)),
+    'this_year' => (DateTime(today.year, 1, 1), today),
+    _ => (day(-6), today),
+  };
+}
+
 /// Câu kết luận đầu trang.
 String reportHeadline(Map<String, dynamic> r) {
   final cur = _map(r['current']), prev = _map(r['previous']);
-  final days = reportNum(r['days']).toInt();
   final deals = reportNum(cur['deals']), listings = reportNum(cur['new_listings']);
   final change = pctChange(cur['deals'], prev['deals']);
   final dealPart = deals == 0
       ? 'chưa có giao dịch hoàn tất nào'
       : '${countText(deals)} giao dịch hoàn tất (${moneyShort(cur['gmv'])})${change == null ? '' : ', ${pctText(change)} so với kỳ trước'}';
-  return '$days ngày qua: ${countText(listings)} tin mới, ${countText(cur['conversations'])} cuộc chat hỏi mua, $dealPart.';
+  final period = periodText(r);
+  return '${period[0].toUpperCase()}${period.substring(1)}: ${countText(listings)} tin mới, ${countText(cur['conversations'])} cuộc chat hỏi mua, $dealPart.';
 }
