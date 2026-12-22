@@ -421,7 +421,7 @@ class _ListingInquiries extends State<ListingInquiries> {
     final uid = db.auth.currentUser?.id;
     if (uid == null || uid != widget.item['owner_id']) return [];
     final rows = await db.from('conversations')
-        .select('${_Home.inboxFields},messages(id,sender_id,body,created_at)')
+        .select('${_Home.inboxFields},messages(id,sender_id,body,created_at),${InboxUpdates.readFields}')
         .eq('listing_id', widget.item['id'])
         .eq('seller_id', uid)
         .order('created_at', ascending: false, referencedTable: 'messages')
@@ -436,6 +436,7 @@ class _ListingInquiries extends State<ListingInquiries> {
             'listings': row['listings'] ?? widget.item,
             'latest_message': message,
             'unread': message['sender_id'] != uid &&
+                !InboxUpdates.readCovers(InboxUpdates.readMark(row), message) &&
                 prefs.getString('passy.inbox.$uid.${row['id']}') != message['id'],
           },
     ];
@@ -446,12 +447,11 @@ class _ListingInquiries extends State<ListingInquiries> {
   Future<void> open(Map<String, dynamic> thread) async {
     final uid = db.auth.currentUser?.id;
     if (uid == null || uid != thread['seller_id']) return;
-    final prefs = await SharedPreferences.getInstance();
     if (!mounted || uid != db.auth.currentUser?.id) return;
     await Navigator.push(context, MaterialPageRoute<void>(
       builder: (_) => Chat(thread: thread, onLatestRead: (id) async {
         if (uid != db.auth.currentUser?.id) return;
-        await prefs.setString('passy.inbox.$uid.${thread['id']}', id);
+        await rememberConversationRead(thread['id'] as String, id);
       }),
     ));
     if (mounted) setState(() => inquiries = load());

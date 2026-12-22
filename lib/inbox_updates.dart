@@ -16,6 +16,47 @@ class InboxUpdates {
   final read = <String, String>{};
   Map<String, String> meetingEvents = {};
   final readMeetings = <String, String>{};
+  /// What the server already knows this account has read, per conversation, so
+  /// the same mark is not sent twice. Read state lives on the server (table
+  /// conversation_reads) so every device and every new sign-in agrees; the copy
+  /// in SharedPreferences only bridges the moment before the server answers.
+  final serverRead = <String, String>{};
+  final serverMeetings = <String, String>{};
+  /// Off when the server has no conversation_reads table yet (older database).
+  bool serverReads = true;
+  static const readFields = 'conversation_reads(last_read_at,last_read_message_id,meeting_event)';
+
+  Future<void> saveRead(String thread, {String? message, String? meeting}) async {
+    if (!serverReads) return;
+    try {
+      await db.rpc('mark_conversation_read', params: {
+        'target': thread,
+        'message': message,
+        'meeting': meeting,
+      });
+    } catch (error, stack) {
+      if (message != null && serverRead[thread] == message) serverRead.remove(thread);
+      if (meeting != null && serverMeetings[thread] == meeting) serverMeetings.remove(thread);
+      if (error is PostgrestException && error.code == 'PGRST202') {
+        serverReads = false;
+        return;
+      }
+      reportPassyError(error, stack, 'inbox_updates:saveRead');
+    }
+  }
+
+  /// Whether the server's read mark covers [message].
+  static bool readCovers(Map? mark, Map message) {
+    if (mark == null) return false;
+    if (mark['last_read_message_id'] == message['id']) return true;
+    final readAt = DateTime.tryParse('${mark['last_read_at']}');
+    final sentAt = DateTime.tryParse('${message['created_at']}');
+    return readAt != null && sentAt != null && !sentAt.isAfter(readAt);
+  }
+
+  /// The signed-in account's own read mark embedded in a conversation row.
+  static Map? readMark(Map row) =>
+      (row['conversation_reads'] as List?)?.whereType<Map>().firstOrNull;
 
   bool hasUnreadMeeting(dynamic id) => account == db.auth.currentUser?.id &&
       meetingEvents[id] != null && readMeetings[id] != meetingEvents[id];
@@ -25,6 +66,10 @@ class InboxUpdates {
     if (event == null || account != db.auth.currentUser?.id) return;
     readMeetings[thread] = event;
     prefs?.setString('passy.meetings.$account.$thread', event);
+    if (serverMeetings[thread] != event) {
+      serverMeetings[thread] = event;
+      unawaited(saveRead(thread, meeting: event));
+    }
     if (home.mounted) {
       home.setState(() {});
       home.inboxRevision.value++;
@@ -53,6 +98,8 @@ class InboxUpdates {
       LiveTable('conversations', event: PostgresChangeEvent.insert),
       LiveTable('appointments'),
       LiveTable('consignment_requests'),
+      // Reading a conversation on another device clears the dot here too.
+      LiveTable('conversation_reads'),
     ],
   );
 
@@ -247,9 +294,15 @@ class InboxUpdates {
 
   int get unreadCount => {...latest.keys, ...meetingEvents.keys}.where(isUnread).length;
 
-  void markRead(String thread) {
-    final id = latest[thread]?['id'] as String?;
-    if (id == null || account != db.auth.currentUser?.id || read[thread] == id) return;
+  /// Marks a conversation read up to [message] (default: its latest message).
+  void markRead(String thread, {String? message}) {
+    final id = message ?? latest[thread]?['id'] as String?;
+    if (id == null || db.auth.currentUser == null) return;
+    if (serverRead[thread] != id) {
+      serverRead[thread] = id;
+      unawaited(saveRead(thread, message: id));
+    }
+    if (account != db.auth.currentUser?.id || read[thread] == id) return;
     read[thread] = id;
     prefs?.setString('passy.inbox.$account.$thread', id);
     unawaited(clearInboxNotifications(thread));
@@ -264,7 +317,7 @@ class InboxUpdates {
     final uid = db.auth.currentUser?.id;
     if (uid == null) {
       if (account != null) {
-        home.setState(() { account = null; _lastInboxRows = null; latest = {}; meetingEvents = {}; read.clear(); readMeetings.clear(); });
+        home.setState(() { account = null; _lastInboxRows = null; latest = {}; meetingEvents = {}; read.clear(); readMeetings.clear(); serverRead.clear(); serverMeetings.clear(); });
         home.inboxRevision.value++;
         setInboxBadge(0);
         pushAccount = null;
@@ -275,17 +328,27 @@ class InboxUpdates {
     loading = true;
     try {
       prefs ??= await SharedPreferences.getInstance();
-      final rows = await db.from('conversations')
-          .select('${_Home.inboxFields},messages(id,sender_id,body,created_at),appointments(id,proposer_id,status,meet_at,buyer_done,seller_done,created_at)')
+      Future<List<Map<String, dynamic>>> fetch(bool withReads) => db.from('conversations')
+          .select('${_Home.inboxFields},messages(id,sender_id,body,created_at),appointments(id,proposer_id,status,meet_at,buyer_done,seller_done,created_at)'
+              '${withReads ? ',$readFields' : ''}')
           .order('created_at', ascending: false, referencedTable: 'messages')
           .limit(1, referencedTable: 'messages')
           .order('created_at', ascending: false, referencedTable: 'appointments')
           .limit(1, referencedTable: 'appointments');
+      List<Map<String, dynamic>> rows;
+      try {
+        rows = await fetch(serverReads);
+      } on PostgrestException catch (error) {
+        if (!serverReads || error.code != 'PGRST200') rethrow;
+        serverReads = false;
+        rows = await fetch(false);
+      }
       if (!home.mounted || db.auth.currentUser?.id != uid) return;
       final previous = account == uid ? latest : null;
       final previousMeetings = account == uid ? meetingEvents : null;
       final nextMeetings = <String, String>{};
-      if (account != uid) { read.clear(); readMeetings.clear(); }
+      if (account != uid) { read.clear(); readMeetings.clear(); serverRead.clear(); serverMeetings.clear(); }
+      final backfill = <(String, String?, String?)>[];
       final next = <String, Map<String, dynamic>>{};
       for (final row in rows) {
         final id = row['id'] as String;
@@ -305,12 +368,44 @@ class InboxUpdates {
             nextMeetings[id] = '${meeting['id']}:$event';
           }
         }
+        final mark = readMark(row);
         final savedMeeting = prefs?.getString('passy.meetings.$uid.$id');
-        if (savedMeeting != null) readMeetings.putIfAbsent(id, () => savedMeeting);
+        final serverMeeting = mark?['meeting_event'] as String?;
+        if (serverMeeting != null) {
+          serverMeetings[id] = serverMeeting;
+          if (readMeetings[id] == null || serverMeeting == nextMeetings[id]) readMeetings[id] = serverMeeting;
+        }
+        if (savedMeeting != null) {
+          // A mark made on this device before the server knew wins only for the
+          // event it was made for; it is then copied to the server.
+          if (savedMeeting == nextMeetings[id] && serverMeeting != savedMeeting) {
+            readMeetings[id] = savedMeeting;
+            if (serverReads) {
+              serverMeetings[id] = savedMeeting;
+              backfill.add((id, null, savedMeeting));
+            }
+          } else {
+            readMeetings.putIfAbsent(id, () => savedMeeting);
+          }
+        }
         final messages = row['messages'] as List;
         if (messages.isNotEmpty) next[id] = Map<String, dynamic>.from(messages.first as Map);
+        final message = next[id];
         final saved = prefs?.getString('passy.inbox.$uid.$id');
-        if (saved != null) read[id] = saved;
+        if (message != null && readCovers(mark, message)) {
+          read[id] = message['id'] as String;
+          serverRead[id] = message['id'] as String;
+          if (saved != message['id']) prefs?.setString('passy.inbox.$uid.$id', message['id'] as String);
+        } else if (saved != null) {
+          read[id] = saved;
+          if (serverReads && message != null && saved == message['id'] && serverRead[id] != saved) {
+            serverRead[id] = saved;
+            backfill.add((id, saved, null));
+          }
+        }
+      }
+      for (final (thread, message, meeting) in backfill) {
+        unawaited(saveRead(thread, message: message, meeting: meeting));
       }
       final snapshot = jsonEncode(rows);
       if (account == uid && snapshot == _lastInboxRows && mapEquals(meetingEvents, nextMeetings)) return;
@@ -373,6 +468,22 @@ class InboxUpdates {
     } finally {
       loading = false;
     }
+  }
+}
+
+/// Saves "read up to [message]" for a conversation opened outside the inbox list
+/// (from a listing page or the seller's askers list): on this device and on the
+/// server, so the inbox and every other device agree on the next load.
+Future<void> rememberConversationRead(String thread, String message) async {
+  final uid = db.auth.currentUser?.id;
+  if (uid == null) return;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (uid != db.auth.currentUser?.id) return;
+    await prefs.setString('passy.inbox.$uid.$thread', message);
+    await db.rpc('mark_conversation_read', params: {'target': thread, 'message': message});
+  } catch (error, stack) {
+    reportPassyError(error, stack, 'inbox_updates:rememberRead');
   }
 }
 

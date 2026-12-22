@@ -28,7 +28,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'location_picker.dart';
 import 'listing_url.dart';
-import 'locale_url_stub.dart' if (dart.library.js_interop) 'locale_url_web.dart' show reloadPassyHome;
 import 'inbox_notifications_stub.dart' if (dart.library.js_interop) 'inbox_notifications_web.dart';
 import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
 import 'social_auth.dart';
@@ -734,7 +733,14 @@ class _Home extends State<Home> {
     });
   }
 
+  /// Where the market feed was scrolled to, so coming back from another tab
+  /// lands on the same spot instead of the top.
+  double _feedOffset = 0;
+  /// When the market feed last loaded, so a quick return to it skips a refetch.
+  DateTime? _feedLoadedAt;
+
   void _onFeedScroll() {
+    if (feedScroll.hasClients) _feedOffset = feedScroll.offset;
     if (!_feedHasMore || _feedLoadingMore || !feedScroll.hasClients) return;
     if (feedScroll.position.extentAfter < 900) unawaited(loadMoreListings());
   }
@@ -812,6 +818,7 @@ class _Home extends State<Home> {
       _feedRows = pages.first;
       _nationwideRows = areas == null ? [] : pages.last;
       _feedHasMore = _feedRows.length == (quick ? 24 : feedPageSize);
+      _feedLoadedAt = DateTime.now();
       _showListings();
       unawaited(refreshNearbyPreview());
       await Future.wait([
@@ -875,14 +882,38 @@ class _Home extends State<Home> {
       'Tin đã đăng. Bật thông báo để biết khi có người hỏi mua hoặc gửi lịch hẹn.');
   }
 
-  void go(int i) {
+  /// The Passy logo: back to the market inside the app. The feed already loaded
+  /// stays as it is (no page reload); tapping it while on the market clears the
+  /// filters, as before.
+  void goMarket() {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (page != 0) {
+      final loadedAt = _feedLoadedAt;
+      go(0, reload: loadedAt == null ||
+          DateTime.now().difference(loadedAt) > const Duration(minutes: 5));
+      return;
+    }
+    browse('Tất cả');
+  }
+
+  void go(int i, {bool reload = true}) {
     if (i == 2) {
       unawaited(openInbox());
       return;
     }
+    final leavingMarket = page == 0 && i != 0;
+    if (leavingMarket && feedScroll.hasClients) _feedOffset = feedScroll.offset;
+    final returning = page != 0 && i == 0;
     setState(() => page = i);
+    if (returning && _feedOffset > 0) {
+      final offset = _feedOffset;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || page != 0 || !feedScroll.hasClients) return;
+        feedScroll.jumpTo(offset.clamp(0.0, feedScroll.position.maxScrollExtent));
+      });
+    }
     if (i == 3) unawaited(refreshStaff());
-    refresh();
+    if (reload) refresh();
   }
 
   void browse(String cat) {
@@ -1003,7 +1034,7 @@ class _Home extends State<Home> {
 
   Widget logo({double size = 34}) => InkWell(
     borderRadius: BorderRadius.circular(10),
-    onTap: kIsWeb ? reloadPassyHome : () => browse('Tất cả'),
+    onTap: goMarket,
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1932,6 +1963,8 @@ class _Home extends State<Home> {
     final countLabel = selling
         ? '${total > 0 ? total : group.length} người hỏi'
         : 'Tôi mua';
+    // One conversation for this item: open it in one tap, no list to expand.
+    if (group.length == 1) return inboxSingleRow(newest, item, uid, onRefresh);
     return ExpansionTile(
       key: PageStorageKey(('listing-chat', key)),
       tilePadding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1963,20 +1996,69 @@ class _Home extends State<Home> {
     );
   }
 
+  Future<void> openInboxThread(Map<String, dynamic> t, VoidCallback onRefresh) async {
+    inboxUpdates.markRead(t['id'] as String);
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => Chat(thread: t, onRead: () => inboxUpdates.markRead(t['id'] as String),
+        onMeetingRead: () => inboxUpdates.markMeetingRead(t['id'] as String))),
+    );
+    onRefresh();
+  }
+
+  /// An item with a single conversation: the item and the conversation in one row.
+  Widget inboxSingleRow(
+    Map<String, dynamic> t,
+    Map<String, dynamic> item,
+    String? uid,
+    VoidCallback onRefresh,
+  ) {
+    final unread = inboxUpdates.isUnread(t['id']);
+    final preview = inboxUpdates.preview(t) ??
+        (t['buyer_id'] == uid ? tr('Bạn hỏi mua') : tr('Có người hỏi mua'));
+    return InkWell(
+      onTap: () => openInboxThread(t, onRefresh),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            InkWell(
+              onTap: () => openChatListing(context, t),
+              child: ListingImage(path: item['image_path'] ?? '', size: 44),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  MarketplaceListingTitle(item, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: unread ? FontWeight.w800 : FontWeight.w600, fontSize: 15)),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${inboxCounterpart(t, uid)} · $preview',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: unread ? Colors.black87 : muted, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+            if (unread) const Padding(padding: EdgeInsets.only(left: 6, right: 6), child: Icon(Icons.circle, color: brand, size: 9)),
+            PassyText(timeAgo(inboxUpdates.timestamp(t)), style: const TextStyle(color: muted, fontSize: 12)),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right, color: Colors.black26),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget inboxThreadRow(
     Map<String, dynamic> t,
     String? uid,
     VoidCallback onRefresh,
   ) => InkWell(
-      onTap: () async {
-        inboxUpdates.markRead(t['id'] as String);
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => Chat(thread: t, onRead: () => inboxUpdates.markRead(t['id'] as String),
-            onMeetingRead: () => inboxUpdates.markMeetingRead(t['id'] as String))),
-        );
-        onRefresh();
-      },
+      onTap: () => openInboxThread(t, onRefresh),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Row(
@@ -3171,7 +3253,8 @@ class _Detail extends State<Detail> {
       if (mounted) {
         await Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => Chat(thread: t!, draft: draft)),
+          MaterialPageRoute(builder: (_) => Chat(thread: t!, draft: draft,
+            onLatestRead: (id) => unawaited(rememberConversationRead(t!['id'] as String, id)))),
         );
       }
     } catch (e) {
