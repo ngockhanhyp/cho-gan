@@ -32,6 +32,8 @@ class PassyAnalytics {
   /// Không dùng hẹn giờ: gửi ngay khi đã quá 5 giây từ lần gửi trước hoặc có đủ 10 sự kiện;
   /// phần còn lại đi cùng sự kiện kế tiếp hoặc khi app bị ẩn.
   void track(String event, {String? listingId, String? query, int? count, Map<String, dynamic>? props}) {
+    // Mở thẳng một liên kết tin cũng là một phiên, dù trang chủ chưa dựng.
+    if (!_started) start();
     if (_queue.length >= 200) return;
     _queue.add({
       'event': event,
