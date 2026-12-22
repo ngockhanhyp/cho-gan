@@ -77,6 +77,7 @@ jobs:
           sed -i "s/main\.dart\.js/main.$v.dart.js/g" build/web/flutter_bootstrap.js
           sed -i "s/flutter_bootstrap\.js/flutter_bootstrap.js?v=$v/" build/web/index.html
           grep -q "main.$v.dart.js" build/web/flutter_bootstrap.js
+          if [ -f tool/version-deferred-parts.sh ]; then bash tool/version-deferred-parts.sh build/web "$v"; fi
 
       - name: Add Flutter route fallback
         run: |
@@ -134,6 +135,7 @@ jobs:
           sed -i "s/main\.dart\.js/main.$test_sha.dart.js/g" build/web/flutter_bootstrap.js
           sed -i "s/flutter_bootstrap\.js/flutter_bootstrap.js?v=$test_sha/" build/web/index.html
           grep -q "main.$test_sha.dart.js" build/web/flutter_bootstrap.js
+          if [ -f tool/version-deferred-parts.sh ]; then bash tool/version-deferred-parts.sh build/web "$test_sha"; fi
           if [ -f tool/seo/build-seo-pages.mjs ]; then
             node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/test/ --noindex \
               --thumb-cache "$GITHUB_WORKSPACE/.cache/feed-thumbs-test" \

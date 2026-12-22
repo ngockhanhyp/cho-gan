@@ -32,6 +32,23 @@ void reloadPassyHome() {
   }
 }
 
+/// A part of Passy that loads on demand (the admin console, donations...) did not
+/// load. Almost always this tab opened before a new version was published, so
+/// its parts no longer match: reload once to get the new version. Returns false
+/// when a reload was already tried in the last minute, so it never loops.
+bool reloadForNewBuild() {
+  const key = 'passy-reload-new-build';
+  final session = web.window.sessionStorage;
+  final last = int.tryParse(session.getItem(key) ?? '');
+  final now = DateTime.now().millisecondsSinceEpoch;
+  if (last != null && now - last < 60000) return false;
+  session.setItem(key, '$now');
+  web.window.location.reload();
+  return true;
+}
+
+void reloadPassyPage() => web.window.location.reload();
+
 void protectPassyOAuthBack(Uri entry) {
   final callback = entry.queryParameters.containsKey('code') ||
       entry.fragment.contains('access_token=');

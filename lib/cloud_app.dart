@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'location_picker.dart';
 import 'listing_url.dart';
 import 'inbox_notifications_stub.dart' if (dart.library.js_interop) 'inbox_notifications_web.dart';
+import 'locale_url_stub.dart' if (dart.library.js_interop) 'locale_url_web.dart' show reloadForNewBuild, reloadPassyPage;
 import 'google_map_stub.dart' if (dart.library.js_interop) 'google_map_web.dart';
 import 'social_auth.dart';
 import 'zalo_auth.dart';
@@ -3705,7 +3706,19 @@ class DeferredPage extends StatefulWidget {
 }
 
 class _DeferredPageState extends State<DeferredPage> {
-  late Future<void> ready = widget.load();
+  late Future<void> ready = _load();
+
+  Future<void> _load() async {
+    try {
+      await widget.load();
+    } catch (error, stack) {
+      reportPassyError(error, stack, 'deferred_page');
+      // A tab opened before the latest update asks for parts that no longer
+      // match: reload once (same address) and keep the spinner meanwhile.
+      if (kIsWeb && reloadForNewBuild()) await Completer<void>().future;
+      rethrow;
+    }
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<void>(
@@ -3718,7 +3731,9 @@ class _DeferredPageState extends State<DeferredPage> {
         child: Center(
           child: state.hasError
               ? TextButton.icon(
-                  onPressed: () => setState(() => ready = widget.load()),
+                  // On the web a failed part does not load again in the same
+                  // page, so retrying means loading the page again.
+                  onPressed: () => kIsWeb ? reloadPassyPage() : setState(() => ready = _load()),
                   icon: const Icon(Icons.refresh),
                   label: const PassyText('Chưa tải được. Thử lại'),
                 )
