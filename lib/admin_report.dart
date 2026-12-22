@@ -212,27 +212,10 @@ class _AdminReportPageState extends State<AdminReportPage> {
       minPrice: minPrice, maxPrice: maxPrice, subtitle: subtitle))));
   }
 
-  /// Biểu đồ bấm được: chạm vào cột hoặc điểm để mở chi tiết của ngày/tuần đó.
-  Widget tapChart({required double height, required CustomPainter painter, required int count,
-      required bool bars, required void Function(int index) onTap}) => LayoutBuilder(builder: (context, c) {
-    const left = 36.0;
-    final plotWidth = c.maxWidth - left - 4;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: (d) {
-          if (count == 0 || plotWidth <= 0) return;
-          final x = d.localPosition.dx - left;
-          final i = bars
-              ? (x / (plotWidth / count)).floor()
-              : (count == 1 ? 0 : (x / (plotWidth / (count - 1))).round());
-          if (i >= 0 && i < count) onTap(i);
-        },
-        child: SizedBox(height: height, width: double.infinity, child: CustomPaint(painter: painter)),
-      ),
-    );
-  });
+  /// Biểu đồ tương tác: rê chuột (hoặc nhấn giữ) để xem số, chạm để mở chi tiết.
+  Widget tapChart({required double height, required CustomPainter Function(int? highlight) painter, required int count,
+      required bool bars, required String Function(int index) tooltip, void Function(int index)? onTap}) =>
+    _InteractiveChart(height: height, painter: painter, count: count, bars: bars, tooltip: tooltip, onTap: onTap);
 
   void chooseMetric(String title, List<(String, String)> metrics, {required String from, required String to}) {
     showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (sheet) => SafeArea(child: Column(
@@ -246,9 +229,6 @@ class _AdminReportPageState extends State<AdminReportPage> {
       ],
     )));
   }
-
-  static const _drillHint = Padding(padding: EdgeInsets.only(top: 6),
-    child: Text('Bấm vào cột hoặc điểm để xem chi tiết.', style: TextStyle(fontSize: 11, color: muted)));
 
   // ------------------------------------------------------------------ các khối
   Widget toolbar() => Wrap(spacing: 10, runSpacing: 10, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -300,22 +280,26 @@ class _AdminReportPageState extends State<AdminReportPage> {
     ),
   ]);
 
-  Widget hero() {
+  /// "14/12 – 20/12/2026 · so với 7/12 – 13/12".
+  String periodText2() {
     final r = data!;
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(colors: [Color(0xFF26324A), Color(0xFF3B4A6B)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Kỳ ${shortDay(r['from'])} – ${shortDay(r['to'])} · so với ${countText(r['days'])} ngày liền trước',
-          style: const TextStyle(color: Color(0xFFB9C3D8), fontSize: 12, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        Text(reportHeadline(r), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700, height: 1.35)),
-      ]),
-    );
+    final prevTo = shiftDay('${r['from']}', -1);
+    final year = DateTime.tryParse('${r['to']}')?.year;
+    return '${shortDay(r['from'])} – ${shortDay(r['to'])}${year == null ? '' : '/$year'}'
+        ' · so với ${shortDay(r['previous_from'])} – ${shortDay(prevTo)}';
   }
+
+  Widget sectionTitle(String title, String? subtitle) => Padding(
+    padding: const EdgeInsets.only(top: 22, bottom: 10),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+      Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ink, letterSpacing: -.2)),
+      if (subtitle != null) ...[
+        const SizedBox(width: 12),
+        Expanded(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, color: muted))),
+      ],
+    ]),
+  );
 
   Widget kpis() {
     final cur = m('current'), prev = m('previous');
@@ -381,12 +365,12 @@ class _AdminReportPageState extends State<AdminReportPage> {
         ]),
         const SizedBox(height: 14),
         tapChart(height: 200, count: daily.length, bars: true,
-          painter: _BarChartPainter(values, [for (final d in daily) shortDay(d['day'])], metricDef.color),
+          painter: (h) => _BarChartPainter(values, [for (final d in daily) shortDay(d['day'])], metricDef.color, highlight: h),
+          tooltip: (i) => '${shortDay(daily[i]['day'])}\n${metricDef.label}: ${countText(values[i])}',
           onTap: (i) {
             final day = '${daily[i]['day']}';
             drill(_drillOfDaily[dailyKey]!, '${metricDef.label} ngày ${shortDay(day)}', from: day, to: day);
           }),
-        _drillHint,
       ]),
     );
   }
@@ -400,19 +384,21 @@ class _AdminReportPageState extends State<AdminReportPage> {
         legend([('Tài khoản', _reportBlue), ('Tin đăng', brand)]),
         const SizedBox(height: 10),
         tapChart(height: 200, count: daily.length, bars: false,
-          painter: _LineChartPainter(
+          painter: (h) => _LineChartPainter(
             [
               ([for (final d in daily) reportNum(d['accounts_total'])], _reportBlue),
               ([for (final d in daily) reportNum(d['listings_total'])], brand),
             ],
             [for (final d in daily) shortDay(d['day'])],
+            highlight: h,
           ),
+          tooltip: (i) => '${shortDay(daily[i]['day'])}\nTài khoản: ${countText(daily[i]['accounts_total'])}'
+              '\nTin đăng: ${countText(daily[i]['listings_total'])}',
           onTap: (i) {
             final day = '${daily[i]['day']}';
             chooseMetric('Ngày ${shortDay(day)}', const [('new_accounts', 'Tài khoản mới'), ('new_listings', 'Tin đăng mới')],
               from: day, to: day);
           }),
-        _drillHint,
       ]),
     );
   }
@@ -426,7 +412,12 @@ class _AdminReportPageState extends State<AdminReportPage> {
         legend([('Tin mới', brand), ('Cuộc chat', _reportPurple), ('Người hoạt động', _reportGreen), ('Tài khoản mới', _reportBlue), ('Giao dịch', _reportRed)]),
         const SizedBox(height: 10),
         tapChart(height: 220, count: weeks.length, bars: false,
-          painter: _LineChartPainter(
+          tooltip: (i) {
+            final w = weeks[i];
+            return 'Tuần ${shortDay(w['wk'])}\nTin mới: ${countText(w['listings'])}\nCuộc chat: ${countText(w['conversations'])}'
+                '\nNgười hoạt động: ${countText(w['active_users'])}\nTài khoản mới: ${countText(w['accounts'])}\nGiao dịch: ${countText(w['deals'])}';
+          },
+          painter: (h) => _LineChartPainter(
             [
               ([for (final w in weeks) reportNum(w['listings'])], brand),
               ([for (final w in weeks) reportNum(w['conversations'])], _reportPurple),
@@ -435,6 +426,7 @@ class _AdminReportPageState extends State<AdminReportPage> {
               ([for (final w in weeks) reportNum(w['deals'])], _reportRed),
             ],
             [for (final w in weeks) shortDay(w['wk'])],
+            highlight: h,
           ),
           onTap: (i) {
             final from = '${weeks[i]['wk']}';
@@ -444,7 +436,6 @@ class _AdminReportPageState extends State<AdminReportPage> {
               ('new_accounts', 'Tài khoản mới'), ('deals', 'Giao dịch'),
             ], from: from, to: to);
           }),
-        _drillHint,
       ]),
     );
   }
@@ -480,8 +471,6 @@ class _AdminReportPageState extends State<AdminReportPage> {
     return columns(min: 320, [
       group('Tăng trưởng người dùng', Icons.groups_outlined, _reportBlue, [
         metric('Tài khoản (lũy kế)', countText(t['accounts'])),
-        metric('Tài khoản mới', countText(cur['new_accounts']), cur: cur['new_accounts'], prev: prev['new_accounts'],
-          onTap: () => drill('new_accounts', 'Tài khoản mới')),
         metric('Người hoạt động trong kỳ', countText(cur['active_users']), hint: 'Có đăng tin, chat, hẹn, đánh giá hoặc viết bài',
           cur: cur['active_users'], prev: prev['active_users'], onTap: () => drill('active_users', 'Người hoạt động')),
         metric('Hoạt động 7 ngày (WAU)', countText(st['wau']),
@@ -495,8 +484,6 @@ class _AdminReportPageState extends State<AdminReportPage> {
       group('Nguồn cung (người bán)', Icons.inventory_2_outlined, brand, [
         metric('Tin đang bán', countText(t['active_listings']), hint: '${countText(t['reserved_listings'])} đang hẹn · ${countText(t['sold_listings'])} đã bán',
           onTap: () => drill('active_listings', 'Tin đang bán', subtitle: 'tất cả thời gian')),
-        metric('Tin mới trong kỳ', countText(cur['new_listings']), cur: cur['new_listings'], prev: prev['new_listings'],
-          onTap: () => drill('new_listings', 'Tin đăng mới')),
         metric('Người bán có tin mới', countText(cur['new_sellers']), cur: cur['new_sellers'], prev: prev['new_sellers'],
           onTap: () => drill('new_sellers', 'Người bán có tin mới')),
         metric('Người bán lần đầu', countText(cur['first_time_sellers']), cur: cur['first_time_sellers'], prev: prev['first_time_sellers'],
@@ -512,8 +499,6 @@ class _AdminReportPageState extends State<AdminReportPage> {
         metric('Tin có video', ratioText(q['video'], q['listings'])),
       ]),
       group('Nhu cầu (người mua)', Icons.shopping_bag_outlined, _reportPurple, [
-        metric('Người mua hỏi', countText(cur['buyers']), cur: cur['buyers'], prev: prev['buyers'],
-          onTap: () => drill('buyers', 'Người mua hỏi')),
         metric('Cuộc chat mới', countText(cur['conversations']), cur: cur['conversations'], prev: prev['conversations'],
           onTap: () => drill('conversations', 'Cuộc chat mới')),
         metric('Tin nhắn', countText(cur['messages']), cur: cur['messages'], prev: prev['messages'],
@@ -530,8 +515,6 @@ class _AdminReportPageState extends State<AdminReportPage> {
       group('Kết nối và giao dịch', Icons.handshake_outlined, _reportGreen, [
         metric('Lịch hẹn mới', countText(cur['appointments']), cur: cur['appointments'], prev: prev['appointments'],
           onTap: () => drill('appointments', 'Lịch hẹn mới')),
-        metric('Giao dịch hoàn tất', countText(cur['deals']), hint: 'Cả hai bên xác nhận đã gặp', cur: cur['deals'], prev: prev['deals'],
-          onTap: () => drill('deals', 'Giao dịch hoàn tất')),
         metric('Giá trị giao dịch (GMV)', moneyShort(cur['gmv']), cur: cur['gmv'], prev: prev['gmv'],
           onTap: () => drill('deals', 'Giao dịch hoàn tất')),
         metric('Tỷ lệ người bán trả lời', cur['reply_rate'] == null ? '—' : '${cur['reply_rate']}%', cur: cur['reply_rate'], prev: prev['reply_rate'],
@@ -622,8 +605,10 @@ class _AdminReportPageState extends State<AdminReportPage> {
     return panel(
       title: 'Giờ hoạt động',
       subtitle: 'Số hành động theo giờ trong kỳ, giờ Việt Nam. Hợp để chọn giờ đăng bài, gửi thông báo',
-      child: SizedBox(height: 160, width: double.infinity, child: CustomPaint(painter: _BarChartPainter(
-        [for (final r in rows) reportNum(r['actions'])], [for (final r in rows) '${r['hour']}h'], _reportGreen))),
+      child: tapChart(height: 160, count: rows.length, bars: true,
+        painter: (h) => _BarChartPainter([for (final r in rows) reportNum(r['actions'])], [for (final r in rows) '${r['hour']}h'],
+          _reportGreen, highlight: h),
+        tooltip: (i) => '${rows[i]['hour']}:00–${rows[i]['hour']}:59\n${countText(rows[i]['actions'])} hành động'),
     );
   }
 
@@ -757,32 +742,29 @@ class _AdminReportPageState extends State<AdminReportPage> {
     final top = l('top_listings'), stale = l('stale'), sellers = l('top_sellers');
     return RefreshIndicator(
       onRefresh: load,
-      child: ListView(padding: const EdgeInsets.all(24), children: [
+      child: ListView(padding: EdgeInsets.symmetric(
+          horizontal: math.max(16, (MediaQuery.sizeOf(context).width - 264 - 1280) / 2), vertical: 20), children: [
         toolbar(),
         if (loading) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator(minHeight: 2)),
         if (error != null) Padding(padding: const EdgeInsets.only(top: 10),
           child: Text('Chưa tải lại được: $error', style: const TextStyle(color: _reportRed))),
-        const SizedBox(height: 14),
-        hero(),
-        const SizedBox(height: 12),
+        sectionTitle('Tổng quan', periodText2()),
         kpis(),
         const SizedBox(height: 12),
         columns(min: 420, [insights(), funnel()]),
-        const SizedBox(height: 12),
+        sectionTitle('Xu hướng', 'Rê chuột hoặc nhấn giữ để xem số, bấm để mở chi tiết'),
         columns(min: 420, [dailyChart(), cumulativeChart()]),
         const SizedBox(height: 12),
         weeklyChart(),
-        const SizedBox(height: 20),
-        const Text('Nhóm chỉ số', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink)),
-        const SizedBox(height: 10),
+        sectionTitle('Chỉ số chi tiết', 'Bấm vào dòng có dấu › để xem danh sách'),
         metricGroups(),
-        const SizedBox(height: 20),
+        sectionTitle('Phân tích', 'Khu vực, danh mục, giá, giờ hoạt động và giữ chân người dùng'),
         columns(min: 420, [regions(), categories()]),
         const SizedBox(height: 12),
         columns(min: 420, [prices(), hours()]),
         const SizedBox(height: 12),
         cohorts(),
-        const SizedBox(height: 12),
+        sectionTitle('Danh sách cần chú ý', null),
         columns(min: 320, [
           listingList('Tin được hỏi nhiều', 'Trong kỳ', top, (r) => '${countText(r['asks'])} lượt hỏi',
             onRow: (r) => openReportListing(context, '${r['id']}'),
@@ -946,10 +928,11 @@ Rect _axes(Canvas canvas, Size size, double max, List<String> labels, {bool cent
 }
 
 class _BarChartPainter extends CustomPainter {
-  _BarChartPainter(this.values, this.labels, this.color);
+  _BarChartPainter(this.values, this.labels, this.color, {this.highlight});
   final List<num> values;
   final List<String> labels;
   final Color color;
+  final int? highlight;
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
@@ -958,27 +941,39 @@ class _BarChartPainter extends CustomPainter {
     final slot = plot.width / values.length;
     final w = math.max(1.0, math.min(28.0, slot * .7));
     final paint = Paint()..color = color;
+    final dim = Paint()..color = color.withValues(alpha: .35);
     for (var i = 0; i < values.length; i++) {
       final h = plot.height * values[i] / max;
       final x = plot.left + slot * i + (slot - w) / 2;
+      if (i == highlight) {
+        canvas.drawRect(Rect.fromLTWH(plot.left + slot * i, plot.top, slot, plot.height), Paint()..color = soft);
+      }
       canvas.drawRRect(RRect.fromRectAndCorners(Rect.fromLTWH(x, plot.bottom - h, w, h),
-        topLeft: const Radius.circular(3), topRight: const Radius.circular(3)), paint);
+        topLeft: const Radius.circular(3), topRight: const Radius.circular(3)),
+        highlight == null || highlight == i ? paint : dim);
     }
   }
   @override
-  bool shouldRepaint(covariant _BarChartPainter old) => !listEquals(old.values, values) || old.color != color;
+  bool shouldRepaint(covariant _BarChartPainter old) =>
+      !listEquals(old.values, values) || old.color != color || old.highlight != highlight;
 }
 
 class _LineChartPainter extends CustomPainter {
-  _LineChartPainter(this.series, this.labels);
+  _LineChartPainter(this.series, this.labels, {this.highlight});
   final List<(List<num>, Color)> series;
   final List<String> labels;
+  final int? highlight;
   @override
   void paint(Canvas canvas, Size size) {
     final all = [for (final s in series) ...s.$1];
     if (all.isEmpty) return;
     final max = _niceMax(all.fold<num>(0, (a, b) => math.max(a, b)).toDouble());
     final plot = _axes(canvas, size, max, labels, centered: false);
+    final n = series.fold<int>(0, (a, s) => math.max(a, s.$1.length));
+    if (highlight != null && n > 0) {
+      final hx = plot.left + (n == 1 ? 0.0 : plot.width / (n - 1)) * highlight!;
+      canvas.drawLine(Offset(hx, plot.top), Offset(hx, plot.bottom), Paint()..color = muted.withValues(alpha: .5)..strokeWidth = 1);
+    }
     for (final s in series) {
       final v = s.$1;
       if (v.isEmpty) continue;
@@ -987,11 +982,93 @@ class _LineChartPainter extends CustomPainter {
       final path = ui.Path()..moveTo(p(0).dx, p(0).dy);
       for (var i = 1; i < v.length; i++) { path.lineTo(p(i).dx, p(i).dy); }
       canvas.drawPath(path, Paint()..color = s.$2..style = PaintingStyle.stroke..strokeWidth = 2.2..strokeJoin = StrokeJoin.round);
-      if (v.length <= 16) {
-        for (var i = 0; i < v.length; i++) { canvas.drawCircle(p(i), 3, Paint()..color = s.$2); }
+      for (var i = 0; i < v.length; i++) {
+        if (i == highlight) {
+          canvas.drawCircle(p(i), 5, Paint()..color = Colors.white);
+          canvas.drawCircle(p(i), 4, Paint()..color = s.$2);
+        } else if (v.length <= 16) {
+          canvas.drawCircle(p(i), 3, Paint()..color = s.$2);
+        }
       }
     }
   }
   @override
   bool shouldRepaint(covariant _LineChartPainter old) => true;
+}
+
+/// Khung biểu đồ: rê chuột hoặc nhấn giữ hiện ô số liệu, chạm để mở chi tiết.
+class _InteractiveChart extends StatefulWidget {
+  const _InteractiveChart({required this.height, required this.painter, required this.count,
+    required this.bars, required this.tooltip, this.onTap});
+  final double height;
+  final CustomPainter Function(int? highlight) painter;
+  final int count;
+  final bool bars;
+  final String Function(int index) tooltip;
+  final void Function(int index)? onTap;
+  @override
+  State<_InteractiveChart> createState() => _InteractiveChartState();
+}
+
+class _InteractiveChartState extends State<_InteractiveChart> {
+  int? hover;
+  static const _left = 36.0;
+
+  int? indexAt(double dx, double width) {
+    final plotWidth = width - _left - 4;
+    if (widget.count == 0 || plotWidth <= 0) return null;
+    final x = dx - _left;
+    final i = widget.bars
+        ? (x / (plotWidth / widget.count)).floor()
+        : (widget.count == 1 ? 0 : (x / (plotWidth / (widget.count - 1))).round());
+    return i >= 0 && i < widget.count ? i : null;
+  }
+
+  double centerOf(int i, double width) {
+    final plotWidth = width - _left - 4;
+    return widget.bars
+        ? _left + plotWidth / widget.count * (i + .5)
+        : _left + (widget.count == 1 ? 0 : plotWidth / (widget.count - 1) * i);
+  }
+
+  void set(int? i) { if (i != hover) setState(() => hover = i); }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+    final w = c.maxWidth;
+    const tipWidth = 168.0;
+    final h = hover;
+    return MouseRegion(
+      cursor: widget.onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
+      onHover: (e) => set(indexAt(e.localPosition.dx, w)),
+      onExit: (_) => set(null),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: widget.onTap == null ? null : (d) {
+          final i = indexAt(d.localPosition.dx, w);
+          if (i != null) widget.onTap!(i);
+        },
+        onLongPressStart: (d) => set(indexAt(d.localPosition.dx, w)),
+        onLongPressMoveUpdate: (d) => set(indexAt(d.localPosition.dx, w)),
+        onLongPressEnd: (_) => set(null),
+        child: SizedBox(height: widget.height, width: double.infinity, child: Stack(clipBehavior: Clip.none, children: [
+          Positioned.fill(child: CustomPaint(painter: widget.painter(h))),
+          if (h != null) Positioned(
+            top: 0,
+            left: (centerOf(h, w) + 10 + tipWidth > w ? centerOf(h, w) - 10 - tipWidth : centerOf(h, w) + 10)
+                .clamp(0.0, math.max(0.0, w - tipWidth)),
+            child: IgnorePointer(child: Container(
+              width: tipWidth,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1F2733), borderRadius: BorderRadius.circular(8),
+                boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 2))],
+              ),
+              child: Text(widget.tooltip(h), style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.4)),
+            )),
+          ),
+        ])),
+      ),
+    );
+  });
 }
