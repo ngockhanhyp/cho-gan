@@ -4,6 +4,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 void main() {
+  test('Only repeated handled errors and denied location are filtered', () {
+    final filter = PassyErrorFilter();
+    final now = DateTime.utc(2026);
+    SentryEvent event(String value, {bool fatal = false}) => SentryEvent(
+      tags: {'passy.context': 'map:load'},
+      level: fatal ? SentryLevel.fatal : SentryLevel.error,
+      exceptions: [SentryException(type: 'Error', value: value)],
+    );
+    expect(filter.accept(event('User denied Geolocation'), now), isFalse);
+    expect(filter.accept(event('timeout'), now), isTrue);
+    expect(filter.accept(event('timeout'), now), isFalse);
+    expect(filter.accept(event('timeout', fatal: true), now), isTrue);
+    expect(filter.accept(event('timeout'), now.add(const Duration(minutes: 1))), isTrue);
+    expect(filter.accept(SentryEvent(), now), isTrue);
+  });
+
   test('Sentry events lose emails, phone numbers, user data and query strings', () {
     final event = SentryEvent(
       message: SentryMessage('Lỗi cho an@example.com, gọi 0912345678'),

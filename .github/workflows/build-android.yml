@@ -85,6 +85,8 @@ jobs:
           if [ -z "$PASSY_FIREBASE_APP_ID" ]; then echo "::warning::No Firebase values: this build has no push notifications."; fi
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             defines+=(--dart-define PASSY_STAGING=true --dart-define "PASSY_SENTRY_DSN=$STAGING_SENTRY_DSN" --dart-define="PASSY_SENTRY_RELEASE=passy-staging@$GITHUB_SHA")
+          else
+            defines+=(--dart-define="PASSY_SENTRY_RELEASE=passy-android@$GITHUB_SHA")
           fi
           flutter test "${defines[@]}" test/supabase_config_test.dart
           flutter build apk --release "${defines[@]}"

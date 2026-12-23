@@ -30,8 +30,9 @@ jobs:
           TILES: ${{ secrets.STAGING_GOONG_TILES_KEY }}
           PLACES: ${{ secrets.STAGING_GOONG_PLACES_KEY }}
         run: |
-          flutter build web --release --dart-define=PASSY_STAGING=true --dart-define="PASSY_SENTRY_DSN=$STAGING_SENTRY_DSN" --dart-define="PASSY_SENTRY_RELEASE=passy-staging@$GITHUB_SHA" \
+          flutter build web --release --source-maps --dart-define=PASSY_STAGING=true --dart-define="PASSY_SENTRY_DSN=$STAGING_SENTRY_DSN" --dart-define="PASSY_SENTRY_RELEASE=passy-staging@$GITHUB_SHA" \
             --dart-define="PASSY_GOONG_TILES_KEY=$TILES" --dart-define="PASSY_GOONG_PLACES_KEY=$PLACES"
+          node tool/private-web-maps.mjs
           node tool/prepare-staging.mjs
       - uses: actions/upload-artifact@v4
         with:

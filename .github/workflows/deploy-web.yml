@@ -56,7 +56,7 @@ jobs:
           PASSY_GOOGLE_MAPS_KEY: ${{ vars.PASSY_GOOGLE_MAPS_KEY }}
           PASSY_GOONG_TILES_KEY: ${{ secrets.PASSY_GOONG_TILES_KEY }}
           PASSY_GOONG_PLACES_KEY: ${{ secrets.PASSY_GOONG_PLACES_KEY }}
-        run: flutter build web --release --base-href "${{ vars.WEB_BASE_HREF || '/cho-gan/' }}" --dart-define "PASSY_GOOGLE_MAPS_KEY=$PASSY_GOOGLE_MAPS_KEY" --dart-define "PASSY_PLACES_KEY=$PASSY_PLACES_KEY" --dart-define "PASSY_GOONG_TILES_KEY=$PASSY_GOONG_TILES_KEY" --dart-define "PASSY_GOONG_PLACES_KEY=$PASSY_GOONG_PLACES_KEY"
+        run: flutter build web --release --source-maps --dart-define="PASSY_SENTRY_RELEASE=passy-web@$GITHUB_SHA" --base-href "${{ vars.WEB_BASE_HREF || '/cho-gan/' }}" --dart-define "PASSY_GOOGLE_MAPS_KEY=$PASSY_GOOGLE_MAPS_KEY" --dart-define "PASSY_PLACES_KEY=$PASSY_PLACES_KEY" --dart-define "PASSY_GOONG_TILES_KEY=$PASSY_GOONG_TILES_KEY" --dart-define "PASSY_GOONG_PLACES_KEY=$PASSY_GOONG_PLACES_KEY"
 
       - name: Version JS files so browsers load each new deploy
         run: |
@@ -66,6 +66,18 @@ jobs:
           sed -i "s/flutter_bootstrap\.js/flutter_bootstrap.js?v=$v/" build/web/index.html
           grep -q "main.$v.dart.js" build/web/flutter_bootstrap.js
           if [ -f tool/version-deferred-parts.sh ]; then bash tool/version-deferred-parts.sh build/web "$v"; fi
+
+      - name: Separate Flutter maps from public assets
+        run: |
+          node tool/private-web-maps.mjs
+          npm install --prefix "$RUNNER_TEMP/sentry-tools" --no-audit --no-fund @sentry/cli@4.9.0
+
+      - name: Upload private maps for this exact release
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          test -n "$SENTRY_AUTH_TOKEN"
+          "$RUNNER_TEMP/sentry-tools/node_modules/.bin/sentry-cli" sourcemaps upload bsh-hh/passy "$RUNNER_TEMP/passy-maps" --url-prefix '~/' --release "passy-web@$GITHUB_SHA" --dist web --no-rewrite --wait
 
       - name: Add Flutter route fallback
         run: |
