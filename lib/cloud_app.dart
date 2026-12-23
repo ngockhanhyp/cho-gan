@@ -79,7 +79,7 @@ final listingRepository = ListingRepository(db);
 /// itself; in the Android app there is no page, so links go to passy.id.vn.
 Uri get passySiteBase => kIsWeb
     ? Uri.base
-    : Uri.parse(stagingBuild ? 'https://passy.id.vn/test/' : 'https://passy.id.vn/');
+    : Uri.parse(stagingBuild ? 'https://passy-staging.pages.dev/' : 'https://passy.id.vn/');
 String? authRedirectUrl() =>
     kIsWeb ? Uri.base.resolve(passyBasePath(Uri.base)).toString() : null;
 String money(dynamic value) => value == 0

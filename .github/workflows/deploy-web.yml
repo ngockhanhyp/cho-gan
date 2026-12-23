@@ -28,6 +28,7 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
+    environment: production-web
     runs-on: ubuntu-latest
     steps:
       - name: Check out source

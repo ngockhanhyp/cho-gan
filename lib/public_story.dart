@@ -12,7 +12,7 @@ class _PublicStory extends StatefulWidget {
 class _PublicStoryState extends State<_PublicStory> {
   static final site = Uri.parse(
     const bool.fromEnvironment('PASSY_STAGING')
-        ? 'https://passy.id.vn/test/'
+        ? 'https://passy-staging.pages.dev/'
         : 'https://passy.id.vn/',
   );
   WebViewController? view;

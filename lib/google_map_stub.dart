@@ -96,10 +96,10 @@ class _AndroidMapState extends State<_AndroidMap> {
       // Serve the same scripts from the Passy site as the browser. No keys
       // or user coordinates are passed through URLs, HTTP logs or redirects.
       final page = Uri.https(
-        'passy.id.vn',
         const bool.fromEnvironment('PASSY_STAGING')
-            ? '/test/android-map.html'
-            : '/android-map.html',
+            ? 'passy-staging.pages.dev'
+            : 'passy.id.vn',
+        '/android-map.html',
       );
       final loaded = Completer<bool>();
       void finish(bool ok) {

@@ -21,4 +21,4 @@ Chạy flutter test và flutter test --dart-define=PASSY_STAGING=true. Sau khi t
 
 ## Phát hành
 
-Chủ dự án duyệt từng thay đổi trước khi cập nhật main. Kiểm tra tương thích dữ liệu và sao lưu trước khi áp dụng SQL đã được phê duyệt. Không đồng bộ bảng dữ liệu người dùng giữa các môi trường. Trang chính chỉ build từ main. Khóa ký Android nằm trong android-release, chỉ main được dùng. Khi lỗi, xuất bản lại bản ổn định đã biết của đúng môi trường, không force push.
+Chủ dự án duyệt từng thay đổi trước khi cập nhật main. Kiểm tra tương thích dữ liệu và sao lưu trước khi áp dụng SQL đã được phê duyệt. Không đồng bộ bảng dữ liệu người dùng giữa các môi trường. Trang chính chỉ build từ main. Goong production dùng production-web và android-release. Goong staging giới hạn theo hai tên miền thử nghiệm. Khóa ký Android nằm trong android-release, chỉ main được dùng. Khi lỗi, xuất bản lại bản ổn định đã biết của đúng môi trường, không force push.

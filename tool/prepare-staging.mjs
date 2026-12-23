@@ -19,4 +19,4 @@ for (const file of readdirSync(dir, {recursive:true})) {
   write(file, body);
 }
 write('robots.txt', 'User-agent: *\nDisallow: /\n');
-write('_headers', '/*\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-cache\n  Referrer-Policy: same-origin\n');
+write('_headers', '/*\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-cache\n  Referrer-Policy: strict-origin-when-cross-origin\n');

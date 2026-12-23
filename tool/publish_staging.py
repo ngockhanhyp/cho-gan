@@ -70,7 +70,7 @@ boundary = uuid4().hex
 body = bytearray()
 fields = {'manifest': json.dumps(manifest), 'branch': 'staging',
           'commit_hash': os.environ['STAGING_SHA'],
-          '_headers': '/*\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-cache\n  Referrer-Policy: same-origin\n'}
+          '_headers': '/*\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-cache\n  Referrer-Policy: strict-origin-when-cross-origin\n'}
 for name, value in fields.items():
     filename = '; filename="_headers"' if name == '_headers' else ''
     body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"{filename}\r\n\r\n{value}\r\n'.encode())
