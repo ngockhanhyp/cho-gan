@@ -26,6 +26,9 @@ def api(path, token, payload=None, content_type='application/json'):
         data = json.load(response)
     if not data['success']:
         raise RuntimeError('Cloudflare operation failed')
+    # Successful upload and upsert responses may omit the result entirely.
+    if path in ('/pages/assets/upload', '/pages/assets/upsert-hashes'):
+        return None
     return data['result']
 
 
