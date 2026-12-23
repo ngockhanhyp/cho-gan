@@ -2,7 +2,7 @@ name: Deploy Passy web
 
 on:
   push:
-    branches: [main, staging]
+    branches: [main]
     paths:
       - 'lib/**'
       - 'web/**'
@@ -15,8 +15,6 @@ on:
   schedule:
     # Daily at 03:00 Vietnam time, so the search-engine pages pick up new listings.
     - cron: '0 20 * * *'
-  repository_dispatch:
-    types: [passy-staging-updated]
 
 permissions:
   contents: read
@@ -24,23 +22,12 @@ permissions:
   id-token: write
 
 concurrency:
-  group: ${{ github.ref_name == 'staging' && 'passy-staging-dispatch' || 'github-pages' }}
+  group: github-pages
   cancel-in-progress: false
 
 jobs:
-  request-staging-deploy:
-    if: github.ref_name == 'staging'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Request deployment from the default branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/dispatches" -f event_type=passy-staging-updated
-
   build:
-    if: github.ref_name == 'main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -92,63 +79,33 @@ jobs:
         with:
           path: |
             .cache/feed-thumbs-prod
-            .cache/feed-thumbs-test
           key: feed-thumbs-${{ github.run_id }}
           restore-keys: feed-thumbs-
 
       - name: Build search-engine pages from public listings
-        env:
-          # A deploy started only because staging changed reuses the live
-          # site's thumbnails and downloads nothing from the production storage.
-          THUMB_MODE: ${{ github.event_name == 'repository_dispatch' && '--thumb-offline' || '' }}
         run: |
           if [ -f tool/seo/build-seo-pages.mjs ]; then
             node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/ \
-              --thumb-cache "$GITHUB_WORKSPACE/.cache/feed-thumbs-prod" $THUMB_MODE \
+              --thumb-cache "$GITHUB_WORKSPACE/.cache/feed-thumbs-prod" \
               || echo "::warning::Search-engine pages were skipped; the app still deploys."
           fi
 
-      - name: Build staging frontend for /test/
-        env:
-          PASSY_PLACES_KEY: ${{ vars.PASSY_PLACES_KEY }}
-          PASSY_GOOGLE_MAPS_KEY: ${{ vars.PASSY_GOOGLE_MAPS_KEY }}
-          PASSY_GOONG_TILES_KEY: ${{ secrets.PASSY_GOONG_TILES_KEY }}
-          PASSY_GOONG_PLACES_KEY: ${{ secrets.PASSY_GOONG_PLACES_KEY }}
+      - name: Send legacy preview links to the independent host
         run: |
-          set -euo pipefail
-          git fetch origin staging
-          git worktree add --detach "$RUNNER_TEMP/passy-test" FETCH_HEAD
-          cd "$RUNNER_TEMP/passy-test"
-          flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings lib test
-          flutter test
-          flutter build web --release --base-href /test/ \
-            --dart-define "PASSY_GOOGLE_MAPS_KEY=$PASSY_GOOGLE_MAPS_KEY" \
-            --dart-define "PASSY_PLACES_KEY=$PASSY_PLACES_KEY" \
-            --dart-define "PASSY_GOONG_TILES_KEY=$PASSY_GOONG_TILES_KEY" \
-            --dart-define "PASSY_GOONG_PLACES_KEY=$PASSY_GOONG_PLACES_KEY"
-          rm -f build/web/CNAME build/web/sitemap.xml
-          sed -i 's|https://passy.id.vn/|https://passy.id.vn/test/|g' build/web/story.html
-          sed -i '/<head>/a\  <meta name="robots" content="noindex, nofollow">' build/web/index.html
-          test_sha="$(git rev-parse --short=8 HEAD)"
-          mv build/web/main.dart.js "build/web/main.$test_sha.dart.js"
-          sed -i "s/main\.dart\.js/main.$test_sha.dart.js/g" build/web/flutter_bootstrap.js
-          sed -i "s/flutter_bootstrap\.js/flutter_bootstrap.js?v=$test_sha/" build/web/index.html
-          grep -q "main.$test_sha.dart.js" build/web/flutter_bootstrap.js
-          if [ -f tool/version-deferred-parts.sh ]; then bash tool/version-deferred-parts.sh build/web "$test_sha"; fi
-          if [ -f tool/seo/build-seo-pages.mjs ]; then
-            node tool/seo/build-seo-pages.mjs --out build/web --site https://passy.id.vn/test/ --noindex \
-              --thumb-cache "$GITHUB_WORKSPACE/.cache/feed-thumbs-test" \
-              || echo "::warning::Staging search-engine pages were skipped."
-          fi
-          cp -R build/web "$GITHUB_WORKSPACE/build/web/test"
+          mkdir -p build/web/test
+          cp build/web/{android-map.html,passy-goong.js,passy-map.js} build/web/test/
+          cat > build/web/test/index.html <<'HTML'
+          <!doctype html><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+          <script>location.replace('https://passy-staging.pages.dev/')</script>
+          <a href="https://passy-staging.pages.dev/">Passy staging</a>
+          HTML
+          sed -i '/<head>/a\  <script>if (location.pathname === "/test" || location.pathname.startsWith("/test/")) location.replace("https://passy-staging.pages.dev/" + location.pathname.slice(6));</script>' build/web/404.html
 
       - name: Keep feed thumbnails for the next deploy
         uses: actions/cache/save@v4
         with:
           path: |
             .cache/feed-thumbs-prod
-            .cache/feed-thumbs-test
           key: feed-thumbs-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload Pages artifact
