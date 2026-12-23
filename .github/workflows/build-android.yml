@@ -68,6 +68,7 @@ jobs:
           PASSY_UPLOAD_STORE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.PASSY_UPLOAD_STORE_PASSWORD || '' }}
           PASSY_UPLOAD_KEY_ALIAS: ${{ github.ref == 'refs/heads/main' && secrets.PASSY_UPLOAD_KEY_ALIAS || '' }}
           PASSY_UPLOAD_KEY_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.PASSY_UPLOAD_KEY_PASSWORD || '' }}
+          STAGING_SENTRY_DSN: ${{ vars.STAGING_SENTRY_DSN }}
           PASSY_PLACES_KEY: ${{ github.ref == 'refs/heads/main' && vars.PASSY_PLACES_KEY || vars.STAGING_PLACES_KEY }}
           PASSY_GOOGLE_MAPS_KEY: ${{ github.ref == 'refs/heads/main' && vars.PASSY_GOOGLE_MAPS_KEY || vars.STAGING_GOOGLE_MAPS_KEY }}
           PASSY_GOONG_TILES_KEY: ${{ github.ref == 'refs/heads/main' && secrets.PASSY_GOONG_TILES_KEY || secrets.STAGING_GOONG_TILES_KEY }}
@@ -83,7 +84,7 @@ jobs:
             --dart-define "PASSY_FIREBASE_API_KEY=$PASSY_FIREBASE_API_KEY" --dart-define "PASSY_FIREBASE_APP_ID=$PASSY_FIREBASE_APP_ID" --dart-define "PASSY_FIREBASE_SENDER_ID=$PASSY_FIREBASE_SENDER_ID" --dart-define "PASSY_FIREBASE_PROJECT_ID=$PASSY_FIREBASE_PROJECT_ID")
           if [ -z "$PASSY_FIREBASE_APP_ID" ]; then echo "::warning::No Firebase values: this build has no push notifications."; fi
           if [ "$GITHUB_REF" != refs/heads/main ]; then
-            defines+=(--dart-define PASSY_STAGING=true --dart-define PASSY_SENTRY_DSN=)
+            defines+=(--dart-define PASSY_STAGING=true --dart-define "PASSY_SENTRY_DSN=$STAGING_SENTRY_DSN" --dart-define="PASSY_SENTRY_RELEASE=passy-staging@$GITHUB_SHA")
           fi
           flutter test "${defines[@]}" test/supabase_config_test.dart
           flutter build apk --release "${defines[@]}"

@@ -26,10 +26,11 @@ jobs:
       - run: flutter test --dart-define=PASSY_STAGING=true
       - name: Build for the standalone staging host
         env:
+          STAGING_SENTRY_DSN: ${{ vars.STAGING_SENTRY_DSN }}
           TILES: ${{ secrets.STAGING_GOONG_TILES_KEY }}
           PLACES: ${{ secrets.STAGING_GOONG_PLACES_KEY }}
         run: |
-          flutter build web --release --dart-define=PASSY_STAGING=true --dart-define=PASSY_SENTRY_DSN= \
+          flutter build web --release --dart-define=PASSY_STAGING=true --dart-define="PASSY_SENTRY_DSN=$STAGING_SENTRY_DSN" --dart-define="PASSY_SENTRY_RELEASE=passy-staging@$GITHUB_SHA" \
             --dart-define="PASSY_GOONG_TILES_KEY=$TILES" --dart-define="PASSY_GOONG_PLACES_KEY=$PLACES"
           node tool/prepare-staging.mjs
       - uses: actions/upload-artifact@v4

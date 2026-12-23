@@ -7,13 +7,30 @@ import 'error_report.dart';
 import 'passy_navigation_observer.dart';
 import 'supabase_config.dart';
 
-/// Sentry project bsh-hh/passy. A DSN only lets an app send events, so it is
+/// Sentry project passy. A DSN only lets an app send events, so it is
 /// public like the Supabase publishable key; a build can override it.
-const passySentryDsn = String.fromEnvironment(
+const _configuredDsn = String.fromEnvironment(
   'PASSY_SENTRY_DSN',
   defaultValue:
       'https://afa931cd45775e672ed1160f12148c77@o4512631555817472.ingest.us.sentry.io/4512631564599296',
 );
+
+// A manual staging build must never fall back to the production project.
+String stagingSentryDsn(String value) {
+  final uri = Uri.tryParse(value);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host != 'o4512631555817472.ingest.us.sentry.io' ||
+      uri.path != '/4512649701294080' ||
+      uri.userInfo.isEmpty) {
+    return '';
+  }
+  return value;
+}
+
+String get passySentryDsn => passySentryEnvironment == 'staging'
+    ? stagingSentryDsn(_configuredDsn)
+    : _configuredDsn;
 
 /// Optional release name from the build, such as passy@1.1.1+3. Without it
 /// Sentry uses the app's own name and version.
@@ -42,8 +59,13 @@ Future<void> startPassySentry(Uri entry) async {
       options.attachScreenshot = false;
       options.attachViewHierarchy = false;
       // A small share of page loads and navigations, to stay in the free quota.
-      options.tracesSampleRate = environment == 'production' ? 0.05 : 0.2;
-      options.beforeSend = (event, hint) => scrubPassySentryEvent(event);
+      options.tracesSampleRate = environment == 'production' ? 0.05 : 0.0;
+      // Limit error loops per staging app launch. Quota is shared with production.
+      var stagingEvents = 0;
+      options.beforeSend = (event, hint) {
+        if (environment == 'staging' && stagingEvents++ >= 10) return null;
+        return scrubPassySentryEvent(event);
+      };
       options.beforeBreadcrumb = (crumb, hint) => scrubPassyBreadcrumb(crumb);
     });
   } catch (error, stack) {

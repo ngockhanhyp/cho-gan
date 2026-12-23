@@ -34,7 +34,21 @@ void main() {
   test('Sentry environment matches the build target', () {
     const staging = bool.fromEnvironment('PASSY_STAGING');
     expect(passySentryEnvironment, staging ? 'staging' : 'production');
-    expect(passySentryDsn, contains('ingest.us.sentry.io'));
+    if (staging) {
+      const configured = String.fromEnvironment('PASSY_SENTRY_DSN');
+      expect(passySentryDsn, stagingSentryDsn(configured));
+    } else {
+      expect(passySentryDsn, endsWith('/4512631564599296'));
+    }
+  });
+
+  test('Staging rejects missing, malformed and production destinations', () {
+    const host = 'https://example@o4512631555817472.ingest.us.sentry.io';
+    const valid = '$host/4512649701294080';
+    expect(stagingSentryDsn(valid), valid);
+    expect(stagingSentryDsn(''), isEmpty);
+    expect(stagingSentryDsn('invalid'), isEmpty);
+    expect(stagingSentryDsn('$host/4512631564599296'), isEmpty);
   });
 
   test('Recovered errors keep the original error for Sentry; uncaught ones are marked', () {
