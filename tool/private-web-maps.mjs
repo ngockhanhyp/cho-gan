@@ -5,6 +5,8 @@ import {join, resolve, sep} from 'node:path';
 const web = 'build/web';
 const out = join(process.env.RUNNER_TEMP, 'passy-maps');
 mkdirSync(out);
+const lib = resolve('lib') + sep;
+let appSources = 0;
 const files = readdirSync(web);
 const main = files.find(name => /^main(?:\.[a-f0-9]+)?\.dart\.js$/.test(name));
 assert(main, 'Missing Flutter entry point');
@@ -20,14 +22,16 @@ for (const name of parts) {
   const mapped = map.mappings.length > 0 && map.sources.length > 0;
   assert(mapped || name !== main, 'Missing main mappings');
   // Supply source context only for tracked application paths under lib.
-  const lib = resolve('lib') + sep;
   map.sourcesContent = map.sources.map((source, i) => {
-    if (map.sourcesContent?.[i] != null) return map.sourcesContent[i];
-    const path = source.startsWith('package:cho_gan/')
-      ? resolve(lib, source.slice('package:cho_gan/'.length))
-      : resolve(web, source);
-    if (path.startsWith(lib) && path.endsWith('.dart')) return readFileSync(path, 'utf8');
-    return null;
+    // dart2js resolves from .dart_tool/flutter_build/<hash>, not build/web.
+    const relative = source.replace(/^package:cho_gan\//, 'lib/')
+      .replace(/^(?:\.\.\/)+(?=lib\/)/, '');
+    const path = resolve(relative);
+    if (relative.startsWith('lib/') && path.startsWith(lib) && path.endsWith('.dart')) {
+      appSources++;
+      return readFileSync(path, 'utf8');
+    }
+    return map.sourcesContent?.[i] ?? null;
   });
   map.file = name;
   const js = readFileSync(join(web, name), 'utf8')
@@ -41,5 +45,6 @@ for (const name of parts) {
   writeFileSync(join(web, name), js);
   unlinkSync(path);
 }
+assert(appSources > 0, 'Missing Passy source context');
 assert(!readdirSync(web).some(name => /^main.*\.map$/.test(name)));
 console.log('Separated private Flutter maps:', readdirSync(out).length / 2);
