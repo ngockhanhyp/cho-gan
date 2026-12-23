@@ -4,7 +4,7 @@ name: Check Passy code
 # staging or main. Deploys also refuse to publish when these checks fail.
 on:
   push:
-    branches: ['claude/**', 'codex/**', 'copilot/**']
+    branches: ['claude/**', 'codex/**', 'copilot/**', 'feature/**', 'fix/**']
     paths:
       - 'lib/**'
       - 'test/**'

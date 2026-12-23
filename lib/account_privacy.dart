@@ -198,7 +198,7 @@ class _AccountPrivacyPageState extends State<AccountPrivacyPage> {
                   () => launchUrl(
                     Uri.parse(
                       isStagingBuild
-                          ? 'https://passy.id.vn/test/privacy.html'
+                          ? (kIsWeb ? Uri.base.resolve('${passyBasePath(Uri.base)}privacy.html').toString() : 'https://passy.id.vn/test/privacy.html')
                           : 'https://passy.id.vn/privacy.html',
                     ),
                   ),

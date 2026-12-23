@@ -31,8 +31,9 @@ void main() {
     expect(scrubPassyBreadcrumb(null), isNull);
   });
 
-  test('Builds without the staging flag report as production', () {
-    expect(passySentryEnvironment, 'production');
+  test('Sentry environment matches the build target', () {
+    const staging = bool.fromEnvironment('PASSY_STAGING');
+    expect(passySentryEnvironment, staging ? 'staging' : 'production');
     expect(passySentryDsn, contains('ingest.us.sentry.io'));
   });
 

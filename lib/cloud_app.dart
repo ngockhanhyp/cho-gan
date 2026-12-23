@@ -462,20 +462,20 @@ class ChoGan extends StatelessWidget {
         ? (route) => [_listingLinkRoute(RouteSettings(name: route))]
         : null,
     onGenerateRoute: (settings) {
-      if (settings.name == '/trade-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+      if (settings.name == '/trade-preview' && kIsWeb && isStagingBuild) {
         return MaterialPageRoute(settings: settings, builder: (_) => const TradePreview());
       }
-      if (settings.name == '/chat-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+      if (settings.name == '/chat-preview' && kIsWeb && isStagingBuild) {
         return MaterialPageRoute(settings: settings, builder: (_) => const Chat.preview());
       }
       final n = settings.name ?? '';
-      if (n == '/consignment-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+      if (n == '/consignment-preview' && kIsWeb && isStagingBuild) {
         return MaterialPageRoute(settings: settings, builder: (_) => DeferredPage(load: consignment.loadLibrary, build: () => consignment.ConsignmentRequestPage.preview()));
       }
-      if (n == '/donation-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+      if (n == '/donation-preview' && kIsWeb && isStagingBuild) {
         return MaterialPageRoute(settings: settings, builder: (_) => DeferredPage(load: donation.loadLibrary, build: () => donation.DonationPage(preview: true)));
       }
-      if (n == '/donation-register-preview' && kIsWeb && Uri.base.path.startsWith('/test/')) {
+      if (n == '/donation-register-preview' && kIsWeb && isStagingBuild) {
         return MaterialPageRoute(settings: settings, builder: (_) => DeferredPage(load: donation.loadLibrary, build: () => donation.DonationPage(preview: true, registerOnOpen: true)));
       }
       if (n == '/donation-register' || n == '/donation') {

@@ -24,7 +24,11 @@ const productionProject = (url: productionUrl, key: productionKey);
   Uri? webUri,
 }) {
   if (staging) return stagingProject;
-  if (webUri != null && passyBasePath(webUri) == '/test/') {
+  if (webUri != null &&
+      (passyBasePath(webUri) == '/test/' ||
+          webUri.host == 'test.passy.id.vn' ||
+          webUri.host == 'passy-staging.pages.dev' ||
+          webUri.host.endsWith('.passy-staging.pages.dev'))) {
     return stagingProject;
   }
   return productionProject;

@@ -1,0 +1,39 @@
+name: Build Passy staging
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: passy-staging-web
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/staging'
+    environment: staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2.23.0
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib test
+      - run: flutter test --dart-define=PASSY_STAGING=true
+      - name: Build for the standalone staging host
+        env:
+          TILES: ${{ secrets.STAGING_GOONG_TILES_KEY }}
+          PLACES: ${{ secrets.STAGING_GOONG_PLACES_KEY }}
+        run: |
+          flutter build web --release --dart-define=PASSY_STAGING=true --dart-define=PASSY_SENTRY_DSN= \
+            --dart-define="PASSY_GOONG_TILES_KEY=$TILES" --dart-define="PASSY_GOONG_PLACES_KEY=$PLACES"
+          node tool/prepare-staging.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: passy-staging-web
+          path: build/web
+          retention-days: 2

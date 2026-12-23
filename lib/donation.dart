@@ -696,7 +696,7 @@ class _DonationPageState extends State<DonationPage> {
                         : 'Chưa tải được chương trình quyên góp.',
                   ),
                   trailing: missingSchema
-                      ? (kIsWeb && Uri.base.path.startsWith('/test/')
+                      ? (kIsWeb && isStagingBuild
                             ? TextButton(
                                 onPressed: () => Navigator.pushNamed(
                                   context,

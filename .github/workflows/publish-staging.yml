@@ -1,0 +1,46 @@
+name: Publish Passy staging
+on:
+  workflow_run:
+    workflows: ["Build Passy staging"]
+    branches: [staging]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: publish-staging
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: >-
+      vars.PASSY_AUTO_PUBLISH == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'staging' &&
+      github.event.workflow_run.event == 'push'
+    environment: staging-publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: 'python -m pip install --only-binary=:all: --no-deps blake3==1.0.12'
+      - uses: actions/download-artifact@v5
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          name: passy-staging-web
+          path: site
+      - name: Verify current staging revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/staging" --jq .sha)" = "$EXPECTED"
+      - name: Upload static assets without executing staging code
+        env:
+          CF_PAGES_TOKEN: ${{ secrets.CF_PAGES_TOKEN }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          STAGING_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python -I tool/publish_staging.py
