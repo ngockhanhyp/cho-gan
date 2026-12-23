@@ -1,5 +1,6 @@
 (() => {
   let loading;
+  let webglRetryAt = 0;
   const cdn = 'https://cdn.jsdelivr.net/npm/@goongmaps/goong-js@1.0.9/dist/';
 
   function loadSdk() {
@@ -26,6 +27,7 @@
   }
 
   async function createMap(node, key, lat, lng, zoom, preview = false) {
+    if (Date.now() < webglRetryAt) throw new Error('Failed to initialize WebGL.');
     const sdk = await loadSdk();
     sdk.accessToken = key;
     const authenticate = url => {
@@ -39,7 +41,9 @@
       node.style.pointerEvents = 'none';
       node.classList.add('passy-goong-preview');
     }
-    const map = new sdk.Map({
+    let map;
+    try {
+      map = new sdk.Map({
       failIfMajorPerformanceCaveat: false,
       container: node,
       style: authenticate('https://tiles.goong.io/assets/goong_map_web.json'),
@@ -50,6 +54,11 @@
       dragRotate: false,
       interactive: !preview,
     });
+    } catch (error) {
+      // Avoid repeatedly allocating contexts on unsupported or exhausted devices.
+      if (/Failed to initialize WebGL/i.test(error.message)) webglRetryAt = Date.now() + 30000;
+      throw error;
+    }
     map.touchZoomRotate.disableRotation();
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(node);
@@ -61,7 +70,11 @@
       await new Promise((resolve, reject) => {
         // 'load' waits for all tiles, fonts and sprites. On slower devices
         // a usable map can already be visible while one resource is pending.
-        const timer = setTimeout(() => finish(new Error('Goong map timed out')), 18000);
+        const timer = setTimeout(() => {
+          // A styled map can be usable even if a glyph or remote tile is slow.
+          if (map.isStyleLoaded?.() && map.areTilesLoaded?.()) finish();
+          else finish(new Error('Goong map timed out'));
+        }, 18000);
         let nextCheck = 0;
         function onRender() {
           if (performance.now() < nextCheck) return;

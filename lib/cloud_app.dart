@@ -727,7 +727,7 @@ class _Home extends State<Home> {
     });
     // A short first page may not fill the screen, so scrolling cannot ask for more.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _feedHasMore && feedScroll.hasClients &&
+      if (mounted && _feedHasMore && _feedReady &&
           feedScroll.position.maxScrollExtent < 600) {
         unawaited(loadMoreListings());
       }
@@ -740,9 +740,12 @@ class _Home extends State<Home> {
   /// When the market feed last loaded, so a quick return to it skips a refetch.
   DateTime? _feedLoadedAt;
 
+  bool get _feedReady => feedScroll.positions.length == 1 &&
+      feedScroll.position.hasPixels && feedScroll.position.hasContentDimensions;
+
   void _onFeedScroll() {
-    if (feedScroll.hasClients) _feedOffset = feedScroll.offset;
-    if (!_feedHasMore || _feedLoadingMore || !feedScroll.hasClients) return;
+    if (_feedReady) _feedOffset = feedScroll.offset;
+    if (!_feedHasMore || _feedLoadingMore || !_feedReady) return;
     if (feedScroll.position.extentAfter < 900) unawaited(loadMoreListings());
   }
 
@@ -903,13 +906,13 @@ class _Home extends State<Home> {
       return;
     }
     final leavingMarket = page == 0 && i != 0;
-    if (leavingMarket && feedScroll.hasClients) _feedOffset = feedScroll.offset;
+    if (leavingMarket && _feedReady) _feedOffset = feedScroll.offset;
     final returning = page != 0 && i == 0;
     setState(() => page = i);
     if (returning && _feedOffset > 0) {
       final offset = _feedOffset;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || page != 0 || !feedScroll.hasClients) return;
+        if (!mounted || page != 0 || !_feedReady) return;
         feedScroll.jumpTo(offset.clamp(0.0, feedScroll.position.maxScrollExtent));
       });
     }
@@ -2184,9 +2187,12 @@ Map<String, String> _availableFeedThumbnails = const {};
 late final Future<Map<String, String>> _feedThumbnailIndex = () async {
   try {
     final response = await http.get(_feedThumbnailUrl('index.json'))
-        .timeout(const Duration(seconds: 2));
+        .timeout(const Duration(seconds: 5));
     if (response.statusCode != 200) return <String, String>{};
     return _availableFeedThumbnails = Map<String, String>.from(jsonDecode(response.body) as Map);
+  } on TimeoutException {
+    // Thumbnails are optional. The feed can already display the originals.
+    return <String, String>{};
   } catch (failure, trace) { reportPassyError(failure, trace, 'cloud_app:2087');
     return <String, String>{};
   }

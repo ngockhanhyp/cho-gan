@@ -7,13 +7,30 @@ import 'error_report.dart';
 import 'passy_navigation_observer.dart';
 import 'supabase_config.dart';
 
-/// Sentry project bsh-hh/passy. A DSN only lets an app send events, so it is
+/// Sentry project passy. A DSN only lets an app send events, so it is
 /// public like the Supabase publishable key; a build can override it.
-const passySentryDsn = String.fromEnvironment(
+const _configuredDsn = String.fromEnvironment(
   'PASSY_SENTRY_DSN',
   defaultValue:
       'https://afa931cd45775e672ed1160f12148c77@o4512631555817472.ingest.us.sentry.io/4512631564599296',
 );
+
+// A manual staging build must never fall back to the production project.
+String stagingSentryDsn(String value) {
+  final uri = Uri.tryParse(value);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host != 'o4512631555817472.ingest.us.sentry.io' ||
+      uri.path != '/4512649701294080' ||
+      uri.userInfo.isEmpty) {
+    return '';
+  }
+  return value;
+}
+
+String get passySentryDsn => passySentryEnvironment == 'staging'
+    ? stagingSentryDsn(_configuredDsn)
+    : _configuredDsn;
 
 /// Optional release name from the build, such as passy@1.1.1+3. Without it
 /// Sentry uses the app's own name and version.
@@ -27,6 +44,32 @@ String get passySentryEnvironment =>
 /// Whether this build reports to Sentry (not in debug runs or with an empty DSN).
 bool get passySentryActive => passySentryDsn.isNotEmpty && !kDebugMode;
 
+/// Suppress a repeated handled error for one minute per app instance.
+/// Crashes and events without a known recovery path always pass through.
+class PassyErrorFilter {
+  final _seen = <String, DateTime>{};
+
+  bool accept(SentryEvent event, DateTime now) {
+    final context = event.tags?['passy.context'];
+    if (context == null || context == 'uncaught' ||
+        event.level == SentryLevel.fatal || (event.exceptions?.any((e) => e.mechanism?.handled == false) ?? false)) {
+      return true;
+    }
+    final exceptions = event.exceptions;
+    if (exceptions == null || exceptions.isEmpty) return true;
+    final error = exceptions.last;
+    final value = error.value ?? '';
+    if (RegExp(r'^(?:[^:]+: )?User denied Geolocation[.]?$', caseSensitive: false)
+        .hasMatch(value)) return false;
+    final key = '$context:${error.type}:$value';
+    _seen.removeWhere((_, time) => now.difference(time).inSeconds >= 60);
+    if (_seen.containsKey(key)) return false;
+    if (_seen.length >= 64) _seen.remove(_seen.keys.first);
+    _seen[key] = now;
+    return true;
+  }
+}
+
 /// Starts Sentry after the app is on screen. Errors Passy noticed before that
 /// are kept in [passyRecentErrors] and sent once Sentry is ready.
 Future<void> startPassySentry(Uri entry) async {
@@ -36,14 +79,25 @@ Future<void> startPassySentry(Uri entry) async {
     await SentryFlutter.init((options) {
       options.dsn = passySentryDsn;
       options.environment = environment;
-      if (_release.isNotEmpty) options.release = _release;
+      if (_release.isNotEmpty) {
+        options.release = _release;
+        if (kIsWeb && environment == 'production') options.dist = 'web';
+      }
       // No IP address, user or request data; Passy adds none of its own either.
       options.sendDefaultPii = false;
       options.attachScreenshot = false;
       options.attachViewHierarchy = false;
       // A small share of page loads and navigations, to stay in the free quota.
-      options.tracesSampleRate = environment == 'production' ? 0.05 : 0.2;
-      options.beforeSend = (event, hint) => scrubPassySentryEvent(event);
+      options.tracesSampleRate = environment == 'production' ? 0.05 : 0.0;
+      // Limit error loops per staging app launch. Quota is shared with production.
+      final filter = PassyErrorFilter();
+      var stagingEvents = 0;
+      options.beforeSend = (event, hint) {
+        final clean = scrubPassySentryEvent(event);
+        if (!filter.accept(clean, DateTime.now())) return null;
+        if (environment == 'staging' && stagingEvents++ >= 10) return null;
+        return clean;
+      };
       options.beforeBreadcrumb = (crumb, hint) => scrubPassyBreadcrumb(crumb);
     });
   } catch (error, stack) {
